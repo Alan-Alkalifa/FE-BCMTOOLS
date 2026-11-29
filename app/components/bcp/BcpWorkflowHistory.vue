@@ -17,6 +17,11 @@ function activity(event: BcpEventRow) {
     case 'attachment_removed': return 'Attachment removed'
     case 'submitted': return 'Submitted for approval'
     case 'invalidated': return 'Invalid'
+    case 'synced': return ((event.detail as { reasons?: string[] }).reasons ?? []).includes('newer_bia')
+      ? `Synced from ${event.detail.to_bia ?? 'the BIA'}`
+      : 'RTOs updated'
+    case 'moved_version': return `Moved to configuration ${event.detail.to ?? ''}`.trim()
+    case 'function_removed': return `Removed ${event.detail.name ?? 'a function'}`
     default: return event.action.replaceAll('_', ' ')
   }
 }

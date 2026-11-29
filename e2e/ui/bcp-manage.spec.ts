@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { ALL_PERMISSIONS } from '../fixtures/auth'
-import { ELIGIBLE, bcpPlan, bcpSummary, mockBcp } from '../fixtures/bcp'
+import { BEHIND, ELIGIBLE, bcpPlan, bcpSummary, mockBcp } from '../fixtures/bcp'
 
 test.describe.configure({ timeout: 60000 })
 
@@ -210,4 +210,109 @@ test('a stale submit reloads the BCP so the retry works', async ({ page }) => {
   await expect(page.getByText('Submitted for approval', { exact: true })).toBeVisible()
   const submits = calls.filter((call) => call.path.endsWith('/submit')).map((call) => call.body)
   expect(submits).toEqual([{ revision: 3 }, { revision: 4 }])
+})
+
+test('sync alert opens the preview and syncs', async ({ page }) => {
+  const { calls } = await mockBcp(page, { plan: bcpPlan({ sync: BEHIND }) })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('BIA-2026-0031 was finalised on')).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Review and sync' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Sync from BIA-2026-0031?' })
+  await expect(dialog.getByText('Rekonsiliasi')).toBeVisible()
+  await expect(dialog.getByText('Laporan')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Sync from BIA' }).click()
+  await expect(page.getByText('BCP synced from BIA-2026-0031.', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'Workflow History' }).click()
+  await expect(page.getByText('Synced from BIA-2026-0031', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Review and sync' })).toHaveCount(0)
+  expect(calls.find((call) => call.path.endsWith('/sync'))?.body).toEqual({ revision: 3, bia_id: 31 })
+})
+
+test('in approval shows the sync warning without a button', async ({ page }) => {
+  await mockBcp(page, { plan: bcpPlan({ sync: BEHIND, status: 'in_approval', can_submit: false, permissions: { can_edit: false, can_view: true } }) })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('Approvers can return it to draft so the coordinator syncs it.')).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('button', { name: 'Review and sync' })).toHaveCount(0)
+})
+
+test('sync is disabled while a tab has unsaved changes', async ({ page }) => {
+  await mockBcp(page, { plan: bcpPlan({ sync: BEHIND }) })
+  await page.goto('/bcp/manage/7')
+  await page.getByRole('textbox', { name: 'BCP name' }).fill('Trade Operations BCP', { timeout: 30000 })
+  await expect(page.getByRole('button', { name: 'Review and sync' })).toBeDisabled()
+})
+
+test('move to the active configuration', async ({ page }) => {
+  const plan = bcpPlan({ config: { version_id: 1, code: 'V1', latest_code: 'V2', latest_id: 2, can_move: true } })
+  const { calls } = await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7')
+  await page.getByRole('button', { name: 'Move to V2' }).click({ timeout: 30000 })
+  const dialog = page.getByRole('dialog', { name: 'Move to V2?' })
+  await expect(dialog.getByText('Additional 1')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Move to V2' }).click()
+  await expect(page.getByText('BCP moved to configuration V2.', { exact: true })).toBeVisible()
+  expect(calls.find((call) => call.path.endsWith('/move-version'))?.body).toEqual({ revision: 3, version_id: 2 })
+})
+
+test('a stale preview reloads', async ({ page }) => {
+  const { calls } = await mockBcp(page, { plan: bcpPlan({ sync: BEHIND }), conflictOnSync: true })
+  await page.goto('/bcp/manage/7')
+  await page.getByRole('button', { name: 'Review and sync' }).click({ timeout: 30000 })
+  await page.getByRole('dialog').getByRole('button', { name: 'Sync from BIA' }).click()
+  await expect(page.getByText('A newer BIA was finalised. Review the changes again.', { exact: true })).toBeVisible()
+  await expect.poll(() => calls.filter((call) => call.path.endsWith('/sync-preview')).length).toBe(2)
+})
+
+test('removes a function that is no longer in the BIA', async ({ page }) => {
+  const base = bcpPlan()
+  const plan = bcpPlan({ functions: [base.functions[0]!, { ...base.functions[1]!, in_bia: false }] })
+  const { calls } = await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7')
+  await page.getByRole('button', { name: 'Remove Laporan from this BCP' }).click({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Remove function' }).click()
+  await expect(page.getByRole('cell', { name: 'Laporan' })).toHaveCount(0)
+  expect(calls.find((call) => call.method === 'DELETE')?.path).toMatch(/\/functions\/22$/)
+})
+
+test('list shows needs sync and filters it', async ({ page }) => {
+  const behind = { ...bcpSummary(), needs_sync: true, next_step: 'Review and sync' }
+  const { calls } = await mockBcp(page, { drafts: [behind] })
+  await page.goto('/bcp/manage')
+  const row = page.getByRole('row', { name: /BCP-2026-0001/ })
+  await expect(row.getByText('Needs sync')).toBeVisible({ timeout: 30000 })
+  await expect(row.getByText('Review and sync')).toBeVisible()
+  await page.getByRole('button', { name: 'Filter by sync' }).click()
+  await page.getByRole('option', { name: 'Needs sync', exact: true }).click()
+  await expect(page).toHaveURL(/sync=needed/)
+  await expect.poll(() => calls.some((call) => call.method === 'GET' && call.path.endsWith('/api/bcp/plans'))).toBe(true)
+})
+
+test('a priority unit shows the reference text and saves the choice', async ({ page }) => {
+  const base = bcpPlan()
+  const k5 = {
+    code: 'k5_cyber', title: 'Kondisi 5: Cyber attack', intro: '', columns: [], show_pandemic_levels: false,
+    priority_option: { label: 'Unit kerja menjalankan salah satu dari 4 transaksi priority', text: 'Merujuk pada dokumen B.04.07.P.07.' },
+    priority_unit: false,
+    rows: [{ id: 103, scenario_code: 'k5_endpoint', scenario_name: 'Endpoint', procedure_code: 'soc', procedure: '- Lapor ke IT SOC', form: '', pic: 'IT SOC', functions: 'all' as const }],
+  }
+  const { calls } = await mockBcp(page, { plan: bcpPlan({ conditions: [...base.conditions, k5] }) })
+  await page.goto('/bcp/manage/7?tab=k5_cyber')
+  await page.getByRole('checkbox', { name: 'Unit kerja menjalankan salah satu dari 4 transaksi priority' }).click({ timeout: 30000 })
+  await expect(page.getByText('Merujuk pada dokumen B.04.07.P.07.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save condition 5' }).click()
+  await expect.poll(() => (calls.find((call) => call.method === 'PUT')?.body as { priority_unit?: boolean } | undefined)?.priority_unit).toBe(true)
+})
+
+test('list shows the inquiry columns, filters by sub directorate and exports', async ({ page }) => {
+  const submitted = { ...bcpSummary(), status: 'in_approval' as const, submitted_by: 'Test User', submitted_at: '2026-11-28T05:00:00Z', bia_version: 2 }
+  await mockBcp(page, { drafts: [submitted] })
+  await page.goto('/bcp/manage')
+  const row = page.getByRole('row', { name: /BCP-2026-0001/ })
+  await expect(row.getByText('Test User')).toHaveCount(2, { timeout: 30000 })
+  await expect(page.getByRole('columnheader', { name: 'BIA version' })).toBeVisible()
+  await page.getByRole('button', { name: 'Filter by sub directorate' }).click()
+  await page.getByRole('option', { name: 'Central Operations', exact: true }).click()
+  await expect(page).toHaveURL(/sub_directorate=Central/)
+  const exported = page.getByRole('link', { name: 'Export to Excel' })
+  await expect(exported).toHaveAttribute('href', /\/api\/bcp\/plans\/export\.xlsx\?.*sub_directorate=Central/)
 })

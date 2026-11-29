@@ -15,7 +15,11 @@ export type BcpStandardTextKey = 'kata_pengantar' | 'tujuan' | 'dasar_penyusunan
 export interface BcpCrisisRole { code: string, label: string, min_level: string | null, required: boolean, min_count: number }
 export interface BcpCmtMember { code: string, title: string, name: string }
 export type BcpLodColor = 'black' | 'red' | 'amber' | 'yellow' | 'green' | 'neutral'
-export interface BcpWorkaroundColumn { code: string, label: string, example: string, active: boolean }
+/** Who must fill in an extra field (D69): every critical function, only those with RTO > MTD, or nobody. */
+export type BcpRequiredFor = 'critical' | 'rto_over_mtd' | 'none'
+export interface BcpWorkaroundColumn { code: string, label: string, example: string, active: boolean, required_for?: BcpRequiredFor }
+/** A choice each BCP makes for the condition (D70), e.g. Kondisi 5 for the 4 priority transactions. */
+export interface BcpPriorityOption { label: string, text: string }
 export interface BcpWorkaroundCondition {
   code: string
   title: string
@@ -24,6 +28,7 @@ export interface BcpWorkaroundCondition {
   columns: BcpWorkaroundColumn[]
   active: boolean
   show_pandemic_levels: boolean
+  priority_option?: BcpPriorityOption | null
 }
 export interface BcpProcedureSnapshot { code: string, name: string, procedure: string, form: string, pic: string, notes: string, active: boolean }
 /** A scenario of Master data › BCP scenario and procedure, as the version copied it. */
@@ -44,6 +49,10 @@ export interface BcpApprovalStep {
   name: string | null
   position: string | null
   required: boolean
+  /** A fixed step's signer (D71); the name and position print over the user's profile. */
+  user_id?: number | null
+  /** Only users with an active assignment of this BCM role sign the step (D73). */
+  bcm_role?: 'bcm_head' | 'bcm_admin' | 'bcm_coordinator' | null
 }
 
 export interface BcpConfigPayload {
@@ -111,6 +120,8 @@ export interface BcpConfigChange {
 export interface BcpConfigVersion extends BcpConfigVersionMeta {
   payload: BcpConfigPayload
   problems: string[]
+  /** The users the fixed steps name, by id, to label the pickers. */
+  signers: Record<string, { id: number, display_name: string | null, email: string | null, job_title: string | null, department: string | null }>
   /** Codes a published version used: they can be made inactive, not removed or renamed. */
   locked: { levels: string[], conditions: string[], columns: Record<string, string[]> }
   can: { edit: boolean, request_publish: boolean, withdraw_request: boolean, publish: boolean, discard: boolean }

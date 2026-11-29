@@ -72,6 +72,30 @@ const coordinators = computed(() => [
   { title: 'Alt. BCM coordinator', person: props.plan.alternate },
 ] as { title: string, person: BcpPerson | null }[])
 const category = (value: string | null) => (value && value in biaCategory ? value : 'na') as keyof typeof biaCategory
+
+// A function the latest BIA no longer has stays, marked, until the coordinator removes it (D66).
+const confirm = useConfirm()
+const canRemove = computed(() => props.plan.permissions.can_edit && props.plan.functions.some((fn) => !fn.in_bia))
+const removing = ref<number | null>(null)
+async function removeFunction(fn: BcpPlan['functions'][number]) {
+  const ok = await confirm({
+    title: `Remove ${fn.name}?`,
+    description: 'Its procedure links and condition fields are removed too.',
+    confirmLabel: 'Remove function',
+    destructive: true,
+  })
+  if (!ok) return
+  removing.value = fn.id
+  try {
+    const saved = await bcpApi.removeFunction(props.plan.id, fn.id, props.plan.revision)
+    emit('saved', saved)
+    toast.add({ title: `${fn.name} removed`, color: 'success', icon: 'i-lucide-circle-check' })
+  } catch (failure) {
+    toast.add({ title: 'Couldn\'t remove the function', description: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert', duration: 10000 })
+  } finally {
+    removing.value = null
+  }
+}
 </script>
 
 <template>
@@ -309,14 +333,26 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
                 >(optional)</span>
               </td>
               <td class="px-4 py-2 align-top">
-                <UserPicker
-                  v-if="step.pickable"
-                  v-model="signers[step.code]"
-                  :selected="people[step.code]"
-                  :disabled="!plan.permissions.can_edit"
-                  :aria-label="`Signer of ${step.title}`"
-                  @pick="(user) => (people[step.code] = user)"
-                />
+                <template v-if="step.pickable">
+                  <UserPicker
+                    v-model="signers[step.code]"
+                    :endpoint="bcpSignerEndpoint(step.bcm_role)"
+                    :selected="people[step.code]"
+                    :disabled="!plan.permissions.can_edit"
+                    :aria-label="`Signer of ${step.title}`"
+                    @pick="(user) => (people[step.code] = user)"
+                  />
+                  <p
+                    v-if="step.min_level || step.bcm_role || step.group !== 'prepared'"
+                    class="mt-1 text-xs text-muted"
+                  >
+                    {{ [
+                      step.min_level ? `Minimum level ${step.min_level} (BCP configuration › Crisis teams).` : '',
+                      step.bcm_role ? `Only users with an active ${bcmRoleLabel(step.bcm_role)} assignment.` : '',
+                      step.group !== 'prepared' ? 'Not the BCP\'s coordinator or alternate.' : '',
+                    ].filter(Boolean).join(' ') }}
+                  </p>
+                </template>
                 <template v-else>
                   <p>{{ step.name || '—' }}</p>
                   <p class="text-xs text-muted">
@@ -336,7 +372,7 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
           Business functions
         </h2>
         <p class="mt-1 text-sm text-muted">
-          From {{ plan.bia.ref_no || 'the BIA' }}, as copied when this BCP was made. RTO comes from the application's final SCCA.
+          From {{ plan.bia.ref_no || 'the BIA' }}, as last copied into this BCP (it changes only through Review and sync). RTO comes from the application's final SCCA.
         </p>
       </template>
       <div class="overflow-x-auto">
@@ -360,6 +396,12 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
               </th>
               <th class="w-48 px-4 py-2">
                 Category
+              </th>
+              <th
+                v-if="canRemove"
+                class="w-12 px-2 py-2"
+              >
+                <span class="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
@@ -407,6 +449,23 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
                   :scale="biaCategory"
                   :value="category(fn.category)"
                   size="sm"
+                />
+              </td>
+              <td
+                v-if="canRemove"
+                class="px-2 py-2"
+              >
+                <UButton
+                  v-if="!fn.in_bia"
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  icon="i-lucide-trash-2"
+                  :aria-label="`Remove ${fn.name} from this BCP`"
+                  :title="dirty ? 'Save your changes first' : `Remove ${fn.name} from this BCP`"
+                  :disabled="dirty || saving"
+                  :loading="removing === fn.id"
+                  @click="removeFunction(fn)"
                 />
               </td>
             </tr>

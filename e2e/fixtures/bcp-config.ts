@@ -82,6 +82,7 @@ export function bcpVersion(code: string, status: BcpConfigVersion['status'], ext
     used_by: 0,
     payload: bcpPayload(),
     problems: [],
+    signers: {},
     locked: { levels: ['amber', 'black', 'green', 'red', 'yellow'], conditions: ['k1_main_site'], columns: {} },
     can: { edit: draft, request_publish: draft, withdraw_request: false, publish: false, discard: draft },
     changes: [],

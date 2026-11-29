@@ -35,15 +35,35 @@ function fieldsOf(plan: BcpPlan, condition: BcpCondition): Fields {
 }
 const rows = ref<BcpWorkaroundRow[]>(rowsOf(props.condition))
 const fields = ref<Fields>(fieldsOf(props.plan, props.condition))
+const priorityUnit = ref(props.condition.priority_unit)
 // Only a save (a new revision) resets the form.
 watch(() => [props.plan.revision, props.condition.code] as const, () => {
   rows.value = rowsOf(props.condition)
   fields.value = fieldsOf(props.plan, props.condition)
+  priorityUnit.value = props.condition.priority_unit
 })
 const changed = computed(() =>
   JSON.stringify(rows.value) !== JSON.stringify(rowsOf(props.condition))
-  || JSON.stringify(fields.value) !== JSON.stringify(fieldsOf(props.plan, props.condition)),
+  || JSON.stringify(fields.value) !== JSON.stringify(fieldsOf(props.plan, props.condition))
+  || priorityUnit.value !== props.condition.priority_unit,
 )
+
+/** D69: a field asked of every critical function, only of those whose RTO exceeds the MTD, or of nobody. */
+type Column = BcpCondition['columns'][number]
+function applies(col: Column, fn: BcpPlan['functions'][number]) {
+  return col.required_for !== 'rto_over_mtd' || fn.rto_over_mtd === true
+}
+function required(col: Column, fn: BcpPlan['functions'][number]) {
+  return fn.critical && col.required_for !== 'none' && applies(col, fn)
+}
+const fieldsHelp = computed(() => {
+  const cols = props.condition.columns
+  const parts = [`Fill in ${cols.map((col) => col.label).join(', ')} per business function.`]
+  if (cols.some((col) => col.required_for === 'critical')) parts.push('Fields marked * are required for business critical functions.')
+  const gap = cols.filter((col) => col.required_for === 'rto_over_mtd').map((col) => col.label)
+  if (gap.length) parts.push(`${gap.join(', ')}: only for a function whose RTO is longer than its MTD.`)
+  return parts.join(' ')
+})
 watch(changed, (value) => {
   dirty.value = value
 }, { immediate: true })
@@ -86,6 +106,7 @@ async function submit() {
       fields: props.condition.columns.length
         ? Object.entries(fields.value).map(([id, values]) => ({ function_id: Number(id), values }))
         : [],
+      ...(props.condition.priority_option ? { priority_unit: priorityUnit.value } : {}),
     })
     emit('saved', saved)
     toast.add({ title: 'Condition saved', color: 'success', icon: 'i-lucide-circle-check' })
@@ -168,6 +189,23 @@ async function submit() {
           </tbody>
         </table>
       </div>
+    </UCard>
+
+    <UCard v-if="condition.priority_option">
+      <fieldset :disabled="!plan.permissions.can_edit">
+        <UCheckbox
+          v-model="priorityUnit"
+          :label="condition.priority_option.label"
+        />
+      </fieldset>
+      <UAlert
+        v-if="priorityUnit"
+        class="mt-3"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-book-open"
+        :description="condition.priority_option.text"
+      />
     </UCard>
 
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
@@ -277,7 +315,7 @@ async function submit() {
           Business functions (form BIA)
         </h2>
         <p class="mt-1 text-sm text-muted">
-          Fill in {{ condition.columns.map((col) => col.label).join(' and ') }} per business function. Required for business critical functions.
+          {{ fieldsHelp }}
         </p>
       </template>
       <fieldset
@@ -307,7 +345,11 @@ async function submit() {
                 :key="col.code"
                 class="px-3 py-2"
               >
-                {{ col.label }}
+                {{ col.label }}<span
+                  v-if="col.required_for === 'critical'"
+                  class="text-error"
+                  aria-hidden="true"
+                > *</span>
               </th>
             </tr>
           </thead>
@@ -346,13 +388,20 @@ async function submit() {
                 class="px-3 py-2 align-top"
               >
                 <UTextarea
+                  v-if="applies(col, fn)"
                   v-model="fields[fn.id]![col.code]"
                   class="w-full"
                   :rows="2"
                   autoresize
                   :placeholder="col.example ? `e.g. ${col.example}` : undefined"
                   :aria-label="`${col.label} of ${fn.name}`"
+                  :aria-required="required(col, fn) || undefined"
                 />
+                <span
+                  v-else
+                  class="text-muted"
+                  :title="`Only for a function whose RTO is longer than its MTD`"
+                >—</span>
               </td>
             </tr>
           </tbody>

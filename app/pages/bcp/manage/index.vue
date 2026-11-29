@@ -20,6 +20,8 @@ const { query: sortQuery, header: sortable } = useTableSort(['updated_at'])
 const query = computed<BcpListQuery>(() => ({
   q: typeof route.query.q === 'string' && route.query.q.trim() ? route.query.q.trim() : undefined,
   directorate: typeof route.query.directorate === 'string' && route.query.directorate ? route.query.directorate : undefined,
+  sub_directorate: typeof route.query.sub_directorate === 'string' && route.query.sub_directorate ? route.query.sub_directorate : undefined,
+  sync: route.query.sync === 'needed' ? 'needed' : undefined,
   page: Math.max(1, Number(route.query.page) || 1),
   per_page: perPage.value,
   ...sortQuery.value,
@@ -53,7 +55,24 @@ const directorateItems = computed(() => {
   if (query.value.directorate) names.add(query.value.directorate)
   return [{ label: 'All directorates', value: 'all' }, ...[...names].sort().map((name) => ({ label: name, value: name }))]
 })
-const filtered = computed(() => !!(query.value.q || query.value.directorate))
+const subDirectorateFilter = computed<string>({
+  get: () => query.value.sub_directorate ?? 'all',
+  set: (value) => router.replace({ query: { ...route.query, sub_directorate: value === 'all' ? undefined : value, page: undefined } }),
+})
+const subDirectorateItems = computed(() => {
+  const names = new Set((data.value?.items ?? []).map((row) => row.sub_directorate).filter((name): name is string => !!name))
+  if (query.value.sub_directorate) names.add(query.value.sub_directorate)
+  return [{ label: 'All sub directorates', value: 'all' }, ...[...names].sort().map((name) => ({ label: name, value: name }))]
+})
+const syncFilter = computed<string>({
+  get: () => query.value.sync ?? 'all',
+  set: (value) => router.replace({ query: { ...route.query, sync: value === 'all' ? undefined : value, page: undefined } }),
+})
+const SYNC_ITEMS = [
+  { label: 'All sync states', value: 'all' },
+  { label: 'Needs sync', value: 'needed' },
+]
+const filtered = computed(() => !!(query.value.q || query.value.directorate || query.value.sub_directorate || query.value.sync))
 function clearFilters() {
   search.value = ''
   router.replace({ query: {} })
@@ -67,11 +86,16 @@ const columns: TableColumn<BcpPlanSummary>[] = [
   column('name', 'BCP name', 'min-w-40'),
   column('org_group', 'Group', 'min-w-40'),
   column('directorate', 'Directorate', 'min-w-40'),
+  { accessorKey: 'sub_directorate', header: 'Sub directorate', meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
   { accessorKey: 'status', header: 'Status', meta: { class: { th: 'min-w-24', td: 'min-w-24' } } },
   column('bia_ref_no', 'Source BIA ref. no.', 'min-w-36'),
+  { accessorKey: 'bia_version', header: 'BIA version', meta: { class: { th: 'text-right', td: 'text-right' } } },
+  { accessorKey: 'doc_version', header: 'BCP version', meta: { class: { th: 'text-right', td: 'text-right' } } },
   { accessorKey: 'critical', header: 'Critical functions', meta: { class: { th: 'text-right', td: 'text-right' } } },
   { accessorKey: 'coordinator', header: 'Coordinator', meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
   { accessorKey: 'config_code', header: 'Config version' },
+  { accessorKey: 'submitted_by', header: 'Submitted by', meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
+  { accessorKey: 'submitted_at', header: 'Submitted at', meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
   { accessorKey: 'next_step', header: 'Next step', meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
   column('updated_at', 'Last saved', 'min-w-32'),
   { id: 'actions', header: '' },
@@ -195,7 +219,7 @@ async function create(item: BcpEligible) {
       <SkeletonTable
         v-if="showSkeleton"
         toolbar
-        :columns="10"
+        :columns="12"
         label="Loading BCPs"
       />
 
@@ -242,11 +266,38 @@ async function create(item: BcpEligible) {
             class="w-56"
             aria-label="Filter by directorate"
           />
+          <USelectMenu
+            v-model="subDirectorateFilter"
+            value-key="value"
+            :items="subDirectorateItems"
+            :search-input="false"
+            class="w-56"
+            aria-label="Filter by sub directorate"
+          />
+          <USelectMenu
+            v-model="syncFilter"
+            value-key="value"
+            :items="SYNC_ITEMS"
+            :search-input="false"
+            class="w-44"
+            aria-label="Filter by sync"
+          />
         </ListFilterBar>
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-4 py-2">
           <p class="text-sm text-muted">
             {{ data?.total ?? 0 }} BCP{{ data?.total === 1 ? '' : 's' }}
           </p>
+          <UButton
+            :to="bcpManageExportUrl(query)"
+            external
+            download
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-file-spreadsheet"
+            label="Export to Excel"
+            :disabled="!data?.total"
+          />
         </div>
 
         <UTable
@@ -289,7 +340,30 @@ async function create(item: BcpEligible) {
                 icon="i-lucide-triangle-alert"
                 label="No longer required"
               />
+              <UBadge
+                v-if="row.original.needs_sync"
+                color="warning"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-refresh-cw"
+                label="Needs sync"
+              />
             </div>
+          </template>
+          <template #sub_directorate-cell="{ row }">
+            {{ row.original.sub_directorate || '—' }}
+          </template>
+          <template #bia_version-cell="{ row }">
+            <span class="tabular-nums">{{ row.original.bia_version ?? '—' }}</span>
+          </template>
+          <template #doc_version-cell="{ row }">
+            <span class="tabular-nums">{{ row.original.doc_version }}</span>
+          </template>
+          <template #submitted_by-cell="{ row }">
+            {{ row.original.submitted_by || '—' }}
+          </template>
+          <template #submitted_at-cell="{ row }">
+            {{ formatDateTime(row.original.submitted_at) || '—' }}
           </template>
           <template #bia_ref_no-cell="{ row }">
             <span class="font-mono text-xs">{{ row.original.bia_ref_no || '—' }}</span>
@@ -301,7 +375,10 @@ async function create(item: BcpEligible) {
             {{ row.original.coordinator || '—' }}
           </template>
           <template #next_step-cell="{ row }">
-            <span class="text-sm text-muted">{{ row.original.next_step }}</span>
+            <span
+              class="text-sm"
+              :class="row.original.needs_sync ? 'text-warning' : 'text-muted'"
+            >{{ row.original.next_step }}</span>
           </template>
           <template #updated_at-cell="{ row }">
             {{ formatDateTime(row.original.updated_at) || '—' }}

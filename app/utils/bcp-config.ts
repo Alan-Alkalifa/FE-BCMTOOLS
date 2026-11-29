@@ -131,3 +131,7 @@ export const BCP_DOCUMENT_MAP: { part: string, purpose: string, targets: { label
     targets: [{ label: 'Contacts and checklists', tab: 'contacts' }],
   },
 ]
+
+/** Who can sign a step limited to a BCM role (Master data › Mapping BCM Roles), or anyone. */
+export const bcpSignerEndpoint = (role?: string | null) =>
+  role ? `/api/bcp/bcm-roles/${role}/candidates` : '/api/users'

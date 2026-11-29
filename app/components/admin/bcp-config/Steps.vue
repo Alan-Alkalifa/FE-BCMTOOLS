@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PickedUser } from '~/components/UserPicker.vue'
 import type { BcpApprovalStep, BcpConfigVersion } from '~/composables/useBcpConfigAdmin'
 
 /**
@@ -19,6 +20,22 @@ const MODES = [
   { label: 'Chosen on the BCP', value: 'chosen' },
 ]
 const ROLES = [{ label: 'Ketua RTF', value: 'rtf_lead' }, { label: 'Ketua IMT', value: 'imt_lead' }]
+const BCM_ROLES = [{ label: 'Any user', value: 'all' }, ...bcmRoleTabs]
+
+// The fixed signers' labels: the version's profiles, then whoever was picked since.
+const picked = ref<Record<number, PickedUser>>({})
+function selectedSigner(id: number | null | undefined): PickedUser | null {
+  if (!id) return null
+  return picked.value[id] ?? (props.version.signers?.[String(id)] as PickedUser | undefined) ?? null
+}
+function pickSigner(step: BcpApprovalStep, user: PickedUser | null) {
+  if (user) picked.value[user.id] = user
+  step.user_id = user?.id ?? null
+}
+function setRole(step: BcpApprovalStep, value: string) {
+  step.bcm_role = value === 'all' ? null : value as BcpApprovalStep['bcm_role']
+  step.user_id = null
+}
 
 function setMode(step: BcpApprovalStep, mode: BcpApprovalStep['signer_mode']) {
   step.signer_mode = mode
@@ -26,10 +43,12 @@ function setMode(step: BcpApprovalStep, mode: BcpApprovalStep['signer_mode']) {
   if (mode !== 'fixed') {
     step.name = null
     step.position = null
+    step.user_id = null
   }
+  if (mode === 'plan_role') step.bcm_role = null
 }
 function add() {
-  draft.value.push({ code: bcpCodeFrom('step', draft.value.map((row) => row.code)), group: 'mandatory', title: '', signer_mode: 'fixed', plan_role: null, name: '', position: '', required: true })
+  draft.value.push({ code: bcpCodeFrom('step', draft.value.map((row) => row.code)), group: 'mandatory', title: '', signer_mode: 'fixed', plan_role: null, name: '', position: '', required: true, user_id: null, bcm_role: null })
 }
 function move(index: number, by: number) {
   const [row] = draft.value.splice(index, 1)
@@ -40,7 +59,7 @@ function move(index: number, by: number) {
 <template>
   <AdminBcpConfigPartForm
     title="Approval template"
-    description="The signers of the Proposal for Approval page, in order. Fixed people are printed by name; the others are picked on each BCP."
+    description="The signers of the Proposal for Approval page, in order. A fixed step names the user who signs it (printed with the name and position below, or else the user's profile); the others are picked on each BCP."
     save-label="Save approval template"
     :editable="version.can.edit"
     :dirty="dirty"
@@ -118,11 +137,20 @@ function move(index: number, by: number) {
                 :aria-label="`BCP role signing step ${index + 1}`"
               />
               <template v-else-if="step.signer_mode === 'fixed'">
+                <UserPicker
+                  :key="`${step.code}-${step.bcm_role ?? 'all'}`"
+                  :model-value="step.user_id ?? null"
+                  :endpoint="bcpSignerEndpoint(step.bcm_role)"
+                  :selected="selectedSigner(step.user_id)"
+                  :disabled="!version.can.edit"
+                  :aria-label="`User who signs step ${index + 1}`"
+                  @pick="(user) => pickSigner(step, user)"
+                />
                 <UInput
                   :model-value="step.name ?? ''"
                   class="w-full"
                   maxlength="255"
-                  placeholder="Name"
+                  placeholder="Printed name (else the user's)"
                   :aria-label="`Name of the signer of step ${index + 1}`"
                   @update:model-value="(value) => (step.name = String(value))"
                 />
@@ -130,15 +158,23 @@ function move(index: number, by: number) {
                   :model-value="step.position ?? ''"
                   class="w-full"
                   maxlength="255"
-                  placeholder="Position"
+                  placeholder="Printed position (else the user's)"
                   :aria-label="`Position of the signer of step ${index + 1}`"
                   @update:model-value="(value) => (step.position = String(value))"
                 />
               </template>
               <span
                 v-else
-                class="text-muted"
+                class="block text-muted"
               >Picked on each BCP</span>
+              <USelect
+                v-if="step.signer_mode !== 'plan_role'"
+                :model-value="step.bcm_role ?? 'all'"
+                :items="BCM_ROLES"
+                class="w-full"
+                :aria-label="`BCM role that signs step ${index + 1}`"
+                @update:model-value="(value) => setRole(step, String(value))"
+              />
             </td>
             <td class="px-3 py-2 align-top">
               <USwitch

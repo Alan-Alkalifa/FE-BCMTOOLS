@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BcpConfigVersion, BcpWorkaroundCondition } from '~/composables/useBcpConfigAdmin'
+import type { BcpConfigVersion, BcpRequiredFor, BcpWorkaroundCondition } from '~/composables/useBcpConfigAdmin'
 
 /**
  * Chapter 6: the conditions every BCP plans a workaround for (one tab each on a BCP), the extra
@@ -31,7 +31,7 @@ function scenariosOf(code: string) {
 }
 function addColumn(condition: BcpWorkaroundCondition) {
   if (condition.columns.length >= 8) return
-  condition.columns.push({ code: bcpCodeFrom('column', condition.columns.map((row) => row.code)), label: '', example: '', active: true })
+  condition.columns.push({ code: bcpCodeFrom('column', condition.columns.map((row) => row.code)), label: '', example: '', active: true, required_for: 'critical' })
 }
 function renameColumn(condition: BcpWorkaroundCondition, index: number) {
   const column = condition.columns[index]!
@@ -42,6 +42,12 @@ function addPandemicLevel() {
   const rows = draft.value.pandemic_levels
   rows.push({ code: bcpCodeFrom('level', rows.map((row) => row.code)), phase: '', level: '', description: '' })
 }
+
+const REQUIRED_FOR = [
+  { label: 'Every critical function', value: 'critical' },
+  { label: 'Only when RTO > MTD', value: 'rto_over_mtd' },
+  { label: 'Optional', value: 'none' },
+]
 </script>
 
 <template>
@@ -147,6 +153,40 @@ function addPandemicLevel() {
           v-model="condition.show_pandemic_levels"
           label="Show the pandemic alert levels on this condition"
         />
+        <USwitch
+          :model-value="!!condition.priority_option"
+          label="Ask the BCP whether the unit runs one of the 4 priority transactions"
+          @update:model-value="(on) => (condition.priority_option = on ? { label: 'Unit kerja menjalankan salah satu dari 4 transaksi priority', text: '' } : null)"
+        />
+        <div
+          v-if="condition.priority_option"
+          class="grid gap-3 sm:grid-cols-2"
+        >
+          <UFormField
+            label="Question on the BCP"
+            required
+          >
+            <UInput
+              v-model="condition.priority_option.label"
+              class="w-full"
+              maxlength="255"
+              :aria-label="`Priority question of ${condition.title || `condition ${index + 1}`}`"
+            />
+          </UFormField>
+          <UFormField
+            label="Text when it does"
+            required
+            help="Shown on the BCP (and printed) instead of a workaround of its own."
+          >
+            <UTextarea
+              v-model="condition.priority_option.text"
+              class="w-full"
+              :rows="3"
+              autoresize
+              :aria-label="`Priority text of ${condition.title || `condition ${index + 1}`}`"
+            />
+          </UFormField>
+        </div>
         <h3 class="text-sm font-semibold text-highlighted">
           Extra fields per business function
         </h3>
@@ -171,6 +211,9 @@ function addPandemicLevel() {
                 </th>
                 <th class="px-3 py-2">
                   Example
+                </th>
+                <th class="w-48 px-3 py-2">
+                  Required for
                 </th>
                 <th class="w-20 px-3 py-2">
                   Active
@@ -199,6 +242,15 @@ function addPandemicLevel() {
                     :rows="2"
                     autoresize
                     :aria-label="`Example for ${column.label || `column ${columnIndex + 1}`}`"
+                  />
+                </td>
+                <td class="px-3 py-2 align-top">
+                  <USelect
+                    :model-value="column.required_for ?? 'critical'"
+                    :items="REQUIRED_FOR"
+                    class="w-full"
+                    :aria-label="`Who must fill in ${column.label || `column ${columnIndex + 1}`}`"
+                    @update:model-value="(value) => (column.required_for = value as BcpRequiredFor)"
                   />
                 </td>
                 <td class="px-3 py-2 align-top">

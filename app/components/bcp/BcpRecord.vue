@@ -265,6 +265,12 @@ const statusMessage = computed(() => {
         title="No longer required"
         :description="`${plan.no_longer_required.bia_ref_no ?? 'The latest final BIA'} has no business critical function. This BCP stays for reference.`"
       />
+      <BcpSyncAlerts
+        :plan="plan"
+        :dirty="dirty || saving"
+        :reload="refresh"
+        @saved="onSaved"
+      />
       <UTabs
         :model-value="tab"
         :items="tabs"
