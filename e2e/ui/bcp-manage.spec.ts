@@ -142,7 +142,8 @@ test('picks signers and saves the summary', async ({ page }) => {
   await expect(page.getByText('Unsaved changes')).toBeVisible()
   await page.getByRole('button', { name: 'Save summary' }).click()
   await expect(page.getByText('Summary saved', { exact: true })).toBeVisible()
-  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ signoff_users: { rtf_lead: 41, head_of: 43 } })
+  // Ketua RTF/IMT come from Crisis teams (D79): only the chosen steps are picked here.
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ signoff_users: { head_of: 43 } })
 })
 
 test('tabs show what is missing and submit lists it', async ({ page }) => {
@@ -315,4 +316,88 @@ test('list shows the inquiry columns, filters by sub directorate and exports', a
   await expect(page).toHaveURL(/sub_directorate=Central/)
   const exported = page.getByRole('link', { name: 'Export to Excel' })
   await expect(exported).toHaveAttribute('href', /\/api\/bcp\/plans\/export\.xlsx\?.*sub_directorate=Central/)
+})
+
+test('crisis teams pick a user and save', async ({ page }) => {
+  const { calls } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=teams')
+  await expect(page.getByRole('heading', { name: /Lampiran 1/ })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Add a user' }).first().click()
+  await pickUser(page, 'Person 1 in Lampiran 1 · Incident Management Team (IMT)', 'Sari Signer')
+  await page.getByRole('textbox', { name: 'Director of the unit' }).fill('Direktur Operations')
+  await page.getByRole('button', { name: 'Save crisis teams' }).click()
+  await expect.poll(() => calls.find((call) => call.path.endsWith('/sections/teams'))?.body).toMatchObject({
+    imt: [{ user_id: 43, name: 'Sari Signer', position: 'Trade Finance Head', crisis_role: 'alternate' }],
+    director: { name: 'Direktur Operations' },
+  })
+})
+
+test('recovery priority saves the order', async ({ page }) => {
+  const { calls } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=recovery')
+  await page.getByRole('spinbutton', { name: 'Order of Kliring' }).fill('2', { timeout: 30000 })
+  await page.getByRole('button', { name: 'Save recovery priority' }).click()
+  await expect.poll(() => calls.find((call) => call.path.endsWith('/sections/recovery'))?.body).toMatchObject({
+    rows: [{ function_id: 21, recovery_order: 2 }],
+  })
+})
+
+test('uploads a lampiran image', async ({ page }) => {
+  const { calls } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=locations')
+  await page.getByLabel('Lampiran 8 · Map of the alternate location file').setInputFiles({
+    name: 'peta.png', mimeType: 'image/png',
+    buffer: Buffer.from('89504e470d0a1a0a', 'hex'),
+  })
+  await expect(page.getByRole('img', { name: 'Lampiran 8 · Map of the alternate location' })).toBeVisible({ timeout: 30000 })
+  expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/images/alt_site_map'))).toBe(true)
+})
+
+test('document saves the rationale', async ({ page }) => {
+  const { calls } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=document')
+  await page.getByRole('textbox', { name: 'Rational' }).fill('Penyesuaian struktur organisasi', { timeout: 30000 })
+  await page.getByRole('button', { name: 'Save document' }).click()
+  await expect.poll(() => calls.find((call) => call.path.endsWith('/sections/document'))?.body).toMatchObject({
+    rational: 'Penyesuaian struktur organisasi',
+    history: [{ version_label: '1.0', changed_sections: 'Dokumen baru' }],
+  })
+})
+
+test('fill template alert fills an old BCP', async ({ page }) => {
+  const { calls } = await mockBcp(page, { plan: bcpPlan({ needs_fill: true }) })
+  await page.goto('/bcp/manage/7')
+  await page.getByRole('button', { name: 'Fill from BIA and configuration' }).click({ timeout: 30000 })
+  await expect(page.getByRole('button', { name: 'Fill from BIA and configuration' })).toHaveCount(0)
+  expect(calls.find((call) => call.path.endsWith('/fill-template'))?.body).toEqual({ revision: 3 })
+})
+
+test('sign-off shows ketua from crisis teams', async ({ page }) => {
+  await mockBcp(page)
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('The Ketua in Crisis teams', { exact: false })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Change in Crisis teams' }).click()
+  await expect(page).toHaveURL(/tab=teams/)
+})
+
+test('a new team member is not ketua by default and takes the new user details', async ({ page }) => {
+  const { calls } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=teams')
+  await expect(page.getByRole('heading', { name: /Lampiran 2/ })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Add a user' }).nth(1).click()
+  const field = 'Person 2 in Lampiran 2 · Recovery Task Force (RTF)'
+  await pickUser(page, field, 'Sari Signer')
+  await pickUser(page, field, 'Nina Noprofile')
+  await page.getByRole('button', { name: 'Save crisis teams' }).click()
+  await expect.poll(() => (calls.find((call) => call.path.endsWith('/sections/teams'))?.body as { rtf?: unknown[] } | undefined)?.rtf?.[1]).toMatchObject({
+    user_id: 44, name: 'Nina Noprofile', position: '', crisis_role: 'alternate',
+  })
+})
+
+test('the crisis teams link asks before dropping summary edits', async ({ page }) => {
+  await mockBcp(page)
+  await page.goto('/bcp/manage/7')
+  await page.getByRole('textbox', { name: 'BCP name' }).fill('Trade Operations BCP', { timeout: 30000 })
+  await page.getByRole('button', { name: 'Change in Crisis teams' }).click()
+  await expect(page.getByText('Discard unsaved changes?')).toBeVisible()
 })

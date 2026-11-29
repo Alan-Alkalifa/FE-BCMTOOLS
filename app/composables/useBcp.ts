@@ -51,6 +51,14 @@ export interface BcpFunction {
   critical: boolean
   in_bia: boolean
   fields: Record<string, Record<string, string>>
+  /** Template ver.23 (Rencana 5): from the BIA, then Bab 5.1 and Lampiran 14 by the unit. */
+  staff_required: number | null
+  recovery_priority: number | null
+  recovery_order: number | null
+  recovery_unit: string
+  min_staff: number | null
+  skills: string
+  staff_note: string
 }
 export interface BcpWorkaroundRow {
   id: number | null
@@ -87,6 +95,8 @@ export interface BcpStep {
   position: string | null
   /** Ketua RTF/IMT and chosen steps: the coordinator picks the signer. */
   pickable: boolean
+  /** Ketua RTF/IMT: taken from the Crisis teams tab (D79). */
+  from_teams: boolean
   /** Only users with an active assignment of this BCM role sign the step (D73). */
   bcm_role: 'bcm_head' | 'bcm_admin' | 'bcm_coordinator' | null
   /** Ketua RTF/IMT: the minimum level from BCP configuration › Crisis teams (a hint, D72). */
@@ -138,6 +148,19 @@ export interface BcpPlan {
   invalid_reason: string | null
   no_longer_required: { bia_ref_no: string | null, finalised_at: string | null } | null
   attachment: BcpAttachmentInfo | null
+  /** Template ver.23 tabs (Rencana 5). */
+  locations: BcpLocations | null
+  escalation: { director: BcpEscalationPerson, cct_head: BcpEscalationPerson }
+  proposal: { rational: string, changes: BcpChangeRow[] }
+  people: BcpPersonRow[]
+  contacts: BcpContactRow[]
+  readiness: BcpReadinessRow[]
+  history: BcpHistoryRow[]
+  /** A draft made before the template tabs: Fill from BIA and configuration (D77). */
+  needs_fill: boolean
+  crisis_roles: { imt: BcpPlanCrisisRole[], rtf: BcpPlanCrisisRole[] }
+  cmt: { members: { code: string, title: string, name: string }[], secretary: { code: string, title: string, name: string } | null }
+  images: Partial<Record<BcpImagePurpose, { filename: string, size: number, uploaded_at: string | null }>>
   events: BcpEventRow[]
   created_at: string | null
   updated_at: string | null
@@ -225,6 +248,18 @@ export function useBcpPlan(id: MaybeRefOrGetter<number>) {
   })
 }
 
+export interface BcpSite { location_id?: number | null, building: string, floor_room: string, address: string, phone: string, ext: string, fax: string, mode: string | null }
+export interface BcpLocations { main: BcpSite, alt: BcpSite, assembly_note_main: string, assembly_note_alt: string, layout_note: string }
+export interface BcpPersonRow { id?: number, team?: string, crisis_role: string | null, user_id: number | null, name: string, position: string, phone_mobile: string, phone_office: string }
+export interface BcpEscalationPerson { user_id?: number | null, name?: string, position?: string, phone?: string }
+export interface BcpContactRow { id?: number, kind?: 'internal' | 'external' | 'emergency', name: string, organization: string, service: string, phone_mobile: string, phone_office: string, fax: string, email: string, source: 'config' | 'bia' | 'manual' }
+export interface BcpReadinessRow { id?: number, kind?: 'need' | 'checklist', category: string | null, item: string, note: string, quantity: string, source: 'config' | 'bia' | 'manual' }
+export interface BcpHistoryRow { id?: number, version_label: string, date: string, changed_sections: string, revised_by: string }
+export interface BcpChangeRow { before: string, after: string, rationale: string }
+export interface BcpPlanCrisisRole { code: string, label: string, min_level: string | null, required: boolean, min_count: number }
+export type BcpImagePurpose = 'alt_site_map' | 'alt_layout' | 'assembly_main' | 'assembly_alt' | 'workaround_flow'
+export type BcpTemplateSection = 'locations' | 'recovery' | 'teams' | 'staff' | 'contacts' | 'readiness' | 'document'
+
 export const bcpApi = {
   create: (biaId: number) => $fetch<BcpPlan>('/api/bcp/plans', { method: 'POST', body: { bia_id: biaId } }),
   saveSummary: (id: number, body: { revision: number, name: string, signoff_users?: Record<string, number | null> }) =>
@@ -238,6 +273,16 @@ export const bcpApi = {
   },
   removeAttachment: (id: number) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/attachment`, { method: 'DELETE' }),
   submit: (id: number, revision: number) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/submit`, { method: 'POST', body: { revision } }),
+  saveSection: (id: number, section: BcpTemplateSection, body: Record<string, unknown> & { revision: number }) =>
+    $fetch<BcpPlan>(`/api/bcp/plans/${id}/sections/${section}`, { method: 'PUT', body }),
+  fillTemplate: (id: number, revision: number) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/fill-template`, { method: 'POST', body: { revision } }),
+  uploadImage: (id: number, purpose: BcpImagePurpose, file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return $fetch<BcpPlan>(`/api/bcp/plans/${id}/images/${purpose}`, { method: 'POST', body })
+  },
+  removeImage: (id: number, purpose: BcpImagePurpose) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/images/${purpose}`, { method: 'DELETE' }),
+  imageUrl: (id: number, purpose: BcpImagePurpose, stamp?: string | null) => `/api/bcp/plans/${id}/images/${purpose}${stamp ? `?v=${encodeURIComponent(stamp)}` : ''}`,
   syncPreview: (id: number) => $fetch<BcpSyncPreview>(`/api/bcp/plans/${id}/sync-preview`),
   sync: (id: number, body: { revision: number, bia_id: number | null }) =>
     $fetch<BcpPlan>(`/api/bcp/plans/${id}/sync`, { method: 'POST', body }),

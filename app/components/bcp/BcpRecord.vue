@@ -32,8 +32,32 @@ function missingBadge(code: string) {
   const count = plan.value?.status === 'draft' ? plan.value.missing[code]?.length ?? 0 : 0
   return count ? { label: String(count), color: 'error' as const, variant: 'subtle' as const } : undefined
 }
+// Template ver.23 tabs (Rencana 5, D78): before and after the conditions.
+const TEMPLATE_BEFORE = [
+  { label: 'Locations', value: 'locations', icon: 'i-lucide-building-2' },
+  { label: 'Recovery priority', value: 'recovery', icon: 'i-lucide-list-ordered' },
+] as const
+const TEMPLATE_AFTER = [
+  { label: 'Crisis teams', value: 'teams', icon: 'i-lucide-users' },
+  { label: 'Staff', value: 'staff', icon: 'i-lucide-user-round' },
+  { label: 'Contacts', value: 'contacts', icon: 'i-lucide-contact' },
+  { label: 'Readiness', value: 'readiness', icon: 'i-lucide-clipboard-check' },
+  { label: 'Document', value: 'document', icon: 'i-lucide-file-signature' },
+] as const
+const SAVE_LABELS: Record<string, string> = {
+  summary: 'Save summary',
+  locations: 'Save locations',
+  recovery: 'Save recovery priority',
+  teams: 'Save crisis teams',
+  staff: 'Save staff',
+  contacts: 'Save contacts',
+  readiness: 'Save readiness',
+  document: 'Save document',
+}
+const templateTab = (item: { label: string, value: string, icon: string }) => ({ ...item, slot: item.value, badge: missingBadge(item.value) })
 const tabs = computed(() => [
   { label: 'Summary BIA', value: 'summary', icon: 'i-lucide-file-text', slot: 'summary', badge: missingBadge('summary') },
+  ...TEMPLATE_BEFORE.map(templateTab),
   ...(plan.value?.conditions ?? []).map((condition) => ({
     label: shortTitle(condition.title),
     value: condition.code,
@@ -41,6 +65,7 @@ const tabs = computed(() => [
     slot: 'condition',
     badge: missingBadge(condition.code),
   })),
+  ...TEMPLATE_AFTER.map(templateTab),
   { label: 'Workflow History', value: 'history', icon: 'i-lucide-history', slot: 'history' },
 ])
 const tab = computed(() => {
@@ -54,7 +79,27 @@ const conditionLabel = computed(() => {
   const number = condition.value ? /\d+/.exec(shortTitle(condition.value.title))?.[0] : undefined
   return `condition ${number ?? conditionIndex.value + 1}`
 })
-const saveLabel = computed(() => (tab.value === 'summary' ? 'Save summary' : `Save ${conditionLabel.value}`))
+const saveLabel = computed(() => SAVE_LABELS[tab.value] ?? `Save ${conditionLabel.value}`)
+
+// A draft made before the template tabs (D77): fill what is still empty, on request.
+const filling = ref(false)
+async function fillTemplate() {
+  const value = plan.value
+  if (!value) return
+  filling.value = true
+  try {
+    onSaved(await bcpApi.fillTemplate(value.id, value.revision))
+    toast.add({ title: 'Template tabs filled from the BIA and configuration', color: 'success', icon: 'i-lucide-wand-sparkles' })
+  } catch (failure) {
+    toast.add({ title: 'Couldn\'t fill the template tabs', description: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    filling.value = false
+  }
+}
+/** An image is saved at once; unsaved edits on the open tab stay. */
+function onImages(saved: BcpPlan) {
+  if (plan.value) plan.value = { ...plan.value, images: saved.images, missing: saved.missing, events: saved.events }
+}
 
 useHead(() => ({ title: `${plan.value?.name ?? 'BCP'} · BCM Tools` }))
 
@@ -265,6 +310,28 @@ const statusMessage = computed(() => {
         title="No longer required"
         :description="`${plan.no_longer_required.bia_ref_no ?? 'The latest final BIA'} has no business critical function. This BCP stays for reference.`"
       />
+      <UAlert
+        v-if="plan.needs_fill && plan.permissions.can_edit"
+        class="mb-6"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-wand-sparkles"
+        title="This BCP was made before the template tabs."
+        description="Fill the empty ones from the BIA and BCP configuration, then complete them."
+      >
+        <template #actions>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="Fill from BIA and configuration"
+            :loading="filling"
+            :disabled="dirty || saving"
+            :title="dirty ? 'Save your changes first' : undefined"
+            @click="fillTemplate"
+          />
+        </template>
+      </UAlert>
       <BcpSyncAlerts
         :plan="plan"
         :dirty="dirty || saving"
@@ -286,6 +353,64 @@ const statusMessage = computed(() => {
             :plan="plan"
             @saved="onSaved"
             @attachment="onAttachment"
+          />
+        </template>
+        <template #locations>
+          <BcpLocationsForm
+            :key="`locations-${formKey}`"
+            class="mt-4"
+            :plan="plan"
+            @saved="onSaved"
+            @images="onImages"
+          />
+        </template>
+        <template #recovery>
+          <BcpRecoveryForm
+            :key="`recovery-${formKey}`"
+            class="mt-4"
+            :plan="plan"
+            @saved="onSaved"
+          />
+        </template>
+        <template #teams>
+          <BcpTeamsForm
+            :key="`teams-${formKey}`"
+            class="mt-4"
+            :plan="plan"
+            @saved="onSaved"
+          />
+        </template>
+        <template #staff>
+          <BcpStaffForm
+            :key="`staff-${formKey}`"
+            class="mt-4"
+            :plan="plan"
+            @saved="onSaved"
+          />
+        </template>
+        <template #contacts>
+          <BcpContactsForm
+            :key="`contacts-${formKey}`"
+            class="mt-4"
+            :plan="plan"
+            @saved="onSaved"
+          />
+        </template>
+        <template #readiness>
+          <BcpReadinessForm
+            :key="`readiness-${formKey}`"
+            class="mt-4"
+            :plan="plan"
+            @saved="onSaved"
+            @images="onImages"
+          />
+        </template>
+        <template #document>
+          <BcpDocumentForm
+            :key="`document-${formKey}`"
+            class="mt-4"
+            :plan="plan"
+            @saved="onSaved"
           />
         </template>
         <template #history>

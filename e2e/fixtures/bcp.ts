@@ -19,8 +19,8 @@ export function bcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
     coordinator: { id: 1, name: 'Test User', nik: '3001661', phone: '0819', email: 'test@example.com' },
     alternate: null,
     functions: [
-      { id: 21, seq: 1, name: 'Kliring', category: 'Business Critical', expected_mtd: '4 hours', apps: [{ application_id: 3, name: 'Murex', rto: '2-6', rto_hours: 6, is_other: false }], rto_over_mtd: true, critical: true, in_bia: true, fields: {} },
-      { id: 22, seq: 2, name: 'Laporan', category: 'Important', expected_mtd: '1 day', apps: [], rto_over_mtd: null, critical: false, in_bia: true, fields: {} },
+      { id: 21, seq: 1, name: 'Kliring', category: 'Business Critical', expected_mtd: '4 hours', apps: [{ application_id: 3, name: 'Murex', rto: '2-6', rto_hours: 6, is_other: false }], rto_over_mtd: true, critical: true, in_bia: true, fields: {}, staff_required: 3, recovery_priority: 1, recovery_order: 1, recovery_unit: 'Trade Operations', min_staff: 3, skills: '', staff_note: '' },
+      { id: 22, seq: 2, name: 'Laporan', category: 'Important', expected_mtd: '1 day', apps: [], rto_over_mtd: null, critical: false, in_bia: true, fields: {}, staff_required: 3, recovery_priority: 1, recovery_order: 1, recovery_unit: 'Trade Operations', min_staff: 3, skills: '', staff_note: '' },
     ],
     conditions: [
       {
@@ -36,11 +36,29 @@ export function bcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
     pandemic_levels: [],
     permissions: { can_edit: true, can_view: true },
     steps: [
-      { code: 'rtf_lead', group: 'prepared', title: 'Disiapkan oleh: Ketua RTF', signer_mode: 'plan_role', required: true, name: null, position: null, pickable: true, bcm_role: null, min_level: null, user: { id: 41, display_name: 'Rudi RTF', email: 'rudi@example.com', job_title: 'Trade Ops Head' } },
-      { code: 'bcm_head', group: 'reviewed', title: 'Kaji ulang: Business Continuity Management Head', signer_mode: 'fixed', required: true, name: 'Bernard Budidharma', position: 'Business Continuity Management Head', pickable: false, bcm_role: null, min_level: null, user: null },
-      { code: 'head_of', group: 'approval', title: 'Approval by: Head of terkait', signer_mode: 'chosen', required: true, name: null, position: null, pickable: true, bcm_role: null, min_level: null, user: { id: 42, display_name: 'Hana Head', email: 'hana@example.com', job_title: 'Operations Director' } },
+      { code: 'rtf_lead', group: 'prepared', title: 'Disiapkan oleh: Ketua RTF', signer_mode: 'plan_role', required: true, name: null, position: null, pickable: false, from_teams: true, bcm_role: null, min_level: null, user: { id: 41, display_name: 'Rudi RTF', email: 'rudi@example.com', job_title: 'Trade Ops Head' } },
+      { code: 'bcm_head', group: 'reviewed', title: 'Kaji ulang: Business Continuity Management Head', signer_mode: 'fixed', required: true, name: 'Bernard Budidharma', position: 'Business Continuity Management Head', pickable: false, from_teams: false, bcm_role: null, min_level: null, user: null },
+      { code: 'head_of', group: 'approval', title: 'Approval by: Head of terkait', signer_mode: 'chosen', required: true, name: null, position: null, pickable: true, from_teams: false, bcm_role: null, min_level: null, user: { id: 42, display_name: 'Hana Head', email: 'hana@example.com', job_title: 'Operations Director' } },
     ],
-    missing: { summary: [], k1_main_site: [], k2_system_network: [] },
+    missing: { summary: [], k1_main_site: [], k2_system_network: [], locations: [], recovery: [], teams: [], staff: [], contacts: [], readiness: [], document: [] },
+    locations: {
+      main: { location_id: 5, building: 'Graha CIMB Niaga', floor_room: 'Lt. 10', address: 'Jl. Jend. Sudirman Kav. 58', phone: '', ext: '', fax: '', mode: 'office' },
+      alt: { location_id: 6, building: 'Griya Niaga 2', floor_room: 'Lt. 3', address: 'Jl. Wahid Hasyim', phone: '', ext: '', fax: '', mode: 'office' },
+      assembly_note_main: '', assembly_note_alt: '', layout_note: '',
+    },
+    escalation: { director: {}, cct_head: {} },
+    proposal: { rational: '', changes: [] },
+    people: [{ id: 301, team: 'rtf', crisis_role: 'lead', user_id: 41, name: 'Rudi RTF', position: 'Trade Ops Head', phone_mobile: '0811', phone_office: '' }],
+    contacts: [{ id: 401, kind: 'internal', name: 'Bernard Budidharma', organization: 'Business Continuity Management', service: '', phone_mobile: '0817', phone_office: '021', fax: '', email: '', source: 'config' }],
+    readiness: [{ id: 501, kind: 'need', category: 'applications', item: 'Aplikasi', note: 'Murex', quantity: '', source: 'config' }],
+    history: [{ id: 601, version_label: '1.0', date: '2026-11-28', changed_sections: 'Dokumen baru', revised_by: 'Test User' }],
+    needs_fill: false,
+    crisis_roles: {
+      imt: [{ code: 'lead', label: 'Ketua', min_level: 'D2', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D2/D3', required: true, min_count: 1 }],
+      rtf: [{ code: 'lead', label: 'Ketua', min_level: 'D3', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D3/D4', required: true, min_count: 1 }],
+    },
+    cmt: { members: [{ code: 'vice_otaa', title: 'Vice Chairman (OTAA)', name: 'Rico Usthavia Frans' }], secretary: { code: 'cmt_secretary', title: 'Head of OTAA Risk Control Unit', name: 'Daniel Liunando' } },
+    images: {},
     can_submit: true,
     signoffs: [],
     pending_step: null,
@@ -98,6 +116,7 @@ export const BEHIND = { reasons: ['newer_bia' as const], bia: { id: 31, ref_no: 
 export const BCP_USERS = [
   { id: 41, display_name: 'Rudi RTF', email: 'rudi@example.com', job_title: 'Trade Ops Head', department: 'Trade Operations' },
   { id: 43, display_name: 'Sari Signer', email: 'sari@example.com', job_title: 'Trade Finance Head', department: 'Trade Operations' },
+  { id: 44, display_name: 'Nina Noprofile', email: 'nina@example.com', job_title: null, department: null },
 ]
 
 export const ELIGIBLE: BcpEligible = {
@@ -140,6 +159,18 @@ export async function mockBcp(page: Page, options: { drafts?: BcpPlanSummary[], 
     }
     if (path.endsWith('/attachment') && request.method() === 'DELETE') {
       plan = { ...plan, attachment: null }
+      return route.fulfill({ json: plan })
+    }
+    if (path.endsWith('/fill-template')) {
+      plan = { ...plan, revision: plan.revision + 1, needs_fill: false, events: [{ id: 13, action: 'template_filled', actor: 'Test User', detail: {}, at: '2026-11-29T04:00:00Z' }, ...plan.events] }
+      return route.fulfill({ json: plan })
+    }
+    if (path.includes('/images/') && request.method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex') })
+    }
+    if (path.includes('/images/') && request.method() === 'POST') {
+      const purpose = path.split('/').pop() as keyof BcpPlan['images']
+      plan = { ...plan, images: { ...plan.images, [purpose]: { filename: 'peta.png', size: 70, uploaded_at: '2026-11-29T04:00:00Z' } } }
       return route.fulfill({ json: plan })
     }
     if (path.endsWith('/sync-preview')) return route.fulfill({ json: SYNC_PREVIEW })

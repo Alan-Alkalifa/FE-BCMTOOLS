@@ -22,6 +22,9 @@ function activity(event: BcpEventRow) {
       : 'RTOs updated'
     case 'moved_version': return `Moved to configuration ${event.detail.to ?? ''}`.trim()
     case 'function_removed': return `Removed ${event.detail.name ?? 'a function'}`
+    case 'template_filled': return 'Template tabs filled from the BIA and configuration'
+    case 'image_added': return 'Image uploaded'
+    case 'image_removed': return 'Image removed'
     default: return event.action.replaceAll('_', ' ')
   }
 }

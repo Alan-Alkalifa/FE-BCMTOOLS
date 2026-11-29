@@ -73,6 +73,20 @@ const coordinators = computed(() => [
 ] as { title: string, person: BcpPerson | null }[])
 const category = (value: string | null) => (value && value in biaCategory ? value : 'na') as keyof typeof biaCategory
 
+// Ketua RTF/IMT are changed in Crisis teams (D79); unsaved summary edits are confirmed first.
+const route = useRoute()
+const router = useRouter()
+async function goToTeams() {
+  if (dirty.value && !(await confirm({
+    title: 'Discard unsaved changes?',
+    description: 'Your unsaved edits on this tab will be lost.',
+    confirmLabel: 'Discard changes',
+    destructive: true,
+  }))) return
+  dirty.value = false
+  await router.replace({ query: { ...route.query, tab: 'teams' } })
+}
+
 // A function the latest BIA no longer has stays, marked, until the coordinator removes it (D66).
 const confirm = useConfirm()
 const canRemove = computed(() => props.plan.permissions.can_edit && props.plan.functions.some((fn) => !fn.in_bia))
@@ -259,7 +273,7 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
             As submitted{{ plan.submitted_at ? ` on ${formatDateTime(plan.submitted_at)}` : '' }}. The steps approve the BCP in order.
           </template>
           <template v-else>
-            The approval steps of BCP configuration {{ plan.config.code }}. Pick the signer of each Ketua RTF, Ketua IMT and chosen step before you submit.
+            The approval steps of BCP configuration {{ plan.config.code }}. The Ketua RTF and Ketua IMT come from Crisis teams; pick the signer of each chosen step before you submit.
           </template>
         </p>
       </template>
@@ -351,6 +365,19 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                       step.bcm_role ? `Only users with an active ${bcmRoleLabel(step.bcm_role)} assignment.` : '',
                       step.group !== 'prepared' ? 'Not the BCP\'s coordinator or alternate.' : '',
                     ].filter(Boolean).join(' ') }}
+                  </p>
+                </template>
+                <template v-else-if="step.from_teams">
+                  <p>{{ step.user?.display_name || '—' }}</p>
+                  <p class="text-xs text-muted">
+                    {{ step.user?.job_title ? `${step.user.job_title} · ` : '' }}The Ketua in Crisis teams{{ step.min_level ? ` (min. ${step.min_level})` : '' }}.
+                    <UButton
+                      variant="link"
+                      size="xs"
+                      class="p-0"
+                      label="Change in Crisis teams"
+                      @click="goToTeams"
+                    />
                   </p>
                 </template>
                 <template v-else>
