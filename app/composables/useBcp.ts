@@ -242,9 +242,13 @@ export function useBcpEligible() {
   return useFetch<{ items: BcpEligible[] }>('/api/bcp/eligible', { key: 'bcp-eligible' })
 }
 
-export function useBcpPlan(id: MaybeRefOrGetter<number>) {
+/** readOnly (BCP Monitoring): the record never offers Save or Submit, whoever opens it. */
+export function useBcpPlan(id: MaybeRefOrGetter<number>, options: { readOnly?: boolean } = {}) {
   return useFetch<BcpPlan>(() => `/api/bcp/plans/${toValue(id)}`, {
-    key: computed(() => `bcp-plan-${toValue(id)}`),
+    key: computed(() => `bcp-plan-${toValue(id)}${options.readOnly ? '-read' : ''}`),
+    transform: options.readOnly
+      ? (plan: BcpPlan) => ({ ...plan, permissions: { ...plan.permissions, can_edit: false } })
+      : undefined,
   })
 }
 
