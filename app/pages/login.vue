@@ -21,7 +21,13 @@ const notice = computed(() => {
 
 function nextPath() {
   const next = route.query.redirect
-  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/'
+  // Only a path in this app: one leading "/", no backslash (browsers read "/\x" as "//x"), no
+  // control characters or spaces (browsers drop tabs, so "/<TAB>/x" also becomes "//x").
+  const inApp = typeof next === 'string'
+    && /^\/(?![/\\])/.test(next)
+    && !/[\\\s]/.test(next)
+    && !Array.from(next).some((char) => char < ' ' || char === '\x7F')
+  return inApp ? next : '/'
 }
 
 async function onSubmit() {

@@ -84,9 +84,17 @@ export function useAuth() {
   }
 
   async function logout() {
-    // In-app tabs (useTabs) are kept per user in this browser tab: signing out forgets them.
+    // In-app tabs (useTabs) are kept per user in this browser tab, and unsaved BIANCA drafts
+    // per user in this browser (BiancaForm): signing out forgets both, so the next person on a
+    // shared computer can't read them. An expired session keeps the drafts to bring back.
     try {
-      if (user.value) sessionStorage.removeItem(`bcm.tabs.${user.value.id}`)
+      if (user.value) {
+        sessionStorage.removeItem(`bcm.tabs.${user.value.id}`)
+        const drafts = `bianca:unsaved:${user.value.id}:`
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith(drafts))
+          .forEach((key) => localStorage.removeItem(key))
+      }
     } catch {
       // Storage blocked: nothing was saved.
     }

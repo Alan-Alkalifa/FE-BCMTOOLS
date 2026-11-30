@@ -4,7 +4,16 @@ definePageMeta({ public: true, layout: false })
 useHead({ title: 'Set a new password · BCM Tools' })
 
 const route = useRoute()
-const token = computed(() => (typeof route.query.token === 'string' ? route.query.token : ''))
+// The link's one-time token comes in the fragment (#token=…, never sent to a server) or, in
+// links sent before 30 Nov 2026, the query (?token=…). It is kept in memory and taken out of the
+// address bar at once, so it isn't left in the browser history or picked up by analytics.
+const fromHash = new URLSearchParams(route.hash.replace(/^#/, '')).get('token')
+const fromQuery = typeof route.query.token === 'string' ? route.query.token : null
+const token = ref(fromHash || fromQuery || '')
+if (fromHash !== null || fromQuery !== null) {
+  const { token: _secret, ...rest } = route.query
+  void navigateTo({ path: route.path, query: rest, hash: '' }, { replace: true })
+}
 
 const password = ref('')
 const confirm = ref('')
