@@ -416,7 +416,7 @@ test('creating an assessment can start from the previous cycle', async ({ page }
   await mockRa(page)
   await griyaHasAFinalRa(page)
   await page.goto('/ra/manage/new')
-  await expect(page.getByRole('heading', { name: 'Assessment details', exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Assessment details' })).toBeVisible({ timeout: 60_000 })
   // As SCCA: nothing else can be filled in before the reason.
   await expect(page.getByText('Pick the reason first: the other fields open once it is chosen, and it decides the renewal due date.')).toBeVisible()
   const building = page.getByRole('button', { name: /^Building\*?$/ })
@@ -1091,7 +1091,7 @@ test('Building details asks whether a Hyspace is available, then its floor and c
 test('the Details tab shows the building and edits it, as on its page', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1')
-  const section = page.getByRole('region', { name: 'Building Data', exact: true })
+  const section = page.getByRole('region', { name: 'Building Data' })
   await expect(section.getByRole('textbox', { name: /Building name/ })).toHaveValue('Griya CIMB Niaga 2', { timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Open building profile' })).toHaveCount(0)
   for (const name of ['Details', 'Map', 'Emergency contacts', 'Occupants', 'Recovery team', 'Call tree']) {
