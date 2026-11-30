@@ -14,12 +14,20 @@ export function redactSecrets(value: string): string {
   return value.replace(SECRET_PATTERN, '$1[redacted]')
 }
 
-function redactDeep(value: unknown, depth = 0): unknown {
+/** Every string in `value`, at any depth, redacted. Shared or circular objects are copied once. */
+function redactDeep(value: unknown, seen = new WeakMap<object, unknown>()): unknown {
   if (typeof value === 'string') return redactSecrets(value)
-  if (depth > 6 || value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map((item) => redactDeep(item, depth + 1))
+  if (value === null || typeof value !== 'object') return value
+  if (seen.has(value)) return seen.get(value)
+  if (Array.isArray(value)) {
+    const list: unknown[] = []
+    seen.set(value, list)
+    for (const item of value) list.push(redactDeep(item, seen))
+    return list
+  }
   const copy: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value)) copy[key] = redactDeep(item, depth + 1)
+  seen.set(value, copy)
+  for (const [key, item] of Object.entries(value)) copy[key] = redactDeep(item, seen)
   return copy
 }
 

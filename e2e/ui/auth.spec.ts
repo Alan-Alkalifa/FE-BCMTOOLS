@@ -96,7 +96,8 @@ test('a reset link sets a new password', async ({ page }) => {
     body = route.request().postDataJSON()
     await route.fulfill({ status: 204 })
   })
-  await page.goto('/reset-password?token=abc123')
+  // Links carry the token in the fragment, which never reaches a server's request log.
+  await page.goto('/reset-password#token=abc123')
   // The one-time token leaves the address bar (and so analytics) as soon as the page opens.
   await expect(page).toHaveURL('/reset-password')
   const submit = page.getByRole('button', { name: 'Set password' })
@@ -110,6 +111,22 @@ test('a reset link sets a new password', async ({ page }) => {
   await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible()
   expect(JSON.stringify(body)).not.toContain('Long-enough-pass-1')
   expect(unseal(body)).toEqual({ token: 'abc123', password: 'Long-enough-pass-1', purpose: 'reset_password' })
+})
+
+test('an older reset link with ?token= still works and leaves the address bar', async ({ page }) => {
+  let body: unknown
+  await mockSealKey(page)
+  await page.route('**/api/auth/reset', async (route) => {
+    body = route.request().postDataJSON()
+    await route.fulfill({ status: 204 })
+  })
+  await page.goto('/reset-password?token=old456')
+  await expect(page).toHaveURL('/reset-password')
+  await page.getByLabel('New password', { exact: true }).fill('Long-enough-pass-1')
+  await page.getByLabel('Repeat the new password').fill('Long-enough-pass-1')
+  await page.getByRole('button', { name: 'Set password' }).click()
+  await expect(page).toHaveURL('/login?reset=1')
+  expect(unseal(body)).toEqual({ token: 'old456', password: 'Long-enough-pass-1', purpose: 'reset_password' })
 })
 
 test('a temporary password must be changed before anything else', async ({ page }) => {
