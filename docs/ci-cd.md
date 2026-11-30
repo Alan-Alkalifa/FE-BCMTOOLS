@@ -18,6 +18,13 @@ hotfixes and rollbacks) is `docs/ci-cd.md` in **BE-BCMTOOLS**. This page is the 
 - `npm run build` writes `public/version.json` (`APP_VERSION`, or Vercel's commit SHA) first.
 - GitHub settings: repository secrets `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`,
   `VERCEL_AUTOMATION_BYPASS_SECRET`; variables `PROD_APPROVERS`, `DEV_URL`, `DEV_DOMAIN`,
-  `PROD_URL`, optional `VERCEL_CLI_VERSION` (default latest) and `NPM_AUDIT_BLOCKING`
+  `PROD_URL`, optional `VERCEL_CLI_VERSION` (default: the version pinned in `vercel-deploy.yml`
+  and `rollback.yml`) and `NPM_AUDIT_BLOCKING`
   (`true` once `npm audit --omit=dev --audit-level=high` is clean: 5 high advisories on 4 Nov 2026,
   fixed by `npm audit fix` in its own pull request).
+- Secrets stay in the steps that need them: in `vercel-deploy.yml` only the Vercel steps get
+  `VERCEL_TOKEN`, never `npm ci` or Playwright. The smoke tests send the Vercel bypass header to
+  the site under test only (`e2e/smoke/fixtures.ts`) and record no trace, so the failure report
+  uploaded as an artifact holds no secret.
+- Dependabot proposes npm and Actions versions only after 7 days (`cooldown`), and the Docker base
+  images too.
