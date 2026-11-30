@@ -330,7 +330,7 @@ async function runRemindersNow() {
               @click="runRemindersNow"
             />
             <UButton
-              to="/admin/audit"
+              to="/admin/audit?tab=bianca"
               variant="link"
               trailing-icon="i-lucide-arrow-right"
               label="Open audit log"
