@@ -41,12 +41,7 @@ watch(changed, (value) => {
   dirty.value = value
 }, { immediate: true })
 const submitted = computed<BcpSignoff[]>(() => props.plan.signoffs)
-const signoffStatus: Record<string, { label: string, color: 'neutral' | 'warning' | 'success' | 'error' }> = {
-  pending: { label: 'Pending', color: 'warning' },
-  approved: { label: 'Approved', color: 'success' },
-  rejected: { label: 'Rejected', color: 'error' },
-  closed: { label: 'Closed', color: 'neutral' },
-}
+const signoffStatus = bcpSignoffStatus
 const error = ref<string | null>(null)
 
 const nameError = ref<string | null>(null)
@@ -316,6 +311,12 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                   size="sm"
                   :label="signoffStatus[row.status]?.label ?? row.status"
                 />
+                <p
+                  v-if="row.note"
+                  class="mt-1 text-xs text-muted whitespace-pre-line"
+                >
+                  {{ row.note }}
+                </p>
               </td>
               <td class="px-4 py-2 align-top">
                 <p>{{ row.name || '—' }}</p>
@@ -324,6 +325,23 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                   class="text-xs text-muted"
                 >
                   {{ row.position }}
+                </p>
+                <p
+                  v-if="row.on_behalf_by"
+                  class="mt-1 text-xs text-muted"
+                >
+                  On behalf by {{ row.on_behalf_by }}
+                  <UButton
+                    v-if="row.evidence_attachment_id"
+                    :to="bcpEvidenceUrl(plan.id, row.id)"
+                    external
+                    target="_blank"
+                    variant="link"
+                    size="xs"
+                    class="p-0 ms-1"
+                    icon="i-lucide-paperclip"
+                    :label="row.evidence_filename || 'Evidence'"
+                  />
                 </p>
               </td>
             </tr>

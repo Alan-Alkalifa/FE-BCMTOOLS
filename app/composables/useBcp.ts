@@ -105,16 +105,24 @@ export interface BcpStep {
 }
 /** A sign-off step as Submit recorded it; the approval module records the decisions. */
 export interface BcpSignoff {
+  id: number
   code: string
+  group: string
   title: string
   signer_mode: string
+  bcm_role: 'bcm_head' | 'bcm_admin' | 'bcm_coordinator' | null
   user_id: number | null
   name: string | null
   position: string | null
   required: boolean
   status: 'pending' | 'approved' | 'rejected' | 'closed' | null
+  current: boolean
   pending_since: string | null
   decided_at: string | null
+  note: string | null
+  on_behalf_by: string | null
+  evidence_attachment_id: number | null
+  evidence_filename: string | null
 }
 export interface BcpEventRow { id: number, action: string, actor: string | null, detail: Record<string, string>, at: string | null }
 export interface BcpAttachmentInfo { filename: string, content_type: string, size: number, uploaded_by: string | null, uploaded_at: string | null }
@@ -142,9 +150,14 @@ export interface BcpPlan {
   /** What each tab still misses before Submit ("summary" and each condition code). */
   missing: Record<string, string[]>
   can_submit: boolean
+  can_decide: boolean
+  can_board_act: boolean
+  in_revision: boolean
+  last_rejection: { step_code: string, title: string, by: string | null, note: string | null, at: string | null } | null
   signoffs: BcpSignoff[]
   pending_step: string | null
   submitted_at: string | null
+  finalised_at: string | null
   invalid_reason: string | null
   no_longer_required: { bia_ref_no: string | null, finalised_at: string | null } | null
   attachment: BcpAttachmentInfo | null
