@@ -536,7 +536,7 @@ interface Unsaved {
   mainPlace: BiancaPlace | null
   persons: Record<PersonKey, BiancaPerson | null>
 }
-const { user } = useAuth()
+const { user, can } = useAuth()
 function unsavedKey(id: number | 'new' | undefined = saved.value?.id ?? 'new') {
   return user.value ? `bianca:unsaved:${user.value.id}:${id}` : null
 }
@@ -1141,6 +1141,14 @@ const people = [
             icon="i-lucide-history"
             label="Activity"
             @click="activityOpen = true"
+          />
+          <UButton
+            v-if="can('admin.audit.view')"
+            :to="`/admin/audit?tab=bianca&assessment=${saved.id}`"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-scroll-text"
+            label="Audit log"
           />
           <UButton
             color="neutral"

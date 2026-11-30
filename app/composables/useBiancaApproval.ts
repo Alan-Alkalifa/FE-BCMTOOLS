@@ -149,6 +149,61 @@ export const biancaApprovalApi = {
     $fetch<BiancaAssessment>(`/api/bianca/assessments/${id}/reject`, { method: 'POST', body: { note } }),
 }
 
+export interface BiancaEmailActionPreview {
+  intent: 'approve' | 'reject'
+  signer: {
+    id: number
+    name: string
+    email: string | null
+    role: string
+    role_title: string
+  }
+  is_last_step: boolean
+  assessment: {
+    id: number
+    ref_no: string
+    directorate: string | null
+    sub_directorate: string | null
+    org_group: string | null
+    group_description: string | null
+    highest_category: string | null
+    shortest_mtd: string | null
+    function_count: number
+    functions: Array<{
+      name: string
+      category: string | null
+      expected_mtd: string | null
+      suggested_mtd: string | null
+    }>
+    submitted_by: string | null
+    submitted_at: string | null
+    pending_since: string | null
+    portal_url: string
+  }
+}
+
+export interface BiancaEmailActionResult {
+  action: 'approve' | 'reject'
+  assessment_id: number
+  ref_no: string
+  org_group: string | null
+  status: BiancaStatus
+  pending_role: string | null
+  next_step_title: string | null
+  next_signer_name: string | null
+  portal_url: string
+}
+
+export const biancaEmailActionApi = {
+  inspect: (token: string) =>
+    $fetch<BiancaEmailActionPreview>('/api/bianca/approvals/email-action', { query: { token } }),
+  execute: (token: string, action: 'approve' | 'reject', note?: string | null) =>
+    $fetch<BiancaEmailActionResult>('/api/bianca/approvals/email-action', {
+      method: 'POST',
+      body: { token, action, note: note || null },
+    }),
+}
+
 export const biancaBoardApi = {
   nudge: (id: number) =>
     $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/nudge`, { method: 'POST' }),

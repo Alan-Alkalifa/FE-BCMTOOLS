@@ -1157,3 +1157,157 @@ test('Monitoring detail supports Excel export for each section and all sections'
 
   expect(pageErrors).toEqual([])
 })
+
+test('Email approval confirmation page works without login and submits decision', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+
+  await page.route('/api/bianca/approvals/email-action*', async (route) => {
+    const req = route.request()
+    if (req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          intent: 'approve',
+          signer: {
+            id: 2,
+            name: 'Gina Group Head',
+            email: 'gh@cimbniaga.co.id',
+            role: 'group_head',
+            role_title: 'Group Head',
+          },
+          is_last_step: false,
+          assessment: {
+            id: 1,
+            ref_no: 'BIA-2026-0001',
+            directorate: 'Consumer Banking',
+            sub_directorate: 'Digital Banking',
+            org_group: 'Digital Channels Group',
+            group_description: 'Mobile banking and onboarding operations.',
+            highest_category: 'Business Critical',
+            shortest_mtd: '4 hours',
+            function_count: 1,
+            functions: [
+              {
+                name: 'OCTO Mobile Onboarding',
+                category: 'Business Critical',
+                expected_mtd: '4 hours',
+                suggested_mtd: '2 hours',
+              },
+            ],
+            submitted_by: 'Test User',
+            submitted_at: '2026-11-26T08:00:00Z',
+            pending_since: '2026-11-26T08:00:00Z',
+            portal_url: '/bianca/approval/1',
+          },
+        },
+      })
+    }
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as { token: string, action: string, note: string | null }
+      expect(body.token).toBe('signed-email-token')
+      expect(body.action).toBe('approve')
+      expect(body.note).toBe('Approved via email E2E')
+      return route.fulfill({
+        json: {
+          action: 'approve',
+          assessment_id: 1,
+          ref_no: 'BIA-2026-0001',
+          org_group: 'Digital Channels Group',
+          status: 'in_approval',
+          pending_role: 'head_of',
+          next_step_title: 'Head Of',
+          next_signer_name: 'Hadi Head Of',
+          portal_url: '/bianca/approval/1',
+        },
+      })
+    }
+    return route.fulfill({ status: 404, json: {} })
+  })
+
+  // Visit directly without calling signIn(page)
+  await page.goto('/bianca/email-action?token=signed-email-token')
+  await expect(page).toHaveURL(/\/bianca\/email-action\?token=signed-email-token/)
+  await expect(page.getByText('Acting as Gina Group Head (Group Head)')).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByText('Digital Channels Group')).toBeVisible()
+  await expect(page.getByText('OCTO Mobile Onboarding')).toBeVisible()
+
+  // Switching to Return for changes enforces reason client-side before sending POST
+  await page.getByRole('button', { name: 'Return for changes' }).click()
+  await page.getByRole('button', { name: 'Confirm Return for Changes' }).click()
+  await expect(page.getByText('Say what has to change before returning the BIA.')).toBeVisible()
+
+  // Switch back to Approve and confirm
+  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('textbox').fill('Approved via email E2E')
+  await page.getByRole('button', { name: 'Confirm Approve' }).click()
+
+  await expect(page.getByText('Approved: BIA-2026-0001')).toBeVisible()
+  await expect(page.getByText(/Forwarded to Hadi Head Of \(Head Of\)/)).toBeVisible()
+  expect(pageErrors).toEqual([])
+})
+
+test('Monitoring detail Audit log link scopes BIANCA audit tab and Excel/PDF export URLs to assessment ID', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await signIn(page, { permissions: [...BIANCA_PERMISSIONS, 'admin.audit.view'] })
+  await setupBiancaMocks(page)
+
+  await page.route('/api/admin/audit/events*', async (route) => {
+    const url = new URL(route.request().url())
+    const kind = url.searchParams.get('kind')
+    const assessmentId = url.searchParams.get('assessment_id')
+    if (kind === 'bianca' && assessmentId === '4') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: 901,
+              event: 'bianca.email_approved',
+              username: 'gh@cimbniaga.co.id',
+              actor: 'Gina Group Head',
+              target_type: 'bianca_assessments',
+              target_id: 4,
+              detail: {
+                ref_no: 'BIA-2026-0002',
+                org_group: 'Digital Channels Group',
+                role: 'group_head',
+                note: 'Verified from email',
+              },
+              ip: '127.0.0.1',
+              created_at: '2026-11-27T04:00:00Z',
+            },
+          ],
+          page: 1,
+          per_page: 20,
+          total: 1,
+          pages: 1,
+        },
+      })
+    }
+    return route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } })
+  })
+  await page.route('/api/admin/audit/emails*', async (route) =>
+    route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } }),
+  )
+
+  await page.goto('/bianca/monitoring/4')
+  const auditLink = page.locator('#main-content').getByRole('link', { name: 'Audit log' })
+  await expect(auditLink).toBeVisible({ timeout: 45_000 })
+  await expect(auditLink).toHaveAttribute('href', '/admin/audit?tab=bianca&assessment=4')
+  await auditLink.click()
+
+  await expect(page).toHaveURL(/\/admin\/audit\?tab=bianca&assessment=4/)
+  const biancaPanel = page.getByRole('tabpanel', { name: 'BIANCA activity' })
+  await expect(biancaPanel.getByText('BIA-2026-0002 · Digital Channels Group')).toBeVisible({ timeout: 30_000 })
+  await expect(biancaPanel.getByText('Approved (via email)')).toBeVisible()
+  await expect(biancaPanel.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
+    'href',
+    '/api/admin/audit/events.xlsx?kind=bianca&assessment_id=4',
+  )
+  await expect(biancaPanel.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
+    'href',
+    '/api/admin/audit/events.pdf?kind=bianca&assessment_id=4',
+  )
+
+  expect(pageErrors).toEqual([])
+})

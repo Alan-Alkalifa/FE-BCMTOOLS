@@ -7,6 +7,7 @@ definePageMeta({ permission: 'bianca.access' })
 
 const route = useRoute()
 const router = useRouter()
+const { can } = useAuth()
 const id = computed(() => Number(route.params.id) || 1)
 const { data: detail, status, error, refresh } = useBiaAssessmentDetail(id)
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !detail.value)
@@ -817,16 +818,27 @@ const highestCategoryTooltip = computed(() => {
             </span>
           </UTooltip>
         </div>
-        <UButton
-          color="neutral"
-          variant="outline"
-          size="sm"
-          icon="i-lucide-file-spreadsheet"
-          label="Export all sections"
-          :loading="sectionExporter.busy.value && activeExportSection === 'all'"
-          :disabled="sectionExporter.busy.value"
-          @click="exportDetailSection('all')"
-        />
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            v-if="can('admin.audit.view')"
+            :to="`/admin/audit?tab=bianca&assessment=${detail.id}`"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-scroll-text"
+            label="Audit log"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-file-spreadsheet"
+            label="Export all sections"
+            :loading="sectionExporter.busy.value && activeExportSection === 'all'"
+            :disabled="sectionExporter.busy.value"
+            @click="exportDetailSection('all')"
+          />
+        </div>
       </div>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <button
