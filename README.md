@@ -163,7 +163,7 @@ Pages use `layouts/default.vue` and wrap their content in `<AppPage title="...">
 
 ### Prerequisites
 
-- Docker Desktop, **or** Node.js 24.11+ (`.nvmrc`; 22.21+ also works) with npm 11.5+. Docker and CI use Node 24; use npm 11 locally too, because npm 10's `npm ci` rejects lockfiles written by npm 11.
+- Docker Desktop, **or** Node.js 26 (`.nvmrc`; 22.21+ and 24.11+ also work, per `engines` in `package.json`) with npm 11.5+. Docker and CI use Node 26 (keep `.nvmrc` and the Dockerfile's `node:<major>-alpine` on the same major); use npm 11 locally too, because npm 10's `npm ci` rejects lockfiles written by npm 11.
 - The backend running locally on port 8000 (see the backend README)
 
 > npm 11.4 has a bug that crashes `npm install` on this project (`Cannot read properties of null (reading 'edgesOut')`). Upgrade with `npm install -g npm@latest`, or run `npx npm@latest install`.
