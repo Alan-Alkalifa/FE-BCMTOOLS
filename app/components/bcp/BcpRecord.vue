@@ -8,8 +8,9 @@ import type { BcpPlan } from '~/composables/useBcp'
  * Submit for approval sits after Save; tab badges count what each tab misses before Submit.
  *
  * - `manage`: the Group's BCM coordinator edits a draft; anyone else allowed in reads it.
+ * - `monitoring`: always read-only, as BIA Monitoring's record.
  */
-defineProps<{ section: BcpSection }>()
+const props = defineProps<{ section: BcpSection }>()
 
 const { can, user } = useAuth()
 const route = useRoute()
@@ -17,7 +18,7 @@ const router = useRouter()
 const confirm = useConfirm()
 
 const id = computed(() => Number(route.params.id))
-const { data: plan, status, error, refresh } = useBcpPlan(id)
+const { data: plan, status, error, refresh } = useBcpPlan(id, { readOnly: props.section === 'monitoring' })
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !plan.value)
 
 const dirty = ref(false)
