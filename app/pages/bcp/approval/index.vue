@@ -7,6 +7,7 @@ import type {
   BcpHistoryAction,
   BcpWaitingItem,
 } from '~/composables/useBcpApproval'
+import { parseDate, type CalendarDate } from '@internationalized/date'
 import BcpOnBehalfDialog from '~/components/bcp/BcpOnBehalfDialog.vue'
 import BcpReassignDialog from '~/components/bcp/BcpReassignDialog.vue'
 
@@ -19,11 +20,13 @@ definePageMeta({ permission: 'bcp.access' })
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const confirm = useConfirm()
 const { can, hasRole } = useAuth()
 const isAdmin = computed(() => hasRole('administrator'))
 const reassignDialog = useOverlay().create(BcpReassignDialog)
 const onBehalfDialog = useOverlay().create(BcpOnBehalfDialog)
 const nudgingId = ref<number | null>(null)
+const nudgingBulk = ref(false)
 
 const bcm = computed(() => can('bcp.approval.manage') || isAdmin.value)
 type ApprovalTab = 'inbox' | 'history' | 'board'
@@ -52,17 +55,31 @@ const comingTo = (page: number) => ({ query: { ...route.query, coming: page > 1 
 
 // --- My inbox ---------------------------------------------------------------------------------
 
+const { header: sortHeader, query: sortQuery } = useTableSort([
+  'waiting_since',
+  'working_days_waiting',
+  'working_days_in_signoff',
+  'reminders_sent',
+  'critical',
+])
+
 const inboxPage = computed(() => (tab.value === 'inbox' ? number('page') : 1))
 const comingPage = computed(() => (tab.value === 'inbox' ? number('coming') : 1))
-const inbox = useBcpInbox(computed(() => ({ page: inboxPage.value, per_page: perPage.value })))
+const inbox = useBcpInbox(computed(() => ({
+  page: inboxPage.value,
+  per_page: perPage.value,
+  ...(tab.value === 'inbox' ? sortQuery.value : {}),
+})))
 const upcoming = useBcpUpcoming(computed(() => ({ page: comingPage.value, per_page: COMING_PER_PAGE })))
 
+const inboxExportUrl = computed(() => bcpApprovalExportUrl('inbox', sortQuery.value))
+
 const waitingColumns: TableColumn<BcpWaitingItem>[] = [
-  { id: 'bcp', header: 'BCP' },
-  { accessorKey: 'critical', header: 'Critical functions' },
-  { accessorKey: 'step_title', header: 'My step' },
-  { accessorKey: 'submitted_by', header: 'Submitted by' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
+  { id: 'bcp', header: sortHeader('BCP', 'ref_no') },
+  { accessorKey: 'critical', header: sortHeader('Critical functions', 'critical', true) },
+  { accessorKey: 'step_title', header: sortHeader('My step', 'step_title') },
+  { accessorKey: 'submitted_by', header: sortHeader('Submitted by', 'submitted_by') },
+  { accessorKey: 'working_days_waiting', header: sortHeader('Waiting', 'working_days_waiting', true) },
 ]
 const comingColumns: TableColumn<BcpWaitingItem>[] = [
   { id: 'bcp', header: 'BCP' },
@@ -77,6 +94,15 @@ function openReview(_event: Event, row: { original: { id: number } }) {
 }
 
 // --- My history -------------------------------------------------------------------------------
+
+const fromDate = computed<CalendarDate | undefined>({
+  get: () => (text('from') ? parseDate(text('from')!) : undefined),
+  set: (value) => setQuery({ from: value?.toString(), page: undefined }),
+})
+const toDate = computed<CalendarDate | undefined>({
+  get: () => (text('to') ? parseDate(text('to')!) : undefined),
+  set: (value) => setQuery({ to: value?.toString(), page: undefined }),
+})
 
 const ACTIONS = ['submitted', 'approved', 'rejected', 'approved_on_behalf'] as const
 const action = computed<BcpHistoryAction | 'all'>({
@@ -105,7 +131,7 @@ watch(() => route.query.tab, () => {
   search.value = text('q') ?? ''
 })
 const filtered = computed(() => Boolean(
-  text('q') || text('action') || text('step_group') || text('directorate') || text('approver') || text('state'),
+  text('q') || text('action') || text('step_group') || text('directorate') || text('approver') || text('level') || text('state') || text('from') || text('to'),
 ))
 function clearFilters() {
   search.value = ''
@@ -116,9 +142,17 @@ const historyPage = computed(() => (tab.value === 'history' ? number('page') : 1
 const history = useBcpApprovalHistory(computed(() => ({
   action: action.value === 'all' ? undefined : action.value,
   q: tab.value === 'history' ? text('q') : undefined,
+  from: tab.value === 'history' ? text('from') : undefined,
+  to: tab.value === 'history' ? text('to') : undefined,
   page: historyPage.value,
   per_page: perPage.value,
 })))
+const historyExportUrl = computed(() => bcpApprovalExportUrl('history', {
+  action: action.value === 'all' ? undefined : action.value,
+  q: text('q'),
+  from: text('from'),
+  to: text('to'),
+}))
 const historyColumns: TableColumn<BcpApprovalHistoryRow>[] = [
   { accessorKey: 'at', header: 'When' },
   { id: 'bcp', header: 'BCP' },
@@ -156,12 +190,12 @@ const approverId = computed<number | null>({
   },
   set: (value) => setQuery({ approver: value ? String(value) : undefined, page: undefined }),
 })
-const boardState = computed<string>({
-  get: () => text('state') ?? 'all',
-  set: (value) => setQuery({ state: value === 'all' ? undefined : value, page: undefined }),
+const boardLevel = computed<string>({
+  get: () => text('level') ?? text('state') ?? 'all',
+  set: (value) => setQuery({ level: value === 'all' ? undefined : value, state: undefined, page: undefined }),
 })
-const boardStateItems = [
-  { label: 'All wait states', value: 'all' },
+const boardLevelItems = [
+  { label: 'All waiting times', value: 'all' },
   { label: 'Escalated (≥ 7d)', value: 'escalated' },
   { label: 'Reminder due (≥ 3d)', value: 'reminder' },
   { label: 'On track (< 3d)', value: 'ok' },
@@ -180,10 +214,13 @@ const board = useBcpApprovalBoard(computed(() => ({
   step_group: stepGroup.value === 'all' ? undefined : stepGroup.value,
   directorate: directorate.value === 'all' ? undefined : directorate.value,
   approver_id: approverId.value,
-  state: boardState.value === 'all' ? undefined : boardState.value,
+  level: boardLevel.value === 'all' ? undefined : boardLevel.value,
+  from: tab.value === 'board' ? text('from') : undefined,
+  to: tab.value === 'board' ? text('to') : undefined,
   q: tab.value === 'board' ? text('q') : undefined,
   page: boardPage.value,
   per_page: perPage.value,
+  ...(tab.value === 'board' ? sortQuery.value : {}),
 })))
 
 const directorateItems = computed(() => {
@@ -196,19 +233,76 @@ const exportUrl = computed(() => bcpBoardExportUrl({
   step_group: stepGroup.value === 'all' ? undefined : stepGroup.value,
   directorate: directorate.value === 'all' ? undefined : directorate.value,
   approver_id: approverId.value,
-  state: boardState.value === 'all' ? undefined : boardState.value,
+  level: boardLevel.value === 'all' ? undefined : boardLevel.value,
+  from: text('from'),
+  to: text('to'),
   q: text('q'),
+  ...sortQuery.value,
 }))
 
 const boardColumns: TableColumn<BcpBoardRow>[] = [
-  { id: 'bcp', header: 'BCP', meta: { class: { th: 'min-w-48 max-w-64', td: 'min-w-48 max-w-64' } } },
-  { accessorKey: 'critical', header: 'Critical', meta: { class: { th: 'w-20 text-center', td: 'w-20 text-center' } } },
-  { accessorKey: 'step_title', header: 'Current step' },
-  { accessorKey: 'approver', header: 'Approver' },
-  { accessorKey: 'submitted_by', header: 'Submitted by' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
-  { id: 'actions', header: '', meta: { class: { th: 'w-12', td: 'w-12' } } },
+  { id: 'select', header: '', meta: { class: { th: 'w-10', td: 'w-10' } } },
+  { id: 'bcp', header: sortHeader('BCP', 'ref_no'), meta: { class: { th: 'min-w-48 max-w-64', td: 'min-w-48 max-w-64' } } },
+  { accessorKey: 'critical', header: sortHeader('Critical', 'critical', true), meta: { class: { th: 'w-24 text-center', td: 'w-24 text-center' } } },
+  { accessorKey: 'step_title', header: sortHeader('Current step', 'step_title') },
+  { accessorKey: 'approver', header: sortHeader('Approver', 'approver') },
+  { accessorKey: 'submitted_by', header: sortHeader('Submitted by', 'submitted_by') },
+  { accessorKey: 'working_days_waiting', header: sortHeader('Waiting', 'working_days_waiting', true) },
+  { id: 'actions', header: '', meta: { class: { th: 'w-24', td: 'w-24' } } },
 ]
+
+const boardRows = computed(() => board.data.value?.items ?? [])
+const picked = ref<Set<number>>(new Set())
+watch(boardRows, () => {
+  picked.value = new Set()
+})
+const actionableBoardRows = computed(() => boardRows.value.filter((row) => isAdmin.value || row.can_act))
+const pickedRows = computed(() => actionableBoardRows.value.filter((row) => picked.value.has(row.id)))
+const allPicked = computed<boolean | 'indeterminate'>({
+  get: () => {
+    if (!actionableBoardRows.value.length || !pickedRows.value.length) return false
+    return pickedRows.value.length === actionableBoardRows.value.length ? true : 'indeterminate'
+  },
+  set: (value) => {
+    picked.value = new Set(value ? actionableBoardRows.value.map((row) => row.id) : [])
+  },
+})
+function pick(row: BcpBoardRow, value: boolean | 'indeterminate') {
+  const next = new Set(picked.value)
+  if (value === true) next.add(row.id)
+  else next.delete(row.id)
+  picked.value = next
+}
+
+async function nudgeMany() {
+  const rows = pickedRows.value
+  if (!rows.length) return
+  const ok = await confirm({
+    title: `Send a reminder to ${rows.length} approver${rows.length === 1 ? '' : 's'}?`,
+    description: 'Each current step signer gets a reminder email asking them to review the BCP. Each counts as a reminder.',
+    confirmLabel: `Send reminder (${rows.length})`,
+  })
+  if (!ok) return
+  nudgingBulk.value = true
+  try {
+    const result = await bcpApprovalApi.nudgeMany(rows.map((row) => row.id))
+    const sent = result.sent.length
+    const skipped = result.skipped.length
+    const failed = result.failed.length
+    toast.add({
+      title: `Sent ${sent} · skipped ${skipped} · failed ${failed}`,
+      description: result.skipped.map((row) => `${row.ref_no ?? `#${row.id}`}: ${row.reason}`).slice(0, 3).join(' · ') || undefined,
+      color: failed ? 'warning' : sent ? 'success' : 'neutral',
+      icon: failed ? 'i-lucide-mail-x' : 'i-lucide-mail-check',
+    })
+    picked.value = new Set()
+    refreshBcpApprovalCaches()
+  } catch (failure) {
+    toast.add({ title: 'Couldn\'t send reminders', description: apiErrorMessage(failure), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    nudgingBulk.value = false
+  }
+}
 
 function stepProgress(steps: BcpBoardRow['steps']) {
   const active = (steps ?? []).filter((s) => s.status !== null)
@@ -302,9 +396,21 @@ const tabs = computed(() => [
         <div class="mt-4 space-y-6">
           <UCard :ui="{ body: 'p-0 sm:p-0' }">
             <template #header>
-              <h2 class="font-semibold text-highlighted">
-                Waiting for me ({{ inbox.data.value?.total ?? 0 }})
-              </h2>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-semibold text-highlighted">
+                  Waiting for me ({{ inbox.data.value?.total ?? 0 }})
+                </h2>
+                <UButton
+                  :to="inboxExportUrl"
+                  external
+                  download
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  icon="i-lucide-file-spreadsheet"
+                  label="Export to Excel"
+                />
+              </div>
             </template>
             <UTable
               :data="inbox.data.value?.items ?? []"
@@ -314,9 +420,13 @@ const tabs = computed(() => [
               @select="openReview"
             >
               <template #bcp-cell="{ row }">
-                <p class="font-medium text-highlighted">
+                <NuxtLink
+                  :to="bcpPath('approval', row.original.id)"
+                  class="font-medium text-primary hover:underline"
+                  @click.stop
+                >
                   {{ row.original.ref_no }} · {{ row.original.name }}
-                </p>
+                </NuxtLink>
                 <p class="text-xs text-muted">
                   {{ [row.original.org_group, row.original.directorate].filter(Boolean).join(' · ') || '—' }}
                 </p>
@@ -328,9 +438,9 @@ const tabs = computed(() => [
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
                   <StatusBadge
-                    v-if="row.original.wait_level && row.original.wait_level !== 'ok'"
+                    v-if="(row.original.level ?? row.original.wait_level) && (row.original.level ?? row.original.wait_level) !== 'ok'"
                     :scale="biaWaitLevel"
-                    :value="row.original.wait_level"
+                    :value="(row.original.level ?? row.original.wait_level)!"
                     size="sm"
                   />
                 </div>
@@ -348,12 +458,12 @@ const tabs = computed(() => [
               </template>
             </UTable>
             <TablePagination
-              v-if="(inbox.data.value?.total ?? 0) > perPage"
+              v-model:per-page="perPage"
+              page-sizes
               :page="inboxPage"
-              :per-page="perPage"
               :total="inbox.data.value?.total ?? 0"
               :to="pageTo"
-              @update:per-page="(v) => (perPage = v)"
+              label="Inbox"
             />
           </UCard>
 
@@ -374,9 +484,13 @@ const tabs = computed(() => [
               @select="openReview"
             >
               <template #bcp-cell="{ row }">
-                <p class="font-medium text-highlighted">
+                <NuxtLink
+                  :to="bcpPath('approval', row.original.id)"
+                  class="font-medium text-primary hover:underline"
+                  @click.stop
+                >
                   {{ row.original.ref_no }} · {{ row.original.name }}
-                </p>
+                </NuxtLink>
                 <p class="text-xs text-muted">
                   {{ [row.original.org_group, row.original.directorate].filter(Boolean).join(' · ') || '—' }}
                 </p>
@@ -388,26 +502,20 @@ const tabs = computed(() => [
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
                   <StatusBadge
-                    v-if="row.original.wait_level && row.original.wait_level !== 'ok'"
+                    v-if="(row.original.level ?? row.original.wait_level) && (row.original.level ?? row.original.wait_level) !== 'ok'"
                     :scale="biaWaitLevel"
-                    :value="row.original.wait_level"
+                    :value="(row.original.level ?? row.original.wait_level)!"
                     size="sm"
                   />
                 </div>
-                <p
-                  v-if="row.original.reminders_sent"
-                  class="text-xs text-muted"
-                >
-                  {{ row.original.reminders_sent }} reminder{{ row.original.reminders_sent === 1 ? '' : 's' }} sent
-                </p>
               </template>
             </UTable>
             <TablePagination
-              v-if="(upcoming.data.value?.total ?? 0) > COMING_PER_PAGE"
               :page="comingPage"
               :per-page="COMING_PER_PAGE"
               :total="upcoming.data.value?.total ?? 0"
               :to="comingTo"
+              label="Coming to me"
             />
           </UCard>
         </div>
@@ -418,6 +526,23 @@ const tabs = computed(() => [
           class="mt-4"
           :ui="{ body: 'p-0 sm:p-0' }"
         >
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-semibold text-highlighted">
+                My approval history ({{ history.data.value?.total ?? 0 }})
+              </h2>
+              <UButton
+                :to="historyExportUrl"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-file-spreadsheet"
+                label="Export to Excel"
+              />
+            </div>
+          </template>
           <ListFilterBar
             :filtered="filtered"
             @clear="clearFilters"
@@ -439,6 +564,18 @@ const tabs = computed(() => [
               aria-label="Action"
               class="w-48"
             />
+            <DatePicker
+              v-model="fromDate"
+              class="w-40"
+              placeholder="From"
+              aria-label="From"
+            />
+            <DatePicker
+              v-model="toDate"
+              class="w-40"
+              placeholder="To"
+              aria-label="To"
+            />
           </ListFilterBar>
           <UTable
             :data="history.data.value?.items ?? []"
@@ -451,9 +588,13 @@ const tabs = computed(() => [
               {{ formatDateTime(row.original.at) || '—' }}
             </template>
             <template #bcp-cell="{ row }">
-              <p class="font-medium text-highlighted">
+              <NuxtLink
+                :to="bcpPath('approval', row.original.plan_id)"
+                class="font-medium text-primary hover:underline"
+                @click.stop
+              >
                 {{ row.original.ref_no }} · {{ row.original.name }}
-              </p>
+              </NuxtLink>
               <p class="text-xs text-muted">
                 {{ [row.original.org_group, row.original.directorate].filter(Boolean).join(' · ') || '—' }}
               </p>
@@ -489,12 +630,12 @@ const tabs = computed(() => [
             </template>
           </UTable>
           <TablePagination
-            v-if="(history.data.value?.total ?? 0) > perPage"
+            v-model:per-page="perPage"
+            page-sizes
             :page="historyPage"
-            :per-page="perPage"
             :total="history.data.value?.total ?? 0"
             :to="pageTo"
-            @update:per-page="(v) => (perPage = v)"
+            label="History"
           />
         </UCard>
       </template>
@@ -525,11 +666,20 @@ const tabs = computed(() => [
                 <UButton
                   :to="exportUrl"
                   external
+                  download
                   color="neutral"
                   variant="outline"
                   size="sm"
                   icon="i-lucide-file-spreadsheet"
                   label="Export to Excel"
+                />
+                <UButton
+                  size="sm"
+                  icon="i-lucide-bell-ring"
+                  :label="`Send reminder (${pickedRows.length})`"
+                  :loading="nudgingBulk"
+                  :disabled="!pickedRows.length || nudgingBulk"
+                  @click="nudgeMany"
                 />
               </div>
             </div>
@@ -548,11 +698,11 @@ const tabs = computed(() => [
               />
             </template>
             <USelectMenu
-              v-model="boardState"
+              v-model="boardLevel"
               value-key="value"
-              :items="boardStateItems"
+              :items="boardLevelItems"
               :search-input="false"
-              aria-label="Wait state"
+              aria-label="Waiting time"
               class="w-48"
             />
             <USelectMenu
@@ -577,18 +727,52 @@ const tabs = computed(() => [
               permission="bcp.access"
               class="w-56"
             />
+            <DatePicker
+              v-model="fromDate"
+              class="w-40"
+              placeholder="From"
+              aria-label="From"
+            />
+            <DatePicker
+              v-model="toDate"
+              class="w-40"
+              placeholder="To"
+              aria-label="To"
+            />
           </ListFilterBar>
           <UTable
-            :data="board.data.value?.items ?? []"
+            :data="boardRows"
             :columns="boardColumns"
             :loading="board.status.value === 'pending'"
             :ui="{ tbody: '[&>tr]:cursor-pointer [&>tr:hover]:bg-muted/50' }"
             @select="openReview"
           >
+            <template #select-header>
+              <UCheckbox
+                v-if="actionableBoardRows.length"
+                :model-value="allPicked"
+                aria-label="Select every actionable BCP on this page"
+                @update:model-value="allPicked = $event"
+              />
+            </template>
+            <template #select-cell="{ row }">
+              <div @click.stop>
+                <UCheckbox
+                  :model-value="picked.has(row.original.id)"
+                  :disabled="!isAdmin && !row.original.can_act"
+                  :aria-label="`Select ${row.original.ref_no}`"
+                  @update:model-value="pick(row.original, $event)"
+                />
+              </div>
+            </template>
             <template #bcp-cell="{ row }">
-              <p class="truncate font-medium text-highlighted">
+              <NuxtLink
+                :to="bcpPath('approval', row.original.id)"
+                class="block truncate font-medium text-primary hover:underline"
+                @click.stop
+              >
                 {{ row.original.ref_no }} · {{ row.original.name }}
-              </p>
+              </NuxtLink>
               <p class="truncate text-xs text-muted">
                 {{ [row.original.org_group, row.original.directorate].filter(Boolean).join(' · ') || '—' }}
               </p>
@@ -641,9 +825,9 @@ const tabs = computed(() => [
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
                 <StatusBadge
-                  v-if="row.original.wait_level && row.original.wait_level !== 'ok'"
+                  v-if="(row.original.level ?? row.original.wait_level) && (row.original.level ?? row.original.wait_level) !== 'ok'"
                   :scale="biaWaitLevel"
-                  :value="row.original.wait_level"
+                  :value="(row.original.level ?? row.original.wait_level)!"
                   size="sm"
                 />
               </div>
@@ -668,13 +852,17 @@ const tabs = computed(() => [
                 class="flex justify-end"
                 @click.stop
               >
-                <UDropdownMenu :items="boardActions(row.original)">
+                <UDropdownMenu
+                  :items="boardActions(row.original)"
+                  :content="{ align: 'end' }"
+                >
                   <UButton
                     color="neutral"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    icon="i-lucide-ellipsis-vertical"
-                    :aria-label="`Actions for ${row.original.ref_no}`"
+                    trailing-icon="i-lucide-chevron-down"
+                    label="Act"
+                    :aria-label="`Act on ${row.original.ref_no}`"
                   />
                 </UDropdownMenu>
               </div>
@@ -686,12 +874,12 @@ const tabs = computed(() => [
             </template>
           </UTable>
           <TablePagination
-            v-if="(board.data.value?.total ?? 0) > perPage"
+            v-model:per-page="perPage"
+            page-sizes
             :page="boardPage"
-            :per-page="perPage"
             :total="board.data.value?.total ?? 0"
             :to="pageTo"
-            @update:per-page="(v) => (perPage = v)"
+            label="BCM board"
           />
         </UCard>
       </template>
