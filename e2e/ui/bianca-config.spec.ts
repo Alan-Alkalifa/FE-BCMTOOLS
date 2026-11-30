@@ -572,7 +572,7 @@ test('each section is a submenu: the sidebar opens it, keeps the draft, and sets
 
   await page.goto('/admin/bianca-config')
   await expect(page).toHaveURL(/tab=versions/)
-  const tabs = page.getByRole('tablist').first().getByRole('tab')
+  const tabs = page.locator('#main-content').getByRole('tablist').first().getByRole('tab')
   await expect(tabs.first()).toHaveText('Changes')
   await expect(page.getByRole('tab', { name: 'Dropdown lists' })).toBeVisible()
 
