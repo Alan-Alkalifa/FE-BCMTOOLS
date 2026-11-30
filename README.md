@@ -126,6 +126,8 @@ frontend/
 │   ├── ui/                        # Playwright tests with the API mocked
 │   └── smoke/                     # Playwright tests against a real backend
 ├── nginx/default.conf.template    # Production nginx config (BACKEND_URL injected at start)
+├── .agents/                       # Rules, workflows (/verify, /add-page, ...) and skills for coding agents (.agents/README.md)
+├── CLAUDE.md, .claude/            # Claude Code: loads .agents/rules; /commands and skill copies (scripts/agents/sync-claude.mjs)
 ├── .github/workflows/             # ci.yml, deploy-dev.yml, deploy-prod.yml, vercel-deploy.yml, rollback.yml, codeql.yml
 ├── compose.yaml                   # Local dev server with hot reload
 ├── Dockerfile                     # Targets: dev, build, prod
