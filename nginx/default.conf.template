@@ -19,6 +19,15 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    # Browsers ignore HSTS on plain HTTP, so it only takes effect when TLS ends in front of this.
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+    # Enforced: the parts that can't break the app. Report-only: the full policy, to tighten
+    # once the browser console shows no violations (security review AUTH-10, 30 Nov 2026).
+    add_header Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" always;
+    # Violations go to the backend (POST /api/csp-report), which logs them as bcm.csp.
+    add_header Reporting-Endpoints 'csp="/api/csp-report"' always;
+    add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'; report-uri /api/csp-report; report-to csp" always;
 
     location /api/ {
         proxy_pass ${BACKEND_URL};
