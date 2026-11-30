@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FormError } from '@nuxt/ui'
 import { z } from 'zod'
-import type { RaLocationDetail, RaNetworkHead, RaOrgValues } from '~/composables/useRa'
+import type { RaLocationDetail, RaOrgValues } from '~/composables/useRa'
 
 /**
  * Building Data Entry: a head office building or a branch. The type is picked in the form
@@ -19,6 +19,9 @@ import type { RaLocationDetail, RaNetworkHead, RaOrgValues } from '~/composables
  * region directory, a branch's Directorate, Sub Directorate and Group follow its region and
  * area. Monitoring filters by them and the access scope opens a location to the users of its
  * directorate. Division and Department are no longer asked; a saved value is kept.
+ *
+ * "Hyspace Available?" (Yes or No): with Yes, the Hyspace Floor and Hyspace Capacity are asked
+ * and required; with No they are cleared.
  */
 const props = withDefaults(defineProps<{
   location?: RaLocationDetail
@@ -75,6 +78,9 @@ const schema = computed(() => z.object({
   district: z.string().trim().min(1, 'Enter the district.'),
   zip_code: z.string().trim().min(1, 'Enter the zip code.').max(10, 'At most 10 characters.').regex(/^[0-9A-Za-z -]*$/, 'Use digits and letters only.'),
   onsite_capacity: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
+  hyspace_available: z.boolean(),
+  hyspace_floor: z.string().trim().max(32, 'At most 32 characters.'),
+  hyspace_capacity: z.number().int('Enter a whole number.').max(100000, 'At most 100,000.').nullish(),
   is_active: z.boolean(),
   region: z.string(),
   area: z.string(),
@@ -84,11 +90,15 @@ const schema = computed(() => z.object({
   org_group: z.string(),
   org_level: z.string(),
 }).superRefine((value, context) => {
+  if (value.hyspace_available) {
+    if (!value.hyspace_floor.trim()) context.addIssue({ code: 'custom', path: ['hyspace_floor'], message: 'Enter the Hyspace floor.' })
+    if (!value.hyspace_capacity || value.hyspace_capacity < 1) context.addIssue({ code: 'custom', path: ['hyspace_capacity'], message: 'Enter the Hyspace capacity, 1 or more.' })
+  }
   if (!isBranch.value || !fromDirectory.value) return
   const region = regionList.value.find((item) => item.region === value.region)
   if (!region) {
     context.addIssue({ code: 'custom', path: ['region'], message: 'Choose the region.' })
-  } else if (region.areas.length && !region.areas.some((item) => item.area === value.area)) {
+  } else if (region.areas.length && !region.areas.some((item) => raNetworkAreaName(item) === value.area)) {
     context.addIssue({ code: 'custom', path: ['area'], message: 'Choose the area.' })
   }
 }))
@@ -103,6 +113,9 @@ function fromLocation(location?: RaLocationDetail): State {
     district: location?.district ?? '',
     zip_code: location?.zip_code ?? '',
     onsite_capacity: location?.onsite_capacity ?? null,
+    hyspace_available: location?.hyspace_available ?? false,
+    hyspace_floor: location?.hyspace_floor ?? '',
+    hyspace_capacity: location?.hyspace_capacity ?? null,
     region: location?.region ?? '',
     area: location?.area ?? '',
     region_description: location?.region_description ?? '',
@@ -124,6 +137,13 @@ function isNewAndWaiting(location?: RaLocationDetail | null) {
 const waitingApproval = computed(() => isNewAndWaiting(props.location))
 
 const state = reactive<State>(fromLocation(props.location))
+/** "Hyspace Available?" as Yes or No. */
+const hyspaceModel = computed<'yes' | 'no'>({
+  get: () => (state.hyspace_available ? 'yes' : 'no'),
+  set: (value) => {
+    state.hyspace_available = value === 'yes'
+  },
+})
 
 // --- Organization ------------------------------------------------------------------------------
 
@@ -173,35 +193,24 @@ const regionItems = computed(() => {
   const items = regionList.value.map((item) => ({
     label: item.region,
     value: item.region,
-    description: [item.head, item.city && titleCase(item.city)].filter(Boolean).join(' · ') || undefined,
   }))
   // A branch saved before the directory keeps its region until it is changed.
   if (state.region && !items.some((item) => item.value === state.region)) {
-    items.unshift({ label: state.region, value: state.region, description: 'Not in the region list' })
+    items.unshift({ label: state.region, value: state.region })
   }
   return items
 })
 const pickedRegion = computed(() => regionList.value.find((item) => item.region === state.region) ?? null)
-const areaItems = computed(() => (pickedRegion.value?.areas ?? []).map((item) => ({
-  label: item.area,
-  value: item.area,
-  description: [item.head, item.city && titleCase(item.city)].filter(Boolean).join(' · ') || undefined,
-})))
-const pickedArea = computed(() => pickedRegion.value?.areas.find((item) => item.area === state.area) ?? null)
+const areaItems = computed(() => (pickedRegion.value?.areas ?? []).flatMap((item) => {
+  const name = raNetworkAreaName(item)
+  return name
+    ? [{ label: name, value: name, description: raNetworkAreaDescription(item) }]
+    : []
+}))
 /** A new region keeps the area only if it is one of its own. */
 watch(() => state.region, () => {
   if (fromDirectory.value && !areaItems.value.some((item) => item.value === state.area)) state.area = ''
 })
-
-/** "KC - Bandung - Asia Afrika - BAA, Bandung": where a head works. */
-function headLine(unit: RaNetworkHead | null) {
-  if (!unit) return null
-  const where = [unit.office, unit.city && titleCase(unit.city)].filter(Boolean).join(', ')
-  return [unit.head ?? 'No head listed', where && `(${where})`].filter(Boolean).join(' ')
-}
-function titleCase(text: string) {
-  return text.toLowerCase().replace(/\b\p{L}/gu, (letter) => letter.toUpperCase())
-}
 
 function reset(location?: RaLocationDetail) {
   Object.assign(state, fromLocation(location))
@@ -223,6 +232,9 @@ function payload() {
     name: state.name.trim(),
     // Cleared, the capacity is sent as null.
     onsite_capacity: state.onsite_capacity ?? null,
+    // Without a Hyspace its floor and capacity are cleared.
+    hyspace_floor: state.hyspace_available ? state.hyspace_floor.trim() : null,
+    hyspace_capacity: state.hyspace_available ? state.hyspace_capacity ?? null : null,
     // With the region directory, a branch sends its region and area: its Sub Directorate and
     // Group follow them and its Directorate comes from there (the backend sets them). Without
     // it, the Sub Directorate and Group are sent and the region and area follow them.
@@ -289,7 +301,7 @@ async function onSubmit() {
         <UCard class="@3xl:col-span-2">
           <template #header>
             <h2 class="text-lg font-semibold">
-              {{ ra.location.single }}
+              Building Data
             </h2>
           </template>
           <div class="space-y-4">
@@ -341,7 +353,7 @@ async function onSubmit() {
             <template v-if="isBranch && fromDirectory">
               <div class="space-y-4">
                 <UFormField
-                  label="Region"
+                  label="Region (Sub-directorate)"
                   name="region"
                   required
                   help="The Sub Directorate of Network & Digital Banking."
@@ -356,7 +368,7 @@ async function onSubmit() {
                   />
                 </UFormField>
                 <UFormField
-                  label="Area"
+                  label="Area (Group)"
                   name="area"
                   :required="areaItems.length > 0"
                   :help="state.region ? (areaItems.length ? 'The Group within the region.' : 'This region has no areas.') : 'Choose the region first.'"
@@ -371,26 +383,6 @@ async function onSubmit() {
                     aria-label="Area"
                   />
                 </UFormField>
-                <dl
-                  v-if="pickedRegion"
-                  class="grid gap-x-4 gap-y-1 rounded-md bg-elevated/50 p-3 text-sm sm:grid-cols-[auto_1fr]"
-                  data-testid="branch-organisation"
-                >
-                  <dt class="text-muted">
-                    Directorate
-                  </dt>
-                  <dd>{{ pickedRegion.directorate }}</dd>
-                  <dt class="text-muted">
-                    Region head
-                  </dt>
-                  <dd>{{ headLine(pickedRegion) ?? '—' }}</dd>
-                  <template v-if="pickedArea">
-                    <dt class="text-muted">
-                      Area head
-                    </dt>
-                    <dd>{{ headLine(pickedArea) }}</dd>
-                  </template>
-                </dl>
               </div>
             </template>
             <UFormField
@@ -470,6 +462,46 @@ async function onSubmit() {
                   class="w-full"
                 />
               </UFormField>
+              <UFormField
+                label="Hyspace Available?"
+                name="hyspace_available"
+                class="sm:col-span-2"
+              >
+                <USelect
+                  v-model="hyspaceModel"
+                  :items="[{ label: 'Yes', value: 'yes' }, { label: 'No', value: 'no' }]"
+                  aria-label="Hyspace Available?"
+                  class="w-full sm:w-72"
+                />
+              </UFormField>
+              <template v-if="state.hyspace_available">
+                <UFormField
+                  label="Hyspace Floor"
+                  name="hyspace_floor"
+                  required
+                >
+                  <UInput
+                    v-model="state.hyspace_floor"
+                    placeholder="e.g. Lantai 12"
+                    :maxlength="32"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField
+                  label="Hyspace Capacity"
+                  name="hyspace_capacity"
+                  required
+                >
+                  <UInputNumber
+                    v-model="state.hyspace_capacity"
+                    :min="1"
+                    :max="100000"
+                    :step="1"
+                    placeholder="e.g. 40"
+                    class="w-full"
+                  />
+                </UFormField>
+              </template>
             </div>
             <UFormField
               v-if="location"

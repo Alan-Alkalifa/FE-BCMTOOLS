@@ -41,6 +41,7 @@ export interface RaFormula {
   code: string
   kind: RaKind
   name: string
+  renewal_months: number
   status?: 'draft' | 'active' | 'retired'
   /** The rating inputs of this kind, in questionnaire order. */
   inputs: RaRatingField[]
@@ -327,6 +328,37 @@ export interface RaMapStation extends RaPin {
   label: string
   aqi: number | null
   band: RaWaqiBand | null
+  radiusM: number
+  active?: boolean
+}
+
+/** A place GDELT's disaster news mentions: a dot with its number of articles and, when
+ *  selected, the radius within which buildings are listed. */
+export interface RaMapNews extends RaPin {
+  id: string
+  label: string
+  count: number
+  radiusM: number
+  /** News of an incident hazard: an amber square. */
+  incident?: boolean
+  active?: boolean
+}
+
+/** A fire hotspot NASA FIRMS detected: a small dot, red when a building is within the radius. */
+export interface RaMapHotspot extends RaPin {
+  id: number
+  label: string
+  near: boolean
+  active?: boolean
+}
+
+/** A GDACS disaster alert: its event type's letters in its alert level's colour and, when
+ *  selected, the radius within which buildings are listed. */
+export interface RaMapAlert extends RaPin {
+  id: number
+  label: string
+  type: string
+  level: RaGdacsLevel
   radiusM: number
   active?: boolean
 }
@@ -622,6 +654,10 @@ export interface RaLocation extends RaLocationRef {
   zip_code?: string | null
   /** How many people the building can hold on site. */
   onsite_capacity?: number | null
+  /** The building has a Hyspace, then on which floor and for how many people. */
+  hyspace_available?: boolean
+  hyspace_floor?: string | null
+  hyspace_capacity?: number | null
   /** The occupants' employees (null without occupants). */
   onsite_employees?: number | null
   latitude: number | null
@@ -702,6 +738,8 @@ export interface RaAssessmentSummary {
   current_signoff_role: RaSignoffRole | null
   /** Who signs the current step, e.g. "Location Incident Coordinator (LIC)". */
   current_step_title?: string | null
+  /** Its short name ("LIC"), as the tables show the step. */
+  current_step_short?: string | null
   is_returned: boolean
   revision_state?: RaRevisionState | null
   approved_at?: string | null
@@ -779,6 +817,9 @@ export interface RaListQuery {
   mine?: '1'
   page: number
   per_page: number
+  /** Manage: the column to sort by (any column, as SCCA's), and its direction. */
+  sort?: string
+  dir?: 'asc' | 'desc'
 }
 
 export interface RaPage<T> {
@@ -814,6 +855,11 @@ export interface RaLocationInput {
   city?: string | null
   district?: string | null
   zip_code?: string | null
+  onsite_capacity?: number | null
+  /** With true, the Hyspace floor and capacity are required; with false they are cleared. */
+  hyspace_available?: boolean
+  hyspace_floor?: string | null
+  hyspace_capacity?: number | null
   region?: string | null
   area?: string | null
   region_description?: string | null
@@ -1190,6 +1236,221 @@ export interface RaPastDisasters {
   air?: RaAirSuggestion
   /** BMKG's weather warnings over the building, for its hazard (H06). */
   weather?: RaWeatherHistory
+  /** GDELT's Indonesian news naming the building's city, per hazard with keywords. */
+  gdelt?: RaGdeltHistory
+  /** NASA FIRMS's fire hotspots within the radius of the building, for its hazard (H09). */
+  firms?: RaFirmsHistory
+  /** GDACS's alerts within the radius of the building, per hazard an event type counts for. */
+  gdacs?: RaGdacsHistory
+  /** Media Cloud's stories naming an incident hazard and the city in their headline, since 2016. */
+  mediacloud?: RaMediacloudHistory
+}
+
+export interface RaMediacloudHistory {
+  enabled: boolean
+  city: string | null
+  from_year: number
+  to_year: number
+  source: string
+  source_url: string
+  hazards: Record<string, {
+    keywords: string[]
+    read_at: string | null
+    /** The first day the counts cover (1 Jan 2016). */
+    held_from: string | null
+    /** The last day read: the hazard's history across Indonesia comes in over several runs. */
+    read_until?: string | null
+    stories: number
+    /** Days with a story. */
+    days: number
+    last: string | null
+    items: { url: string, title: string | null, media_name: string | null, published_on: string }[]
+  }>
+}
+
+export interface RaFirmsHistory {
+  enabled: boolean
+  hazard_code: string
+  radius_km: number
+  has_coordinates: boolean
+  from_year: number
+  to_year: number
+  read_at: string | null
+  /** The first day the counts cover. */
+  held_from: string | null
+  read_until: string | null
+  hotspots: number
+  /** Days (UTC) with a hotspot. */
+  days: number
+  last: string | null
+  /** The strongest fire's radiative power (MW). */
+  max_frp: number | null
+  items: { day: string, count: number, max_frp: number | null }[]
+  source: string
+  source_url: string
+}
+
+export type RaGdacsLevel = 'Green' | 'Orange' | 'Red'
+
+export interface RaGdacsEvent {
+  id: number
+  event_type: string
+  type_label: string
+  hazard_code: string | null
+  event_id: number
+  name: string | null
+  description: string | null
+  alert_level: RaGdacsLevel
+  severity: string | null
+  country: string | null
+  lat: number
+  lon: number
+  from_at: string
+  to_at: string
+  is_current: boolean
+  report_url: string | null
+}
+
+export interface RaGdacsHistory {
+  enabled: boolean
+  radius_km: number
+  has_coordinates: boolean
+  from_year: number
+  to_year: number
+  polled_at: string | null
+  held_from: string | null
+  source: string
+  source_url: string
+  hazards: Record<string, {
+    event_types: string[]
+    events: number
+    highest: RaGdacsLevel | null
+    last: string | null
+    items: RaGdacsEvent[]
+  }>
+}
+
+/** GET /api/ra/firms: NASA FIRMS's fire hotspots on the building map (the last 7 days). */
+export interface RaFirmsHotspot {
+  id: number
+  lat: number
+  lon: number
+  acquired_at: string
+  confidence: 'low' | 'nominal' | 'high'
+  /** Fire radiative power (MW). */
+  frp: number | null
+  source: string
+  satellite: string | null
+  daynight: 'D' | 'N' | null
+  /** Within the radius of a building. */
+  near: boolean
+}
+
+export interface RaFirmsBuilding {
+  id: number
+  code: string
+  kind: RaKind
+  name: string
+  count: number
+  nearest_km: number
+  last: string
+  max_frp: number | null
+}
+
+export interface RaFirmsReport {
+  enabled: boolean
+  /** The server has a MAP_KEY. */
+  configured: boolean
+  polled_at: string | null
+  poll_error: string | null
+  stale: boolean
+  source: string
+  source_url: string
+  days: number
+  radius_km: number
+  matching: number
+  /** Buildings and branches with a hotspot within the radius. */
+  affected: number
+  items: RaFirmsHotspot[]
+  buildings: RaFirmsBuilding[]
+}
+
+/** GET /api/ra/gdacs: GDACS's alerts over Indonesia on the building map (the last 7 days). */
+export interface RaGdacsAlert extends RaGdacsEvent {
+  places: { id: number, code: string, kind: RaKind, name: string, distance_km: number }[]
+}
+
+export interface RaGdacsReport {
+  enabled: boolean
+  polled_at: string | null
+  poll_error: string | null
+  stale: boolean
+  source: string
+  source_url: string
+  days: number
+  radius_km: number
+  event_types: Record<string, string>
+  matching: number
+  affected: number
+  items: RaGdacsAlert[]
+}
+
+export interface RaGdeltHistory {
+  enabled: boolean
+  city: string | null
+  from_year: number
+  to_year: number
+  source: string
+  source_url: string
+  hazards: Record<string, {
+    keywords: string[]
+    read_at: string | null
+    /** The first day the kept counts cover. */
+    held_from: string | null
+    articles: number
+    /** Days (UTC) with an article. */
+    days: number
+    last: string | null
+    items: { url: string, title: string | null, domain: string | null, seen_at: string }[]
+  }>
+}
+
+/** GET /api/ra/gdelt: GDELT's incident news places on the building map (the last 7 days). */
+export interface RaGdeltPlace {
+  /** lat,lon. */
+  key: string
+  /** Always incident: the map has incident news only. */
+  kind: RaCrisisType
+  /** Buildings within it are listed: smaller for an incident. */
+  radius_km: number
+  name: string | null
+  lat: number
+  lon: number
+  hazards: string[]
+  articles_count: number
+  last: string
+  /** `title` is null when the article's address alone named the hazard. */
+  articles: { url: string, title: string | null, domain: string | null, language: string | null, hazard_code: string, tone: number | null, published_at: string }[]
+  places: { id: number, code: string, kind: RaKind, name: string, distance_km: number }[]
+}
+
+export interface RaGdeltReport {
+  enabled: boolean
+  polled_at: string | null
+  poll_error: string | null
+  stale: boolean
+  source: string
+  source_url: string
+  hazard: string | null
+  days: number
+  /** The incident radius. */
+  radius_km: number
+  /** The incident hazards with GDELT themes. */
+  hazards: string[]
+  matching: number
+  /** Buildings and branches within the radius of a place. */
+  affected: number
+  items: RaGdeltPlace[]
 }
 
 export interface RaWeatherHistory {
@@ -1372,6 +1633,8 @@ export interface RaImportPreview {
   errors: number
   /** No error: the workbook can be imported. */
   can_import: boolean
+  /** Read for replacing this draft (Upload Excel on a draft). */
+  draft?: { id: number, ref_no: string | null } | null
 }
 export interface RaImportOptions {
   location_id?: number
@@ -1401,6 +1664,19 @@ export const raApi = {
     const body = new FormData()
     body.append('file', file)
     return $fetch<RaImportPreview>('/api/ra/imports/preview', { method: 'POST', body })
+  },
+  /** Upload Excel on a draft: what the workbook holds, for replacing that draft. */
+  importDraftPreview: (id: number, file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return $fetch<RaImportPreview>(`/api/ra/assessments/${id}/import/preview`, { method: 'POST', body })
+  },
+  /** Replace the draft's ratings (and the building's profile with `replaceProfile`). */
+  replaceDraft: (id: number, file: File, replaceProfile: boolean) => {
+    const body = new FormData()
+    body.append('file', file)
+    body.append('replace_profile', replaceProfile ? 'true' : 'false')
+    return $fetch<RaAssessment>(`/api/ra/assessments/${id}/import`, { method: 'POST', body })
   },
   importWorkbook: (file: File, options: RaImportOptions) => {
     const body = new FormData()
@@ -1497,6 +1773,8 @@ export interface RaAssessmentRef {
   current_signoff_role: string | null
   /** Who signs the current step, e.g. "Location Incident Coordinator (LIC)". */
   current_step_title?: string | null
+  /** Its short name ("LIC"), as the tables show the step. */
+  current_step_short?: string | null
   highest_residual_level: RaLevel | null
   approved_at: string | null
   is_returned: boolean
@@ -1549,6 +1827,8 @@ export interface RaSignoffWaiting extends RaAssessmentRef {
   step: string
   /** Who signs the step, e.g. "Location Incident Coordinator (LIC)" (like SCCA). */
   step_title?: string
+  /** Its short name ("LIC"), as the tables show the step. */
+  step_short?: string | null
   signer: RaUserRef | null
   waiting_since: string | null
   working_days_waiting: number
@@ -1568,6 +1848,8 @@ export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role'> {
   role: string | null
   /** Who signs the role, e.g. "Location Incident Coordinator (LIC)". */
   role_title?: string | null
+  /** Its short name ("LIC"), as the tables show the step. */
+  role_short?: string | null
   assessment: RaAssessmentRef & { location: RaLocationRef }
 }
 
@@ -1624,7 +1906,8 @@ export interface RaStepAverage {
   average_working_days: number | null
 }
 
-type Paged<T> = MaybeRefOrGetter<T & { page: number, per_page: number }>
+/** A page of a list, sorted by a column (as SCCA's tables) when `sort` is set. */
+type Paged<T> = MaybeRefOrGetter<T & { page: number, per_page: number, sort?: string, dir?: 'asc' | 'desc' }>
 
 function useRaList<T>(path: string, query: MaybeRefOrGetter<object>) {
   return useFetch<RaPage<T> & { counts?: Record<string, number> }>(path, {
@@ -1694,12 +1977,20 @@ export interface RaNetworkHead {
   city: string | null
 }
 export interface RaNetworkArea extends RaNetworkHead {
-  area: string
+  area?: string | null
 }
 export interface RaNetworkRegion extends RaNetworkHead {
   region: string
   directorate: string
   areas: RaNetworkArea[]
+}
+
+export const RA_GROUP_HEAD_AREA = 'Group Head'
+export function raNetworkAreaName(area: RaNetworkArea) {
+  return area.area?.trim() || (area.head?.trim() ? RA_GROUP_HEAD_AREA : '')
+}
+export function raNetworkAreaDescription(area: RaNetworkArea) {
+  return area.city?.toLowerCase().replace(/\b\p{L}/gu, (letter) => letter.toUpperCase()) ?? ''
 }
 
 /** The region directory for a branch's Region and Area (the DataRegion sheet; LDAP in
@@ -1738,7 +2029,20 @@ export function useRaHistory(query: Paged<{ kind: RaKind, action?: RaHistoryActi
   return useRaList<RaHistoryRow>('/api/ra/approvals/history', query)
 }
 
-export function useRaBoard(query: Paged<{ kind: RaKind, step?: string, q?: string }>, enabled: MaybeRefOrGetter<boolean>) {
+export interface RaBoardQuery {
+  kind: RaKind
+  step?: string
+  /** Waiting time: ok, reminder or escalated. */
+  wait?: string
+  /** The RA's highest residual. */
+  level?: string
+  approver_id?: number
+  date_from?: string
+  date_to?: string
+  q?: string
+}
+
+export function useRaBoard(query: Paged<RaBoardQuery>, enabled: MaybeRefOrGetter<boolean>) {
   return useFetch<RaPage<RaSignoffWaiting>>('/api/ra/approvals/board', {
     key: computed(() => `ra-board-${JSON.stringify(toValue(query))}`),
     query: computed(() => toValue(query)),
@@ -1747,7 +2051,6 @@ export function useRaBoard(query: Paged<{ kind: RaKind, step?: string, q?: strin
   })
 }
 
-/** The Excel download of a Monitoring view, with the same filters (all rows). */
 /** A Monitoring view as Excel, with the same filters; `ids`: only these buildings (the List
  *  tab's ticked rows), every RA of each. */
 export function raExportUrl(view: 'register' | 'renewals' | 'bottlenecks' | 'location-ras', filters: RaMonitoringFilters & { location_id?: number }, ids: number[] = []) {
@@ -1760,4 +2063,36 @@ export function raExportUrl(view: 'register' | 'renewals' | 'bottlenecks' | 'loc
   if (ids.length) query.set('ids', ids.join(','))
   const text = query.toString()
   return `/api/ra/monitoring/${view}.xlsx${text ? `?${text}` : ''}`
+}
+
+function exportQuery(filters: Record<string, string | number | undefined>) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '' && key !== 'page' && key !== 'per_page') {
+      query.set(key, String(value))
+    }
+  }
+  const text = query.toString()
+  return text ? `?${text}` : ''
+}
+
+/** An Approval tab as Excel (the board with its filters), as SCCA's Export to Excel. */
+export function raApprovalExportUrl(view: 'inbox' | 'history' | 'board', filters: Record<string, string | number | undefined> = {}) {
+  return `/api/ra/approvals/${view}.xlsx${exportQuery(filters)}`
+}
+
+/** Manage as Excel, with the same filters (every row). */
+export function raManageExportUrl(filters: object) {
+  return `/api/ra/assessments/export.xlsx${exportQuery(filters as Record<string, string | number | undefined>)}`
+}
+
+export interface RaBulkNudgeResult {
+  sent: { id: number, ref_no: string | null }[]
+  skipped: { id: number, ref_no?: string | null, reason: string }[]
+  failed: { id: number, ref_no: string | null }[]
+}
+
+/** BCM board > Send reminder (n). */
+export function raNudgeMany(assessmentIds: number[]) {
+  return $fetch<RaBulkNudgeResult>('/api/ra/approvals/nudge', { method: 'POST', body: { assessment_ids: assessmentIds } })
 }

@@ -19,6 +19,7 @@ const props = defineProps<{ assessment: RaAssessment, formula: RaFormula }>()
 const emit = defineEmits<{ saved: [assessment: RaAssessment] }>()
 
 const ra = useRaModule()
+const { $posthog } = useNuxtApp()
 /** The steps of the assessment's configuration version: labels, titles, who picks the signer
  *  and whether the step is required. */
 const roles = computed(() => raRoleOptions(props.formula, ra.value.signoffRoles, props.assessment.signoff_step_codes ?? null))
@@ -94,7 +95,7 @@ function modeOf(role: string) {
 /** A step signed by the LIC or LICOM picked on the Details tab. */
 function teamMember(role: string) {
   const mode = modeOf(role)
-  return mode === 'lic' || mode === 'licom' ? mode.toUpperCase() : null
+  return mode === 'lic' || mode === 'licom' ? ra.value[mode].short : null
 }
 
 /** A step signed by the fixed signer BCM sets in RA configuration (put on it at Submit). */
@@ -136,6 +137,7 @@ async function submit() {
   if (changed.value) return
   try {
     const saved = await raApi.submit(props.assessment.id)
+    $posthog?.capture('ra_assessment_submitted', { kind: ra.value.kind })
     reset(saved)
     toast.add({ title: 'Submitted for sign-off', color: 'success', icon: 'i-lucide-circle-check' })
     emit('saved', saved)
@@ -150,6 +152,7 @@ async function approve() {
   formError.value = null
   try {
     const saved = await raApi.approve(props.assessment.id, approvalComment.value.trim() || null)
+    $posthog?.capture('ra_assessment_approved', { kind: ra.value.kind, is_final: saved.status === 'approved' })
     approvalComment.value = ''
     reset(saved)
     toast.add({
@@ -169,6 +172,7 @@ async function sendBack() {
   if (!comment) return
   try {
     const saved = await raApi.returnToDraft(props.assessment.id, comment)
+    $posthog?.capture('ra_assessment_returned', { kind: ra.value.kind })
     reset(saved)
     toast.add({ title: 'Returned to draft', color: 'success', icon: 'i-lucide-circle-check' })
     emit('saved', saved)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import { parseDate, type CalendarDate } from '@internationalized/date'
 import type { RaAssessment, RaHistoryAction, RaHistoryRow, RaSignoffWaiting } from '~/composables/useRa'
 import RaChangeSignerModal, { type RaWaitingStep } from '~/components/ra/RaChangeSignerModal.vue'
 import RaOnBehalfModal from '~/components/ra/RaOnBehalfModal.vue'
@@ -67,37 +68,63 @@ watch(() => route.query.tab, () => {
   clearTimeout(searchTimer)
   search.value = text('q') ?? ''
 })
-const filtered = computed(() => Boolean(text('q') || text('action') || text('step')))
+const FILTER_KEYS = ['q', 'action', 'step', 'wait', 'level', 'approver', 'from', 'to'] as const
+const filtered = computed(() => FILTER_KEYS.some((key) => !!route.query[key]))
 function clearFilters() {
   search.value = ''
-  router.replace({ query: { tab: route.query.tab } })
+  // The sorts survive Clear filters (docs/design-system.md > Sorting).
+  const { tab: shown, sort, dir, coming_sort, coming_dir } = route.query
+  router.replace({ query: { tab: shown, sort, dir, coming_sort, coming_dir } })
 }
 const kind = computed(() => ra.value.kind)
 
 // --- my inbox -------------------------------------------------------------------------------
 
+// Every column sorts on the server, as SCCA's tables (`?sort=&dir=`, kept in the URL); dates and
+// counts start with the biggest. Coming up keeps its own (`?coming_sort=`).
+const SORT_FIRST_DESC = ['submitted_at', 'waiting_since', 'working_days_waiting', 'reminders_sent', 'escalated_at', 'at']
+const { query: sortQuery, header: sortable } = useTableSort(SORT_FIRST_DESC)
+const { query: comingSortQuery, header: comingSortable } = useTableSort(SORT_FIRST_DESC, { prefix: 'coming_', page: 'coming' })
+const sortOf = (name: ApprovalTab) => (tab.value === name ? sortQuery.value : {})
+
 const inboxPage = pageOf('inbox')
 const comingPage = computed(() => (tab.value === 'inbox' ? number('coming') : 1))
-const inbox = useRaInbox(computed(() => ({ kind: kind.value, page: inboxPage.value, per_page: perPage.value })))
-const upcoming = useRaUpcoming(computed(() => ({ kind: kind.value, page: comingPage.value, per_page: COMING_PER_PAGE })))
+const inbox = useRaInbox(computed(() => ({ kind: kind.value, page: inboxPage.value, per_page: perPage.value, ...sortOf('inbox') })))
+const upcoming = useRaUpcoming(computed(() => ({
+  kind: kind.value,
+  page: comingPage.value,
+  per_page: COMING_PER_PAGE,
+  ...(tab.value === 'inbox' ? comingSortQuery.value : {}),
+})))
 
-/** The step's title ("Prepared by Location Incident Coordinator (LIC)"), like SCCA shows it. */
-function stepLabel(role: string | null, title?: string | null) {
-  return role ? (title || raStepTitle(role, ra.value.signoffRoles)) : '—'
+/** The step's short name ("LIC"), like SCCA shows it; the rows carry it from their own
+ *  configuration version. */
+function stepLabel(role: string | null, short?: string | null) {
+  return role ? (short || raStepShort(role, ra.value.signoffRoles)) : '—'
+}
+
+/** A column's width (header and cells), as SCCA's tables set it so the columns line up. */
+function width(cls: string, align?: 'center' | 'end') {
+  const value = align ? `${cls} text-${align}` : cls
+  return { class: { th: value, td: value } }
 }
 
 const waitingColumns = computed<TableColumn<RaSignoffWaiting>[]>(() => [
-  { id: 'assessment', header: 'RA' },
-  { accessorKey: 'highest_residual_level', header: 'Highest residual', meta: RA_STATUS_COLUMN },
-  { accessorKey: 'step', header: 'Step' },
-  { accessorKey: 'submitted_by', header: 'Submitted by' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
+  { id: 'assessment', header: sortable(ra.value.location.single, 'assessment'), meta: width('min-w-40') },
+  { accessorKey: 'ref_no', header: sortable('RA ref. no.', 'ref_no'), meta: width('min-w-32') },
+  { accessorKey: 'highest_residual_level', header: sortable('Highest residual', 'highest_residual_level'), meta: width('min-w-32', 'center') },
+  { accessorKey: 'step', header: sortable('My step', 'step'), meta: width('min-w-32') },
+  { accessorKey: 'submitted_at', header: sortable('Submitted date', 'submitted_at'), meta: width('min-w-28') },
+  { accessorKey: 'submitted_by', header: sortable('Submitted by', 'submitted_by'), meta: width('min-w-32') },
+  { accessorKey: 'level', header: sortable('Status', 'level'), meta: width('min-w-32', 'center') },
+  { accessorKey: 'working_days_waiting', header: sortable('Assess days', 'working_days_waiting', true), meta: width('min-w-28', 'end') },
+  { accessorKey: 'reminders_sent', header: sortable('Reminders sent', 'reminders_sent', true), meta: width('min-w-24', 'end') },
 ])
 const comingColumns = computed<TableColumn<RaSignoffWaiting>[]>(() => [
-  { id: 'assessment', header: 'RA' },
-  { accessorKey: 'step', header: 'Now at' },
-  { id: 'signer', header: 'With' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
+  { id: 'assessment', header: comingSortable(ra.value.location.single, 'assessment'), meta: width('min-w-40') },
+  { accessorKey: 'step', header: comingSortable('Current approval step', 'step'), meta: width('min-w-32') },
+  { id: 'signer', header: comingSortable('Approver', 'signer'), meta: width('min-w-32') },
+  { accessorKey: 'working_days_waiting', header: comingSortable('Assess days', 'working_days_waiting', true), meta: width('min-w-28', 'end') },
 ])
 
 function openReview(_event: Event, row: { original: { id: number } }) {
@@ -120,6 +147,7 @@ const history = useRaHistory(computed(() => ({
   q: tab.value === 'history' ? text('q') : undefined,
   page: historyPage.value,
   per_page: perPage.value,
+  ...sortOf('history'),
 })))
 const actionItems = [
   { label: 'All actions', value: 'all' as const },
@@ -147,13 +175,13 @@ function historyNote(row: RaHistoryRow) {
   if (row.on_behalf) return `For ${row.for_user ?? 'the signer'}, by ${row.user ?? 'BCM'}`
   return null
 }
-const historyColumns: TableColumn<RaHistoryRow>[] = [
-  { accessorKey: 'at', header: 'When' },
-  { id: 'assessment', header: 'RA' },
-  { accessorKey: 'role', header: 'Step' },
-  { accessorKey: 'action', header: 'Action' },
-  { id: 'status_now', header: 'Status now', meta: RA_STATUS_COLUMN },
-]
+const historyColumns = computed<TableColumn<RaHistoryRow>[]>(() => [
+  { accessorKey: 'at', header: sortable('Decided on', 'at') },
+  { id: 'assessment', header: sortable(ra.value.location.single, 'assessment') },
+  { accessorKey: 'role', header: sortable('Approval step', 'role') },
+  { accessorKey: 'action', header: sortable('Decision', 'action') },
+  { id: 'status_now', header: sortable('Status now', 'status_now'), meta: RA_STATUS_COLUMN },
+])
 
 // --- BCM board ------------------------------------------------------------------------------
 
@@ -161,31 +189,77 @@ const historyColumns: TableColumn<RaHistoryRow>[] = [
 const { data: activeFormula } = useRaFormula(kind)
 const steps = computed(() => raRoleOptions(activeFormula.value, ra.value.signoffRoles))
 
+const WAIT_LEVELS = ['ok', 'reminder', 'escalated'] as const
+const boardWait = computed<string>({
+  get: () => (WAIT_LEVELS.includes(route.query.wait as typeof WAIT_LEVELS[number]) ? String(route.query.wait) : 'all'),
+  set: (value) => setQuery({ wait: value === 'all' ? undefined : value, page: undefined }),
+})
+const waitItems = [
+  { label: 'Any waiting time', value: 'all' },
+  ...WAIT_LEVELS.map((level) => ({ label: raWaitLevel[level].label, value: level })),
+]
+const boardLevel = computed<string>({
+  get: () => ([...RA_LEVELS, 'none'].includes(String(route.query.level)) ? String(route.query.level) : 'all'),
+  set: (value) => setQuery({ level: value === 'all' ? undefined : value, page: undefined }),
+})
+const levelItems = [
+  { label: 'Any highest residual', value: 'all' },
+  ...RA_LEVELS.map((level) => ({ label: raRiskLevel[level].label, value: level })),
+  { label: 'Not rated', value: 'none' },
+]
+const boardApprover = computed<number | null>({
+  get: () => Number(route.query.approver) || null,
+  set: (value) => setQuery({ approver: value || undefined, page: undefined }),
+})
+const fromDate = computed<CalendarDate | undefined>({
+  get: () => (text('from') ? parseDate(text('from')!) : undefined),
+  set: (value) => setQuery({ from: value?.toString(), page: undefined }),
+})
+const toDate = computed<CalendarDate | undefined>({
+  get: () => (text('to') ? parseDate(text('to')!) : undefined),
+  set: (value) => setQuery({ to: value?.toString(), page: undefined }),
+})
 const boardStep = computed<string>({
   get: () => (route.query.step && (steps.value.some((role) => role.value === route.query.step) || !activeFormula.value) ? String(route.query.step) : 'all'),
   set: (value) => setQuery({ step: value === 'all' ? undefined : value, page: undefined }),
 })
 const boardPage = pageOf('board')
+/** The board's filters, for the list and for its Excel export. */
+const boardFilters = computed(() => ({
+  step: boardStep.value === 'all' ? undefined : boardStep.value,
+  wait: boardWait.value === 'all' ? undefined : boardWait.value,
+  level: boardLevel.value === 'all' ? undefined : boardLevel.value,
+  approver_id: boardApprover.value ?? undefined,
+  date_from: tab.value === 'board' ? text('from') : undefined,
+  date_to: tab.value === 'board' ? text('to') : undefined,
+  q: tab.value === 'board' ? text('q') : undefined,
+}))
 const board = useRaBoard(
   computed(() => ({
     kind: kind.value,
-    step: boardStep.value === 'all' ? undefined : boardStep.value,
-    q: tab.value === 'board' ? text('q') : undefined,
+    ...boardFilters.value,
     page: boardPage.value,
     per_page: perPage.value,
+    ...sortOf('board'),
   })),
   bcm,
 )
 const stepItems = computed(() => [
   { label: 'Every step', value: 'all' },
-  ...steps.value.map((role) => ({ label: role.hint, value: role.value })),
+  ...steps.value.map((role) => ({ label: raStepShort(role.value, ra.value.signoffRoles), value: role.value })),
 ])
 const boardColumns = computed<TableColumn<RaSignoffWaiting>[]>(() => [
-  { id: 'assessment', header: 'RA' },
-  { accessorKey: 'step', header: 'Current step' },
-  { id: 'signer', header: 'Signer' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
-  { accessorKey: 'reminders_sent', header: 'Reminders' },
+  { id: 'select', header: '' },
+  { id: 'assessment', header: sortable(ra.value.location.single, 'assessment'), meta: width('min-w-40') },
+  { accessorKey: 'ref_no', header: sortable('RA ref. no.', 'ref_no'), meta: width('min-w-32') },
+  { accessorKey: 'highest_residual_level', header: sortable('Highest residual', 'highest_residual_level'), meta: width('min-w-32', 'center') },
+  { accessorKey: 'step', header: sortable('Current approval step', 'step'), meta: width('min-w-32') },
+  { id: 'signer', header: sortable('Approver', 'signer'), meta: width('min-w-32') },
+  { accessorKey: 'level', header: sortable('Status', 'level'), meta: width('min-w-32', 'center') },
+  { accessorKey: 'waiting_since', header: sortable('Assess since', 'waiting_since'), meta: width('min-w-28') },
+  { accessorKey: 'working_days_waiting', header: sortable('Assess days', 'working_days_waiting', true), meta: width('min-w-28', 'end') },
+  { accessorKey: 'reminders_sent', header: sortable('Reminders sent', 'reminders_sent', true), meta: width('min-w-24', 'end') },
+  { accessorKey: 'escalated_at', header: sortable('Escalated on', 'escalated_at'), meta: width('min-w-28') },
   { id: 'actions', header: '' },
 ])
 
@@ -193,7 +267,7 @@ const boardColumns = computed<TableColumn<RaSignoffWaiting>[]>(() => [
 async function nudge(row: RaSignoffWaiting) {
   const ok = await confirm({
     title: `Remind ${row.signer?.name ?? 'the signer'} now?`,
-    description: `They get an email asking them to sign off ${row.ref_no ?? row.location.name} (${stepLabel(row.step, row.step_title)}). It counts as a reminder.`,
+    description: `They get an email asking them to sign off ${row.ref_no ?? row.location.name} (${stepLabel(row.step, row.step_short)}). It counts as a reminder.`,
     confirmLabel: 'Send reminder',
   })
   if (!ok) return
@@ -208,13 +282,62 @@ async function nudge(row: RaSignoffWaiting) {
   }
 }
 
+// Send reminder (n): the board's selected rows, with the same rules as one reminder.
+const boardRows = computed(() => board.data.value?.items ?? [])
+const picked = ref<Set<number>>(new Set())
+watch(boardRows, () => (picked.value = new Set()))
+const pickedRows = computed(() => boardRows.value.filter((row) => picked.value.has(row.id)))
+const allPicked = computed<boolean | 'indeterminate'>({
+  get: () => {
+    if (!boardRows.value.length || !pickedRows.value.length) return false
+    return pickedRows.value.length === boardRows.value.length ? true : 'indeterminate'
+  },
+  set: (value) => (picked.value = new Set(value ? boardRows.value.map((row) => row.id) : [])),
+})
+function pick(row: RaSignoffWaiting, value: boolean | 'indeterminate') {
+  const next = new Set(picked.value)
+  if (value === true) next.add(row.id)
+  else next.delete(row.id)
+  picked.value = next
+}
+
+async function nudgeMany() {
+  const rows = pickedRows.value
+  if (!rows.length) return
+  const ok = await confirm({
+    title: `Send a reminder to ${rows.length} signer${rows.length === 1 ? '' : 's'}?`,
+    description: 'Each current signer gets an email asking them to sign off the RA. Signers already reminded today are skipped. Each counts as a reminder.',
+    confirmLabel: `Send reminder (${rows.length})`,
+  })
+  if (!ok) return
+  try {
+    const result = await raNudgeMany(rows.map((row) => row.id))
+    const sent = result.sent.length
+    const skipped = result.skipped.length
+    const failed = result.failed.length
+    toast.add({
+      title: `Sent ${sent} · skipped ${skipped} · failed ${failed}`,
+      description: [
+        ...result.skipped.map((row) => `${row.ref_no ?? `#${row.id}`}: ${row.reason}`),
+        ...(failed ? ['Failed emails are in Audit log > Email outbox.'] : []),
+      ].slice(0, 4).join(' · ') || undefined,
+      color: failed ? 'warning' : sent ? 'success' : 'neutral',
+      icon: failed ? 'i-lucide-mail-x' : 'i-lucide-mail-check',
+    })
+    picked.value = new Set()
+    await board.refresh()
+  } catch (failure) {
+    toast.add({ title: apiErrorMessage(failure), color: 'error', icon: 'i-lucide-circle-alert' })
+  }
+}
+
 function waitingStep(row: RaSignoffWaiting): RaWaitingStep {
   return {
     id: row.id,
     kind: ra.value.kind,
     ref: row.ref_no ?? `#${row.id}`,
     location: row.location.name,
-    step: stepLabel(row.step, row.step_title),
+    step: stepLabel(row.step, row.step_short),
     signer: row.signer?.name ?? null,
     working_days_waiting: row.working_days_waiting,
   }
@@ -241,7 +364,7 @@ function boardActions(row: RaSignoffWaiting): DropdownMenuItem[] {
 const tabs = computed(() => [
   { label: 'My inbox', value: 'inbox', icon: 'i-lucide-inbox', slot: 'inbox' as const, badge: inbox.data.value?.total || undefined },
   { label: 'My history', value: 'history', icon: 'i-lucide-history', slot: 'history' as const },
-  ...(bcm.value ? [{ label: 'BCM board', value: 'board', icon: 'i-lucide-layout-list', slot: 'board' as const }] : []),
+  ...(bcm.value ? [{ label: 'BCM board', value: 'board', icon: 'i-lucide-kanban', slot: 'board' as const }] : []),
 ])
 </script>
 
@@ -262,12 +385,25 @@ const tabs = computed(() => [
         <div class="mt-4 space-y-6">
           <UCard :ui="{ body: 'p-0 sm:p-0' }">
             <template #header>
-              <h2 class="text-lg font-semibold">
-                Waiting for my sign-off
-              </h2>
-              <p class="text-sm text-muted">
-                Open one to approve it or return it for changes.
-              </p>
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-lg font-semibold">
+                    Waiting for my sign-off
+                  </h2>
+                  <p class="text-sm text-muted">
+                    Open one to approve it or return it for changes.
+                  </p>
+                </div>
+                <UButton
+                  :to="raApprovalExportUrl('inbox', { kind })"
+                  external
+                  download
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-file-spreadsheet"
+                  label="Export to Excel"
+                />
+              </div>
             </template>
             <UTable
               :data="inbox.data.value?.items ?? []"
@@ -275,7 +411,7 @@ const tabs = computed(() => [
               :loading="inbox.status.value === 'pending'"
               class="cursor-pointer"
               :on-select="openReview"
-              :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+              :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
             >
               <template #assessment-cell="{ row }">
                 <NuxtLink
@@ -284,12 +420,9 @@ const tabs = computed(() => [
                 >
                   {{ row.original.location.name }}
                 </NuxtLink>
-                <p class="font-mono text-xs text-muted">
-                  {{ row.original.ref_no ?? `#${row.original.id}` }}<span
-                    v-if="row.original.reason"
-                    class="font-sans"
-                  > · {{ raReasonLabel(row.original.reason) }}</span>
-                </p>
+              </template>
+              <template #ref_no-cell="{ row }">
+                <span class="font-mono text-xs">{{ row.original.ref_no ?? `#${row.original.id}` }}</span>
               </template>
               <template #highest_residual_level-cell="{ row }">
                 <StatusBadge
@@ -304,16 +437,26 @@ const tabs = computed(() => [
                 >—</span>
               </template>
               <template #step-cell="{ row }">
-                {{ stepLabel(row.original.step, row.original.step_title) }}
+                {{ stepLabel(row.original.step, row.original.step_short) }}
+              </template>
+              <template #submitted_at-cell="{ row }">
+                <span class="whitespace-nowrap">{{ formatDate(row.original.submitted_at) || '—' }}</span>
               </template>
               <template #submitted_by-cell="{ row }">
                 {{ row.original.submitted_by ?? '—' }}
-                <p class="text-xs text-muted">
-                  {{ formatDate(row.original.submitted_at) }}
-                </p>
+              </template>
+              <template #level-cell="{ row }">
+                <StatusBadge
+                  :scale="raWaitLevel"
+                  :value="row.original.level"
+                  size="sm"
+                />
               </template>
               <template #working_days_waiting-cell="{ row }">
-                {{ raWaiting(row.original.working_days_waiting) }}
+                <span class="block text-right tabular-nums">{{ raWaiting(row.original.working_days_waiting) }}</span>
+              </template>
+              <template #reminders_sent-cell="{ row }">
+                <span class="block text-right tabular-nums">{{ row.original.reminders_sent }}</span>
               </template>
               <template #empty>
                 <p class="py-8 text-center text-sm text-muted">
@@ -344,7 +487,7 @@ const tabs = computed(() => [
               :data="upcoming.data.value?.items ?? []"
               :columns="comingColumns"
               :loading="upcoming.status.value === 'pending'"
-              :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+              :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
             >
               <template #assessment-cell="{ row }">
                 <NuxtLink
@@ -358,13 +501,13 @@ const tabs = computed(() => [
                 </p>
               </template>
               <template #step-cell="{ row }">
-                {{ stepLabel(row.original.step, row.original.step_title) }}
+                {{ stepLabel(row.original.step, row.original.step_short) }}
               </template>
               <template #signer-cell="{ row }">
                 {{ row.original.signer?.name ?? '—' }}
               </template>
               <template #working_days_waiting-cell="{ row }">
-                {{ raWaiting(row.original.working_days_waiting) }}
+                <span class="block text-right tabular-nums">{{ raWaiting(row.original.working_days_waiting) }}</span>
               </template>
               <template #empty>
                 <p class="py-6 text-center text-sm text-muted">
@@ -410,6 +553,20 @@ const tabs = computed(() => [
               aria-label="Action"
             />
           </ListFilterBar>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-4 py-2">
+            <p class="text-sm text-muted">
+              {{ history.data.value?.total ?? 0 }} decision{{ history.data.value?.total === 1 ? '' : 's' }}
+            </p>
+            <UButton
+              :to="raApprovalExportUrl('history', { kind, action: action === 'all' ? undefined : action, q: text('q') })"
+              external
+              download
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-spreadsheet"
+              label="Export to Excel"
+            />
+          </div>
           <UTable
             :data="history.data.value?.items ?? []"
             :columns="historyColumns"
@@ -431,7 +588,7 @@ const tabs = computed(() => [
               </p>
             </template>
             <template #role-cell="{ row }">
-              {{ stepLabel(row.original.role, row.original.role_title) }}
+              {{ stepLabel(row.original.role, row.original.role_short) }}
             </template>
             <template #action-cell="{ row }">
               <StatusBadge
@@ -505,23 +662,89 @@ const tabs = computed(() => [
               class="w-56"
               aria-label="Step"
             />
+            <USelectMenu
+              v-model="boardWait"
+              value-key="value"
+              :items="waitItems"
+              :search-input="false"
+              class="w-44"
+              aria-label="Waiting time"
+            />
+            <USelectMenu
+              v-model="boardLevel"
+              value-key="value"
+              :items="levelItems"
+              :search-input="false"
+              class="w-48"
+              aria-label="Highest residual"
+            />
+            <UserPicker
+              v-model="boardApprover"
+              placeholder="Any approver"
+              aria-label="Approver"
+              :permission="ra.perm.access"
+              class="w-56"
+            />
+            <DatePicker
+              v-model="fromDate"
+              class="w-40"
+              placeholder="From"
+              aria-label="Assessment date from"
+            />
+            <DatePicker
+              v-model="toDate"
+              class="w-40"
+              placeholder="To"
+              aria-label="Assessment date to"
+            />
           </ListFilterBar>
-          <div class="border-b border-default px-4 py-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-4 py-2">
             <p class="text-sm text-muted">
-              Send the signer a reminder, change the signer, or approve the step on the signer's behalf. Reminders and escalation follow
+              Reminders and escalation follow
               <NuxtLink
                 v-if="can('ra.config.view')"
                 to="/admin/ra-config?tab=reminders"
                 class="text-primary hover:underline"
               >RA configuration > Reminders and escalation</NuxtLink><span v-else>the RA reminder rules</span>.
             </p>
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                :to="raApprovalExportUrl('board', { kind, ...boardFilters })"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-file-spreadsheet"
+                label="Export to Excel"
+              />
+              <UButton
+                icon="i-lucide-bell-ring"
+                :label="`Send reminder (${pickedRows.length})`"
+                :disabled="!pickedRows.length"
+                @click="nudgeMany"
+              />
+            </div>
           </div>
           <UTable
-            :data="board.data.value?.items ?? []"
+            :data="boardRows"
             :columns="boardColumns"
             :loading="board.status.value === 'pending'"
-            :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+            :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >
+            <template #select-header>
+              <UCheckbox
+                v-if="boardRows.length"
+                v-model="allPicked"
+                aria-label="Select every RA on this page"
+              />
+            </template>
+            <template #select-cell="{ row }">
+              <UCheckbox
+                :model-value="picked.has(row.original.id)"
+                :aria-label="`Select ${row.original.ref_no ?? row.original.location.name}`"
+                @update:model-value="pick(row.original, $event)"
+              />
+            </template>
             <template #assessment-cell="{ row }">
               <NuxtLink
                 :to="raPath(ra.kind, 'approval', row.original.id)"
@@ -529,15 +752,24 @@ const tabs = computed(() => [
               >
                 {{ row.original.location.name }}
               </NuxtLink>
-              <p class="font-mono text-xs text-muted">
-                {{ row.original.ref_no ?? `#${row.original.id}` }}<span
-                  v-if="row.original.reason"
-                  class="font-sans"
-                > · {{ raReasonLabel(row.original.reason) }}</span>
-              </p>
+            </template>
+            <template #ref_no-cell="{ row }">
+              <span class="font-mono text-xs">{{ row.original.ref_no ?? `#${row.original.id}` }}</span>
+            </template>
+            <template #highest_residual_level-cell="{ row }">
+              <StatusBadge
+                v-if="row.original.highest_residual_level"
+                :scale="raRiskLevel"
+                :value="row.original.highest_residual_level"
+                size="sm"
+              />
+              <span
+                v-else
+                class="text-muted"
+              >—</span>
             </template>
             <template #step-cell="{ row }">
-              {{ stepLabel(row.original.step, row.original.step_title) }}
+              {{ stepLabel(row.original.step, row.original.step_short) }}
             </template>
             <template #signer-cell="{ row }">
               {{ row.original.signer?.name ?? '—' }}
@@ -548,24 +780,31 @@ const tabs = computed(() => [
                 Your own RA: reminders only
               </p>
             </template>
-            <template #working_days_waiting-cell="{ row }">
+            <template #level-cell="{ row }">
               <StatusBadge
                 :scale="raWaitLevel"
                 :value="row.original.level"
                 size="sm"
               />
-              <p class="mt-1 text-xs text-muted">
-                {{ raWaiting(row.original.working_days_waiting) }}
-              </p>
+            </template>
+            <template #waiting_since-cell="{ row }">
+              <span class="whitespace-nowrap">{{ formatDate(row.original.waiting_since) || '—' }}</span>
+            </template>
+            <template #working_days_waiting-cell="{ row }">
+              <span class="block text-right tabular-nums">{{ raWaiting(row.original.working_days_waiting) }}</span>
             </template>
             <template #reminders_sent-cell="{ row }">
-              <span class="tabular-nums">{{ row.original.reminders_sent }}</span>
-              <p
+              <span class="block text-right tabular-nums">{{ row.original.reminders_sent }}</span>
+            </template>
+            <template #escalated_at-cell="{ row }">
+              <span
                 v-if="row.original.escalated_at"
-                class="text-xs text-error"
-              >
-                Escalated {{ formatDate(row.original.escalated_at) }}
-              </p>
+                class="whitespace-nowrap text-error"
+              >{{ formatDate(row.original.escalated_at) }}</span>
+              <span
+                v-else
+                class="text-muted"
+              >—</span>
             </template>
             <template #actions-cell="{ row }">
               <UDropdownMenu
