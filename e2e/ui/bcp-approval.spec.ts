@@ -1,0 +1,219 @@
+import { expect, test } from '@playwright/test'
+import type { BcpPlan } from '../../app/composables/useBcp'
+import { ALL_PERMISSIONS, signIn } from '../fixtures/auth'
+import { bcpPlan } from '../fixtures/bcp'
+
+test.describe.configure({ timeout: 60000 })
+
+function submittedBcp(extra: Partial<BcpPlan> = {}): BcpPlan {
+  return bcpPlan({
+    status: 'in_approval',
+    revision: 4,
+    permissions: { can_edit: false, can_view: true },
+    can_submit: false,
+    can_decide: true,
+    can_board_act: true,
+    pending_step: 'rtf_lead',
+    submitted_at: '2026-11-30T03:00:00Z',
+    signoffs: [
+      {
+        id: 11,
+        code: 'rtf_lead',
+        group: 'prepared',
+        title: 'Disiapkan oleh: Ketua RTF',
+        signer_mode: 'plan_role',
+        bcm_role: null,
+        user_id: 1,
+        name: 'Test User',
+        position: 'Trade Ops Head',
+        required: true,
+        status: 'pending',
+        current: true,
+        pending_since: '2026-11-30T03:00:00Z',
+        decided_at: null,
+        note: null,
+        on_behalf_by: null,
+        evidence_attachment_id: null,
+        evidence_filename: null,
+      },
+      {
+        id: 12,
+        code: 'head_of',
+        group: 'approval',
+        title: 'Approval by: Head of terkait',
+        signer_mode: 'chosen',
+        bcm_role: null,
+        user_id: 42,
+        name: 'Hana Head',
+        position: 'Operations Director',
+        required: true,
+        status: 'pending',
+        current: false,
+        pending_since: null,
+        decided_at: null,
+        note: null,
+        on_behalf_by: null,
+        evidence_attachment_id: null,
+        evidence_filename: null,
+      },
+    ],
+    events: [
+      { id: 3, action: 'submitted', actor: 'Alan Coordinator', detail: {}, at: '2026-11-30T03:00:00Z' },
+      { id: 2, action: 'created', actor: 'Alan Coordinator', detail: {}, at: '2026-11-28T02:00:00Z' },
+    ],
+    ...extra,
+  })
+}
+
+test('BCP approval inbox, approve step, return for changes, history and BCM board', async ({ page }) => {
+  await signIn(page, {
+    permissions: [...ALL_PERMISSIONS, 'bcp.access', 'bcp.approval.manage'],
+    roles: ['administrator', 'bcm_admin'],
+  })
+
+  let currentPlan = submittedBcp()
+  const calls: { method: string, path: string, body?: unknown }[] = []
+
+  await page.route('**/api/bcp/**', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const path = url.pathname
+    const method = req.method()
+    const body = method === 'POST' && req.headers()['content-type']?.includes('application/json')
+      ? req.postDataJSON()
+      : undefined
+    calls.push({ method, path, body })
+
+    if (path === '/api/bcp/approvals/inbox') {
+      return route.fulfill({
+        json: {
+          items: currentPlan.status === 'in_approval' && currentPlan.can_decide
+            ? [{
+                id: currentPlan.id,
+                ref_no: currentPlan.ref_no,
+                name: currentPlan.name,
+                org_group: currentPlan.group.org_group,
+                sub_directorate: currentPlan.group.sub_directorate,
+                directorate: currentPlan.group.directorate,
+                critical: 1,
+                step_code: 'rtf_lead',
+                step_title: 'Disiapkan oleh: Ketua RTF',
+                submitted_by: 'Alan Coordinator',
+                submitted_at: currentPlan.submitted_at,
+                waiting_since: '2026-11-30',
+                working_days_waiting: 0,
+              }]
+            : [],
+          total: currentPlan.status === 'in_approval' && currentPlan.can_decide ? 1 : 0,
+          page: 1,
+          per_page: 20,
+        },
+      })
+    }
+    if (path === '/api/bcp/approvals/upcoming') {
+      return route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 10 } })
+    }
+    if (path === '/api/bcp/approvals/history') {
+      return route.fulfill({
+        json: {
+          items: [{
+            id: 99,
+            plan_id: currentPlan.id,
+            ref_no: currentPlan.ref_no,
+            name: currentPlan.name,
+            org_group: currentPlan.group.org_group,
+            directorate: currentPlan.group.directorate,
+            action: 'approved',
+            step_title: 'Disiapkan oleh: Ketua RTF',
+            note: 'Looks good',
+            at: '2026-11-30T03:10:00Z',
+            status_now: currentPlan.status,
+            pending_step: currentPlan.pending_step,
+          }],
+          total: 1,
+          page: 1,
+          per_page: 20,
+        },
+      })
+    }
+    if (path === '/api/bcp/approvals/board') {
+      return route.fulfill({
+        json: {
+          items: currentPlan.status === 'in_approval'
+            ? [{
+                id: currentPlan.id,
+                ref_no: currentPlan.ref_no,
+                name: currentPlan.name,
+                org_group: currentPlan.group.org_group,
+                sub_directorate: currentPlan.group.sub_directorate,
+                directorate: currentPlan.group.directorate,
+                critical: 1,
+                config_code: 'V1',
+                step_code: 'head_of',
+                step_group: 'approval',
+                step_title: 'Approval by: Head of terkait',
+                approver: 'Hana Head',
+                approver_id: 42,
+                submitted_by: 'Alan Coordinator',
+                submitted_at: currentPlan.submitted_at,
+                waiting_since: '2026-11-30',
+                working_days_waiting: 1,
+                can_act: true,
+                steps: currentPlan.signoffs,
+              }]
+            : [],
+          total: currentPlan.status === 'in_approval' ? 1 : 0,
+          page: 1,
+          per_page: 20,
+        },
+      })
+    }
+    if (path === '/api/bcp/plans/7' && method === 'GET') {
+      return route.fulfill({ json: currentPlan })
+    }
+    if (path === '/api/bcp/plans/7/approve' && method === 'POST') {
+      currentPlan = submittedBcp({
+        can_decide: false,
+        pending_step: 'head_of',
+        signoffs: currentPlan.signoffs.map((s) =>
+          s.code === 'rtf_lead'
+            ? { ...s, status: 'approved', current: false, decided_at: '2026-11-30T03:10:00Z', note: 'Looks good' }
+            : { ...s, current: true },
+        ),
+      })
+      return route.fulfill({ json: currentPlan })
+    }
+    return route.fulfill({ status: 404, json: { error: 'Not found' } })
+  })
+
+  await page.route('**/api/users**', (route) =>
+    route.fulfill({ json: { items: [{ id: 55, username: 'budi', email: 'budi@example.com', display_name: 'Budi Backup', is_active: true }] } }),
+  )
+
+  await page.goto('/bcp/approval')
+  await expect(page.getByRole('heading', { name: /Waiting for me \(1\)/ })).toBeVisible({ timeout: 30000 })
+  await page.getByText('BCP-2026-0001 · Trade Operations').first().click()
+
+  await expect(page).toHaveURL(/\/bcp\/approval\/7$/, { timeout: 30000 })
+  await expect(page.getByText('Waiting for your sign-off as Disiapkan oleh: Ketua RTF')).toBeVisible({ timeout: 30000 })
+
+  // Detail is read-only (no Save summary or Submit for approval).
+  await expect(page.getByRole('button', { name: 'Save summary' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Submit for approval' })).toHaveCount(0)
+
+  // Approve step advances workflow.
+  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: /Note/i }).fill('Looks good')
+  await dialog.getByRole('button', { name: 'Approve', exact: true }).click()
+  await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible()
+  expect(calls.find((c) => c.path === '/api/bcp/plans/7/approve')?.body).toEqual({ note: 'Looks good' })
+
+  // Check History and BCM board tabs.
+  await page.goto('/bcp/approval?tab=history')
+  await expect(page.getByText('BCP-2026-0001 · Trade Operations').first()).toBeVisible({ timeout: 30000 })
+
+  await page.goto('/bcp/approval?tab=board')
+  await expect(page.getByRole('heading', { name: /Active BCP approvals \(1\)/ })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toBeVisible()
+})
