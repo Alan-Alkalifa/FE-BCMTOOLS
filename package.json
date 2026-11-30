@@ -39,7 +39,7 @@
     "@types/node": "^26.6.6",
     "@vercel/functions": "^3.10.4",
     "eslint": "^10.13.0",
-    "typescript": "^7.0.2",
+    "typescript": "~6.0.3",
     "vue-tsc": "^3.3.14"
   }
 }
