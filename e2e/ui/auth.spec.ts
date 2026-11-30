@@ -97,6 +97,8 @@ test('a reset link sets a new password', async ({ page }) => {
     await route.fulfill({ status: 204 })
   })
   await page.goto('/reset-password?token=abc123')
+  // The one-time token leaves the address bar (and so analytics) as soon as the page opens.
+  await expect(page).toHaveURL('/reset-password')
   const submit = page.getByRole('button', { name: 'Set password' })
   await page.getByLabel('New password', { exact: true }).fill('short')
   await expect(submit).toBeDisabled()
