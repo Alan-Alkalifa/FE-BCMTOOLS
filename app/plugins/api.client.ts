@@ -6,7 +6,7 @@
  * request, so wrapping `window.fetch` covers `$fetch`, `useFetch` and plain `fetch` alike.
  */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
-const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password']
+const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password', '/bianca/email-action']
 
 function apiPath(input: RequestInfo | URL): string | null {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url

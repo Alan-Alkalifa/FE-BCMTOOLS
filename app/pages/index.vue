@@ -12,16 +12,26 @@ const MODULE_TEXT: Record<string, string> = {
   scca: 'System criticality categorisation: monitor every SCCA, manage yours, and sign off what waits for you.',
   ra: 'Location risk assessment for head office buildings: monitor every RA, manage the drafts, and sign off what waits for you.',
   ra_branch: 'Location risk assessment for branches, in the same three steps.',
-  locations: 'The building map, and disasters and incidents: monitor them, declare and manage them, approve the declared ones, and their guidebooks.',
-  admin: 'Users, roles and permissions, menus, email settings and the audit log.',
+  locations:
+    'The building map, and disasters and incidents: monitor them, declare and manage them, approve the declared ones, and their guidebooks.',
+  admin:
+    'Users, roles and permissions, menus, email settings and the audit log.',
+  bianca:
+    'Business impact analysis for every Group: monitor every BIA, manage yours, and sign off what waits for you.',
 }
 
 /** A group's pages, with those of its own groups (Sites › Disaster › Monitoring as "Disaster
  *  monitoring"). */
 function linksOf(node: MenuNode): (MenuNode & { route: string })[] {
-  return node.children.flatMap((child) => child.route
-    ? [child as MenuNode & { route: string }]
-    : linksOf(child).map((link) => ({ ...link, label: `${child.label} ${link.label.toLowerCase()}`, icon: link.icon ?? child.icon })))
+  return node.children.flatMap((child) =>
+    child.route
+      ? [child as MenuNode & { route: string }]
+      : linksOf(child).map((link) => ({
+          ...link,
+          label: `${child.label} ${link.label.toLowerCase()}`,
+          icon: link.icon ?? child.icon,
+        })),
+  )
 }
 
 /** The modules are the menu's top-level groups the user can see. */
@@ -45,31 +55,58 @@ const modules = computed(() =>
 const { data: summary } = useTaskSummary()
 function tasksLink(module: TaskModule, filter: TaskCardFilter) {
   const query: Record<string, string> = { module }
-  for (const [key, value] of Object.entries(filter)) if (value) query[key] = value
+  for (const [key, value] of Object.entries(filter))
+    if (value) query[key] = value
   return `/tasks?${new URLSearchParams(query).toString()}`
 }
-const glances = computed(() => (summary.value?.modules ?? []).map((glance) => ({
-  module: glance.module,
-  oversees: glance.oversees,
-  mine: glance.mine ?? 0,
-  ...taskCards(glance.module, glance, glance.oversees),
-})))
+const glances = computed(() =>
+  (summary.value?.modules ?? []).map((glance) => ({
+    module: glance.module,
+    oversees: glance.oversees,
+    mine: glance.mine ?? 0,
+    ...taskCards(glance.module, glance, glance.oversees),
+  })),
+)
 const overviewTab = ref<TaskModule>()
-const glance = computed(() => glances.value.find((item) => item.module === overviewTab.value) ?? glances.value[0])
-const overviewTabs = computed(() => glances.value.map((item) => ({
-  label: TASK_MODULES[item.module],
-  value: item.module,
-  icon: TASK_MODULE_ICONS[item.module],
-  badge: item.mine ? { label: String(item.mine), color: 'warning' as const, variant: 'subtle' as const } : undefined,
-})))
+const glance = computed(
+  () =>
+    glances.value.find((item) => item.module === overviewTab.value)
+    ?? glances.value[0],
+)
+const overviewTabs = computed(() =>
+  glances.value.map((item) => ({
+    label: TASK_MODULES[item.module],
+    value: item.module,
+    icon: TASK_MODULE_ICONS[item.module],
+    badge: item.mine
+      ? {
+          label: String(item.mine),
+          color: 'warning' as const,
+          variant: 'subtle' as const,
+        }
+      : undefined,
+  })),
+)
 const overviewModel = computed<TaskModule | undefined>({
   get: () => glance.value?.module,
-  set: (value) => { overviewTab.value = value },
+  set: (value) => {
+    overviewTab.value = value
+  },
 })
 
 const greeting = computed(() => {
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Asia/Jakarta' }).format(new Date()))
-  return hour < 11 ? 'Good morning' : hour < 15 ? 'Good afternoon' : 'Good evening'
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', {
+      hour: 'numeric',
+      hour12: false,
+      timeZone: 'Asia/Jakarta',
+    }).format(new Date()),
+  )
+  return hour < 11
+    ? 'Good morning'
+    : hour < 15
+      ? 'Good afternoon'
+      : 'Good evening'
 })
 </script>
 
@@ -78,13 +115,19 @@ const greeting = computed(() => {
     title="Home"
     icon="i-lucide-house"
   >
-    <section class="overflow-hidden rounded-lg border border-default bg-default">
-      <div class="flex flex-col gap-4 border-s-4 border-primary p-6 sm:flex-row sm:items-center sm:justify-between">
+    <section
+      class="overflow-hidden rounded-lg border border-default bg-default"
+    >
+      <div
+        class="flex flex-col gap-4 border-s-4 border-primary p-6 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div class="min-w-0 space-y-1">
           <p class="text-sm text-muted">
             {{ greeting }},
           </p>
-          <h2 class="truncate text-2xl font-semibold tracking-tight text-highlighted">
+          <h2
+            class="truncate text-2xl font-semibold tracking-tight text-highlighted"
+          >
             {{ user?.name }}
           </h2>
           <p
@@ -157,7 +200,9 @@ const greeting = computed(() => {
             class="size-4 text-muted"
           />
           Overview Administrator
-          <span class="text-sm font-normal text-muted">{{ TASK_MODULES[glance.module] }}</span>
+          <span class="text-sm font-normal text-muted">{{
+            TASK_MODULES[glance.module]
+          }}</span>
         </h3>
         <div
           class="grid gap-4 sm:grid-cols-2"
@@ -207,7 +252,9 @@ const greeting = computed(() => {
           :ui="{ body: 'space-y-4' }"
         >
           <div class="flex items-start gap-3">
-            <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+            <span
+              class="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+            >
               <UIcon
                 :name="module.node.icon ?? 'i-lucide-square'"
                 class="size-5"

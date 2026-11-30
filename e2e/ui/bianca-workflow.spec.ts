@@ -447,6 +447,11 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
               reminders_sent: 2,
               escalated_at: '2026-11-19',
               can_act: true,
+              steps: [
+                { role: 'bcm_coordinator', title: 'Dibuat Oleh', name: 'Test User', designation: 'Maker', user_id: 1, status: 'approved', current: false, decided_at: '2026-11-10T00:00:00Z', decision_note: null, pending_since: null },
+                { role: 'group_head', title: 'Group Head / IMT', name: 'Group Head User', designation: 'Group Head', user_id: 2, status: 'pending', current: true, decided_at: null, decision_note: null, pending_since: '2026-11-10T00:00:00Z' },
+                { role: 'head_of', title: 'Head of Sub-Directorate', name: null, designation: null, user_id: null, status: null, current: false, decided_at: null, decision_note: null, pending_since: null },
+              ],
             },
           ],
           page: 1,
@@ -455,6 +460,9 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
           pages: 1,
         },
       })
+    }
+    if (path === '/api/bianca/assessments/1/reassign' && route.request().method() === 'POST') {
+      return route.fulfill({ json: { ...current, email_sent: true } })
     }
     if (path === '/api/bianca/monitoring/org-values') {
       return route.fulfill({
@@ -466,9 +474,12 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
       })
     }
     if (path === '/api/bianca/monitoring/overview') {
+      const basis = url.searchParams.get('basis') === 'groups' ? 'groups' : 'assessments'
       return route.fulfill({
         json: {
+          basis,
           cards: {
+            assessments: basis === 'assessments' ? 19 : undefined,
             groups: 16,
             assessed: 7,
             not_assessed: 9,
@@ -496,7 +507,7 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
           by_status_group: [
             { group: 'draft', label: 'Draft', count: 8 },
             { group: 'in_approval', label: 'In Approval', count: 1 },
-            { group: 'final', label: 'Final', count: 2 },
+            { group: 'final', label: 'Final', count: basis === 'assessments' ? 5 : 2 },
             { group: 'in_renewal', label: 'In Renewal', count: 5 },
           ],
           by_category: [
@@ -691,6 +702,17 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
         json: {
           items: [{ step: 'group_head', step_title: 'Group Head / IMT', approvals: 4, average_working_days: 3.5 }],
         },
+      })
+    }
+    if (path === '/api/bianca/monitoring/assessments/4/export') {
+      const section = url.searchParams.get('section') || 'all'
+      return route.fulfill({
+        status: 200,
+        headers: {
+          'Content-Disposition': `attachment; filename="BIA-2026-0002-monitoring-${section}.xlsx"`,
+        },
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        body: Buffer.from('PK\x03\x04mock-section-xlsx'),
       })
     }
     if (path === '/api/bianca/monitoring/assessments/4') {
@@ -907,9 +929,22 @@ test('Approval Inbox, History, BCM Board exports and Return/Approve flow', async
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/approvals/history.xlsx')
 
   await page.getByRole('tab', { name: 'BCM board' }).click()
-  await expect(page.getByRole('columnheader', { name: 'Assess since' })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: 'Assess days' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/approvals/board.xlsx')
+  const boardPanel = page.getByRole('tabpanel', { name: 'BCM board' })
+  await expect(boardPanel.getByRole('columnheader', { name: 'Assess since' })).toBeVisible()
+  await expect(boardPanel.getByRole('columnheader', { name: 'Assess days' })).toBeVisible()
+  await expect(boardPanel.getByRole('columnheader', { name: 'Sign-off steps' })).toBeVisible()
+  await expect(boardPanel.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/approvals/board.xlsx')
+
+  // Administrator gets unrestricted Assign / Reassign approver & Approve on behalf directly in BCM board
+  await boardPanel.getByRole('button', { name: 'Act on BIA-2026-0001' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Approve on behalf' })).toBeEnabled()
+  await page.getByRole('menuitem', { name: 'Assign / Reassign approver' }).click()
+  const assignDialog = page.getByRole('dialog', { name: 'Assign / Reassign approver' })
+  await expect(assignDialog.getByText('Approval step')).toBeVisible()
+  await assignDialog.getByRole('button', { name: 'Approval step' }).click()
+  await expect(page.getByRole('option', { name: /Head of Sub-Directorate \(Unassigned\)/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
 
   await page.goto('/bianca/approval/1')
   await expect(page.getByRole('button', { name: 'Return for changes' })).toBeVisible({ timeout: 45_000 })
@@ -931,38 +966,28 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await signIn(page, { permissions: BIANCA_PERMISSIONS })
   await setupBiancaMocks(page)
 
-  // Overview
+  // Overview defaults to By assessment, with switcher to By group
   await page.goto('/bianca/monitoring')
-  await expect(page.getByText('BIA status by group')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText('4 standardized status groups across 16 groups.')).toBeVisible()
+  await expect(page.getByText('BIA status by assessment')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText('4 standardized status groups across 19 assessments.')).toBeVisible()
   await expect(page.getByRole('link', { name: /In Approval: 1/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /Escalated: 1/ })).toBeVisible()
+  await expect(page.getByText('BIAs by highest category')).toBeVisible()
+
+  await page.getByRole('button', { name: 'By group', exact: true }).click()
+  await expect(page.getByText('BIA status by group')).toBeVisible()
+  await expect(page.getByText('4 standardized status groups across 16 groups.')).toBeVisible()
   await expect(page.getByText('Groups by highest category')).toBeVisible()
+  await page.getByRole('button', { name: 'By assessment', exact: true }).click()
 
   // Renewals
   await page.getByRole('tab', { name: 'Renewals' }).click()
   const renewalsPanel = page.getByRole('tabpanel', { name: 'Renewals' })
   await expect(renewalsPanel.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/monitoring/export.xlsx?tab=renewals')
 
-  // List: All groups -> By directorate -> All BIA
+  // List defaults to All BIA -> can switch to All groups & By directorate
   await page.getByRole('tab', { name: 'List' }).click()
   const listPanel = page.getByRole('tabpanel', { name: 'List' })
-  await expect(listPanel.getByRole('columnheader', { name: 'Open BIA' })).toBeVisible()
-  await expect(listPanel.getByText('GRP-DCG-05')).toBeVisible()
-  await expect(listPanel.getByText('BIA-2026-0002').first()).toBeVisible()
-
-  // History dialog
-  await listPanel.getByRole('button', { name: /BIA history of Digital Channels Group|2/i }).first().click()
-  const historyDialog = page.getByRole('dialog', { name: 'BIAs of Digital Channels Group' })
-  await expect(historyDialog).toBeVisible()
-  await expect(historyDialog.getByText('Expired', { exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
-
-  await listPanel.getByRole('button', { name: 'By directorate', exact: true }).click()
-  await expect(listPanel.getByRole('columnheader', { name: 'Final coverage' })).toBeVisible()
-  await expect(listPanel.getByRole('link', { name: 'Export to Excel' })).toBeVisible()
-
-  await listPanel.getByRole('button', { name: 'All BIA', exact: true }).click()
   await expect(listPanel.getByRole('columnheader', { name: 'BIA ref. no.' })).toBeVisible()
   await expect(listPanel.getByRole('columnheader', { name: 'Open BIA' })).toHaveCount(0)
   await expect(listPanel.getByText('Expired', { exact: true })).toBeVisible()
@@ -979,6 +1004,22 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await expect(page).toHaveURL(/\/bianca\/monitoring\?tab=register&view=assessments/)
   await expect(listPanel.getByRole('columnheader', { name: 'BIA ref. no.' })).toBeVisible()
 
+  await listPanel.getByRole('button', { name: 'All groups', exact: true }).click()
+  await expect(listPanel.getByRole('columnheader', { name: 'Open BIA' })).toBeVisible()
+  await expect(listPanel.getByText('GRP-DCG-05')).toBeVisible()
+  await expect(listPanel.getByText('BIA-2026-0002').first()).toBeVisible()
+
+  // History dialog
+  await listPanel.getByRole('button', { name: /BIA history of Digital Channels Group|2/i }).first().click()
+  const historyDialog = page.getByRole('dialog', { name: 'BIAs of Digital Channels Group' })
+  await expect(historyDialog).toBeVisible()
+  await expect(historyDialog.getByText('Expired', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await listPanel.getByRole('button', { name: 'By directorate', exact: true }).click()
+  await expect(listPanel.getByRole('columnheader', { name: 'Final coverage' })).toBeVisible()
+  await expect(listPanel.getByRole('link', { name: 'Export to Excel' })).toBeVisible()
+
   // Approval bottlenecks tab
   await page.getByRole('tab', { name: 'Approval' }).click()
   const approvalPanel = page.getByRole('tabpanel', { name: 'Approval' })
@@ -986,19 +1027,31 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await expect(approvalPanel.getByRole('columnheader', { name: 'Assess days' })).toBeVisible()
   await expect(approvalPanel.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/monitoring/export.xlsx?tab=bottlenecks')
 
-  // Detail page loads KPI summary, tab badges, and tabs (Gap check summary box is hidden)
+  // Detail page loads KPI summary and follows Add-new-BIA tab mapping (Sign off page -> RA questionnaire -> Business functions -> Appendix -> Approval template)
   await page.goto('/bianca/monitoring/4')
   await expect(page.getByRole('button', { name: /Business functions/ })).toBeVisible({ timeout: 45_000 })
   await expect(page.getByText(/Gap check:/)).toHaveCount(0)
 
-  await page.getByRole('tab', { name: /Impact assessment/ }).click()
-  await expect(page.getByText('OCTO Mobile Onboarding').first()).toBeVisible()
+  const mainTabList = page.locator('#main-content').getByRole('tablist').first()
+  await expect(mainTabList.getByRole('tab')).toHaveText([
+    /Sign off page/,
+    /RA questionnaire/,
+    /Business functions/,
+    /Appendix/,
+    /Approval template/,
+  ])
 
-  await page.getByRole('tab', { name: /IT & non-IT dependencies/ }).click()
-  await expect(page.getByText('Core Banking').first()).toBeVisible()
+  await page.getByRole('tab', { name: /Business functions/ }).click()
+  const functionsPanel = page.getByRole('tabpanel', { name: /Business functions/ })
+  const fnTabList = page.getByRole('tablist', { name: 'Business function parts' })
+  await expect(fnTabList.getByRole('tab', { name: /Part 1 · Impact assessment/ })).toBeVisible()
+  await expect(functionsPanel.getByText('OCTO Mobile Onboarding').first()).toBeVisible()
 
-  await page.getByRole('tab', { name: /Recovery strategies/ }).click()
-  await expect(page.getByText('Hyspace').first()).toBeVisible()
+  await fnTabList.getByRole('tab', { name: /Part 2 · IT & non-IT dependencies/ }).click()
+  await expect(functionsPanel.getByText('Core Banking').first()).toBeVisible()
+
+  await fnTabList.getByRole('tab', { name: /Part 3 · Recovery strategies/ }).click()
+  await expect(functionsPanel.getByText('Hyspace').first()).toBeVisible()
 
   expect(pageErrors).toEqual([])
 })
@@ -1026,6 +1079,235 @@ test('Monitoring detail Appendix supports Export all and Export selected to Exce
   const allReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/4/export'))
   await exportAllBtn.click()
   await allReq
+
+  expect(pageErrors).toEqual([])
+})
+
+test('Monitoring detail supports Excel export for each section and all sections', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  await setupBiancaMocks(page)
+
+  await page.goto('/bianca/monitoring/4')
+  const exportAllSectionsBtn = page.getByRole('button', { name: 'Export all sections' })
+  await expect(exportAllSectionsBtn).toBeVisible({ timeout: 45_000 })
+
+  const allSectionsReq = page.waitForRequest((req) => req.url().includes('/api/bianca/monitoring/assessments/4/export?section=all'))
+  await exportAllSectionsBtn.click()
+  await allSectionsReq
+
+  const topTabSections = [
+    { tab: /Sign off page/, panel: 'Sign off page', section: 'details' },
+    { tab: /RA questionnaire/, panel: 'RA questionnaire', section: 'details' },
+    { tab: /Approval template/, panel: 'Approval template', section: 'signoff' },
+  ] as const
+
+  for (const item of topTabSections) {
+    await page.getByRole('tab', { name: item.tab }).click()
+    const panel = page.getByRole('tabpanel', { name: item.panel })
+    const btn = panel.getByRole('button', { name: 'Export to Excel' })
+    await expect(btn).toBeVisible()
+    const reqPromise = page.waitForRequest((req) =>
+      req.url().includes(`/api/bianca/monitoring/assessments/4/export?section=${item.section}`),
+    )
+    await btn.click()
+    await reqPromise
+  }
+
+  // Business functions sub-parts (Part 1 - Part 4)
+  await page.getByRole('tab', { name: /Business functions/ }).click()
+  const functionsPanel = page.getByRole('tabpanel', { name: /Business functions/ })
+  const fnTabList = page.getByRole('tablist', { name: 'Business function parts' })
+  const partSections = [
+    { label: /Part 1 · Impact assessment/, section: 'impact' },
+    { label: /Part 2 · IT & non-IT dependencies/, section: 'dependencies' },
+    { label: /Part 3 · Recovery strategies/, section: 'recovery' },
+    { label: /Part 4 · Critical timings/, section: 'timings' },
+  ] as const
+
+  for (const part of partSections) {
+    await fnTabList.getByRole('tab', { name: part.label }).click()
+    const btn = functionsPanel.getByRole('button', { name: 'Export to Excel' })
+    await expect(btn).toBeVisible()
+    const reqPromise = page.waitForRequest((req) =>
+      req.url().includes(`/api/bianca/monitoring/assessments/4/export?section=${part.section}`),
+    )
+    await btn.click()
+    await reqPromise
+  }
+
+  // Dependencies with issues filter appends issues_only=1
+  await fnTabList.getByRole('tab', { name: /Part 2 · IT & non-IT dependencies/ }).click()
+  await functionsPanel.getByRole('button', { name: /With gaps \/ alerts/ }).click()
+  const issuesReq = page.waitForRequest((req) =>
+    req.url().includes('/api/bianca/monitoring/assessments/4/export?section=dependencies&issues_only=1'),
+  )
+  await functionsPanel.getByRole('button', { name: 'Export to Excel' }).click()
+  await issuesReq
+
+  // Appendix section summary export
+  await page.getByRole('tab', { name: /Appendix/ }).click()
+  const appendixPanel = page.getByRole('tabpanel', { name: 'Appendix' })
+  const appendixSummaryReq = page.waitForRequest((req) =>
+    req.url().includes('/api/bianca/monitoring/assessments/4/export?section=appendix'),
+  )
+  await appendixPanel.getByRole('button', { name: 'Export section summary' }).click()
+  await appendixSummaryReq
+
+  expect(pageErrors).toEqual([])
+})
+
+test('Email approval confirmation page works without login and submits decision', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+
+  await page.route('/api/bianca/approvals/email-action*', async (route) => {
+    const req = route.request()
+    if (req.method() === 'GET') {
+      return route.fulfill({
+        json: {
+          intent: 'approve',
+          signer: {
+            id: 2,
+            name: 'Gina Group Head',
+            email: 'gh@cimbniaga.co.id',
+            role: 'group_head',
+            role_title: 'Group Head',
+          },
+          is_last_step: false,
+          assessment: {
+            id: 1,
+            ref_no: 'BIA-2026-0001',
+            directorate: 'Consumer Banking',
+            sub_directorate: 'Digital Banking',
+            org_group: 'Digital Channels Group',
+            group_description: 'Mobile banking and onboarding operations.',
+            highest_category: 'Business Critical',
+            shortest_mtd: '4 hours',
+            function_count: 1,
+            functions: [
+              {
+                name: 'OCTO Mobile Onboarding',
+                category: 'Business Critical',
+                expected_mtd: '4 hours',
+                suggested_mtd: '2 hours',
+              },
+            ],
+            submitted_by: 'Test User',
+            submitted_at: '2026-11-26T08:00:00Z',
+            pending_since: '2026-11-26T08:00:00Z',
+            portal_url: '/bianca/approval/1',
+          },
+        },
+      })
+    }
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON() as { token: string, action: string, note: string | null }
+      expect(body.token).toBe('signed-email-token')
+      expect(body.action).toBe('approve')
+      expect(body.note).toBe('Approved via email E2E')
+      return route.fulfill({
+        json: {
+          action: 'approve',
+          assessment_id: 1,
+          ref_no: 'BIA-2026-0001',
+          org_group: 'Digital Channels Group',
+          status: 'in_approval',
+          pending_role: 'head_of',
+          next_step_title: 'Head Of',
+          next_signer_name: 'Hadi Head Of',
+          portal_url: '/bianca/approval/1',
+        },
+      })
+    }
+    return route.fulfill({ status: 404, json: {} })
+  })
+
+  // Visit directly without calling signIn(page)
+  await page.goto('/bianca/email-action?token=signed-email-token')
+  await expect(page).toHaveURL(/\/bianca\/email-action\?token=signed-email-token/)
+  await expect(page.getByText('Acting as Gina Group Head (Group Head)')).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByText('Digital Channels Group')).toBeVisible()
+  await expect(page.getByText('OCTO Mobile Onboarding')).toBeVisible()
+
+  // Switching to Return for changes enforces reason client-side before sending POST
+  await page.getByRole('button', { name: 'Return for changes' }).click()
+  await page.getByRole('button', { name: 'Confirm Return for Changes' }).click()
+  await expect(page.getByText('Say what has to change before returning the BIA.')).toBeVisible()
+
+  // Switch back to Approve and confirm
+  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('textbox').fill('Approved via email E2E')
+  await page.getByRole('button', { name: 'Confirm Approve' }).click()
+
+  await expect(page.getByText('Approved: BIA-2026-0001')).toBeVisible()
+  await expect(page.getByText(/Forwarded to Hadi Head Of \(Head Of\)/)).toBeVisible()
+  expect(pageErrors).toEqual([])
+})
+
+test('Monitoring detail Audit log link scopes BIANCA audit tab and Excel/PDF export URLs to assessment ID', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await signIn(page, { permissions: [...BIANCA_PERMISSIONS, 'admin.audit.view'] })
+  await setupBiancaMocks(page)
+
+  await page.route('/api/admin/audit/events*', async (route) => {
+    const url = new URL(route.request().url())
+    const kind = url.searchParams.get('kind')
+    const assessmentId = url.searchParams.get('assessment_id')
+    if (kind === 'bianca' && assessmentId === '4') {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: 901,
+              event: 'bianca.email_approved',
+              username: 'gh@cimbniaga.co.id',
+              actor: 'Gina Group Head',
+              target_type: 'bianca_assessments',
+              target_id: 4,
+              detail: {
+                ref_no: 'BIA-2026-0002',
+                org_group: 'Digital Channels Group',
+                role: 'group_head',
+                note: 'Verified from email',
+              },
+              ip: '127.0.0.1',
+              created_at: '2026-11-27T04:00:00Z',
+            },
+          ],
+          page: 1,
+          per_page: 20,
+          total: 1,
+          pages: 1,
+        },
+      })
+    }
+    return route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } })
+  })
+  await page.route('/api/admin/audit/emails*', async (route) =>
+    route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } }),
+  )
+
+  await page.goto('/bianca/monitoring/4')
+  const auditLink = page.locator('#main-content').getByRole('link', { name: 'Audit log' })
+  await expect(auditLink).toBeVisible({ timeout: 45_000 })
+  await expect(auditLink).toHaveAttribute('href', '/admin/audit?tab=bianca&assessment=4')
+  await auditLink.click()
+
+  await expect(page).toHaveURL(/\/admin\/audit\?tab=bianca&assessment=4/)
+  const biancaPanel = page.getByRole('tabpanel', { name: 'BIANCA activity' })
+  await expect(biancaPanel.getByText('BIA-2026-0002 · Digital Channels Group')).toBeVisible({ timeout: 30_000 })
+  await expect(biancaPanel.getByText('Approved (via email)')).toBeVisible()
+  await expect(biancaPanel.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
+    'href',
+    '/api/admin/audit/events.xlsx?kind=bianca&assessment_id=4',
+  )
+  await expect(biancaPanel.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
+    'href',
+    '/api/admin/audit/events.pdf?kind=bianca&assessment_id=4',
+  )
 
   expect(pageErrors).toEqual([])
 })

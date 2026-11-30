@@ -79,6 +79,7 @@ export interface BiancaBoardRow {
   escalated_at: string | null
   level: BiancaWaitLevel
   can_act: boolean
+  steps?: BiancaSignoffRow[]
 }
 
 export type BiancaBoardResult = BiancaAssessment & { email_sent: boolean }
@@ -148,6 +149,63 @@ export const biancaApprovalApi = {
     $fetch<BiancaAssessment>(`/api/bianca/assessments/${id}/reject`, { method: 'POST', body: { note } }),
 }
 
+export interface BiancaEmailActionPreview {
+  intent: 'approve' | 'reject'
+  signer: {
+    id: number
+    name: string
+    email: string | null
+    role: string
+    role_title: string
+  }
+  is_last_step: boolean
+  assessment: {
+    id: number
+    ref_no: string
+    directorate: string | null
+    sub_directorate: string | null
+    org_group: string | null
+    group_description: string | null
+    highest_category: string | null
+    shortest_mtd: string | null
+    function_count: number
+    functions: Array<{
+      name: string
+      category: string | null
+      expected_mtd: string | null
+      suggested_mtd: string | null
+    }>
+    submitted_by: string | null
+    submitted_at: string | null
+    pending_since: string | null
+    portal_url: string
+  }
+}
+
+export interface BiancaEmailActionResult {
+  action: 'approve' | 'reject'
+  assessment_id: number
+  ref_no: string
+  org_group: string | null
+  status: BiancaStatus
+  pending_role: string | null
+  next_step_title: string | null
+  next_signer_name: string | null
+  portal_url: string
+}
+
+export const biancaEmailActionApi = {
+  inspect: (token: string) =>
+    $fetch<BiancaEmailActionPreview>('/api/bianca/approvals/email-action', { query: { token } }),
+  exportUrl: (token: string) =>
+    `/api/bianca/approvals/email-action/export?token=${encodeURIComponent(token)}`,
+  execute: (token: string, action: 'approve' | 'reject', note?: string | null) =>
+    $fetch<BiancaEmailActionResult>('/api/bianca/approvals/email-action', {
+      method: 'POST',
+      body: { token, action, note: note || null },
+    }),
+}
+
 export const biancaBoardApi = {
   nudge: (id: number) =>
     $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/nudge`, { method: 'POST' }),
@@ -156,10 +214,10 @@ export const biancaBoardApi = {
       method: 'POST',
       body: { assessment_ids: assessmentIds },
     }),
-  reassign: (id: number, userId: number, reason: string) =>
+  reassign: (id: number, userId: number, reason: string, role?: string) =>
     $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/reassign`, {
       method: 'POST',
-      body: { user_id: userId, reason },
+      body: { user_id: userId, reason, ...(role ? { role } : {}) },
     }),
   approveOnBehalf: (id: number, reason: string, file: File) => {
     const body = new FormData()
