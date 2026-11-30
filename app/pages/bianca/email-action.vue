@@ -297,7 +297,16 @@ const year = new Date().getFullYear()
               </table>
             </div>
 
-            <div class="flex justify-end">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <UButton
+                :to="biancaEmailActionApi.exportUrl(token)"
+                external
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-file-spreadsheet"
+                label="Download Excel (.xlsx)"
+              />
               <UButton
                 :to="preview.assessment.portal_url"
                 color="neutral"
