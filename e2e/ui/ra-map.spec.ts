@@ -470,8 +470,13 @@ test('the map zooms with the scroll wheel while Scroll to zoom is on', async ({ 
   const zoom = () => map.evaluate((element) => element.querySelector<HTMLElement>('.leaflet-map-pane')!.style.transform
     + [...element.querySelectorAll<HTMLImageElement>('.leaflet-tile')].map((tile) => tile.src).join())
   const scrollIn = async () => {
+    // The banner above can push the map's centre below the window: wheel over a part on screen.
+    await map.scrollIntoViewIfNeeded()
     const box = (await map.boundingBox())!
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const viewport = page.viewportSize()!
+    const top = Math.max(box.y, 0)
+    const bottom = Math.min(box.y + box.height, viewport.height)
+    await page.mouse.move(box.x + box.width / 2, (top + bottom) / 2)
     await page.mouse.wheel(0, -600)
     await page.waitForTimeout(800)
   }
