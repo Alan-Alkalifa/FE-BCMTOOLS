@@ -1,0 +1,143 @@
+<script setup lang="ts">
+import type { BcpPlan } from '~/composables/useBcp'
+import type { BcpBoardRow } from '~/composables/useBcpApproval'
+
+/** Board / Administrator: assign or reassign a pending BCP approval step to another active user. */
+const props = defineProps<{ row: BcpBoardRow }>()
+const emit = defineEmits<{ close: [result?: BcpPlan] }>()
+
+const toast = useToast()
+const { hasRole } = useAuth()
+const isAdmin = computed(() => hasRole('administrator'))
+const stepItems = computed(() =>
+  (props.row.steps ?? [])
+    .filter((step) => step.status !== 'approved')
+    .map((step) => ({
+      value: step.code,
+      label: `${step.title} (${step.current ? 'Current' : step.name ? step.name : 'Unassigned'})`,
+    })),
+)
+const selectedCode = ref<string>(props.row.step_code ?? stepItems.value[0]?.value ?? '')
+const selectedStepInfo = computed(() =>
+  (props.row.steps ?? []).find((step) => step.code === selectedCode.value) ?? null,
+)
+const userId = ref<number | null>(null)
+const reason = ref('')
+const busy = ref(false)
+const errors = ref<Record<string, string>>({})
+
+async function save() {
+  errors.value = {}
+  if (!userId.value) errors.value.user_id = 'Pick the new approver.'
+  if (!reason.value.trim()) errors.value.reason = 'Say why the step moves, e.g. the approver is on leave.'
+  if (Object.keys(errors.value).length) return
+  busy.value = true
+  try {
+    const stepArg = isAdmin.value && stepItems.value.length && selectedCode.value ? selectedCode.value : undefined
+    const result = await bcpApprovalApi.reassign(props.row.id, userId.value!, reason.value.trim(), stepArg)
+    toast.add({
+      title: 'Step reassigned',
+      description: 'The new signer has been updated.',
+      color: 'success',
+      icon: 'i-lucide-circle-check',
+    })
+    emit('close', result)
+  } catch (failure) {
+    const data = (failure as { data?: { details?: Record<string, string>, message?: string } }).data
+    errors.value = data?.details ? { ...data.details } : { form: data?.message ?? apiErrorMessage(failure) }
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <UModal
+    :title="isAdmin && stepItems.length ? 'Assign / Reassign approver' : 'Reassign the step'"
+    :description="`${row.ref_no} · ${row.org_group ?? row.name}`"
+  >
+    <template #body>
+      <form
+        id="bcp-reassign-form"
+        class="space-y-4"
+        novalidate
+        @submit.prevent="save"
+      >
+        <UAlert
+          v-if="errors.form"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          :title="errors.form"
+        />
+        <p class="text-sm">
+          <span class="font-medium">{{ selectedStepInfo?.title || row.step_title || row.step_code || 'Current step' }}</span>
+          is currently with
+          <span class="font-medium">{{ selectedStepInfo?.name || row.approver || 'nobody' }}</span>.
+        </p>
+        <UFormField
+          v-if="isAdmin && stepItems.length"
+          label="Approval step"
+          name="step_code"
+        >
+          <USelectMenu
+            v-model="selectedCode"
+            value-key="value"
+            :items="stepItems"
+            :search-input="false"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          label="New approver"
+          name="user_id"
+          required
+          :error="errors.user_id"
+        >
+          <UserPicker
+            v-model="userId"
+            placeholder="Pick an active user"
+            :endpoint="bcpSignerEndpoint(selectedStepInfo?.bcm_role ?? null)"
+            permission="bcp.access"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          label="Reason"
+          name="reason"
+          required
+          :error="errors.reason"
+        >
+          <template #hint>
+            <FieldCount
+              :value="reason"
+              :max="TEXT_LIMITS.long"
+            />
+          </template>
+          <UTextarea
+            v-model="reason"
+            class="w-full"
+            :rows="3"
+            :maxlength="TEXT_LIMITS.long"
+            placeholder="e.g. Approver is on leave until next week"
+          />
+        </UFormField>
+      </form>
+    </template>
+    <template #footer>
+      <UButton
+        color="neutral"
+        variant="outline"
+        label="Cancel"
+        @click="emit('close')"
+      />
+      <UButton
+        type="submit"
+        form="bcp-reassign-form"
+        icon="i-lucide-user-round-pen"
+        label="Save reassign"
+        :loading="busy"
+      />
+    </template>
+  </UModal>
+</template>

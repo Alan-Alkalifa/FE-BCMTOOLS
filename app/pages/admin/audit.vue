@@ -9,7 +9,7 @@ const router = useRouter()
 const toast = useToast()
 const { can } = useAuth()
 
-const TABS = ['events', 'scca', 'ra', 'emails'] as const
+const TABS = ['events', 'scca', 'ra', 'bianca', 'emails'] as const
 type AuditTab = (typeof TABS)[number]
 const tab = computed<AuditTab>({
   get: () => (TABS.includes(route.query.tab as AuditTab) ? route.query.tab as AuditTab : 'events'),
@@ -63,6 +63,39 @@ function clearAssessment() {
   router.replace({ query: { ...route.query, assessment: undefined } })
 }
 
+// BIANCA activity; ?assessment=ID (from a BIA page) scopes table + Excel/PDF exports to that BIA.
+const biancaSearch = ref('')
+const biancaGroup = ref('all')
+const biancaDateFrom = ref('')
+const biancaDateTo = ref('')
+const biancaPage = ref(1)
+const biancaPerPage = ref(ROWS_PER_PAGE)
+const biancaAssessment = computed(() => (tab.value === 'bianca' ? (Number(route.query.assessment) || undefined) : undefined))
+const biancaFilterParams = computed(() => ({
+  q: biancaSearch.value.trim() || undefined,
+  group: biancaGroup.value === 'all' ? undefined : biancaGroup.value,
+  assessment_id: biancaAssessment.value,
+  from: biancaDateFrom.value || undefined,
+  to: biancaDateTo.value || undefined,
+}))
+const biancaQuery = computed(() => ({
+  kind: 'bianca',
+  ...biancaFilterParams.value,
+  page: biancaPage.value,
+  per_page: biancaPerPage.value,
+}))
+watch([biancaSearch, biancaGroup, biancaAssessment, biancaDateFrom, biancaDateTo, biancaPerPage], () => (biancaPage.value = 1))
+function clearBiancaAssessment() {
+  router.replace({ query: { ...route.query, assessment: undefined } })
+}
+function clearBiancaFilters() {
+  biancaSearch.value = ''
+  biancaGroup.value = 'all'
+  biancaDateFrom.value = ''
+  biancaDateTo.value = ''
+  if (biancaAssessment.value) clearBiancaAssessment()
+}
+
 const eventQuery = computed(() => ({
   kind: kind.value === 'all' ? undefined : kind.value,
   q: search.value.trim() || undefined,
@@ -80,6 +113,7 @@ watch([emailFilter, emailPerPage], () => (emailPage.value = 1))
 const events = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: eventQuery, key: 'admin-audit-events' })
 const scca = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: sccaQuery, key: 'admin-audit-scca' })
 const ra = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: raQuery, key: 'admin-audit-ra' })
+const bianca = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: biancaQuery, key: 'admin-audit-bianca' })
 const emails = useFetch<Page<OutboxEmail>>('/api/admin/audit/emails', { query: emailQuery, key: 'admin-audit-emails' })
 
 const eventColumns: TableColumn<AuditEvent>[] = [
@@ -101,6 +135,12 @@ const raColumns: TableColumn<AuditEvent>[] = [
   { accessorKey: 'event', header: 'Action' },
   { accessorKey: 'actor', header: 'By' },
 ]
+const biancaColumns: TableColumn<AuditEvent>[] = [
+  { accessorKey: 'created_at', header: 'When' },
+  { id: 'record', header: 'BIA / Record' },
+  { accessorKey: 'event', header: 'Action' },
+  { accessorKey: 'actor', header: 'By' },
+]
 const filteredBuilding = computed(() => {
   if (!raBuilding.value) return null
   const row = ra.data.value?.items.find((item) => item.detail?.building_id === raBuilding.value || (item.target_type === 'ra_locations' && item.target_id === raBuilding.value))
@@ -109,6 +149,12 @@ const filteredBuilding = computed(() => {
 const filteredAssessment = computed(() => {
   const first = scca.data.value?.items[0]?.detail as { ref_no?: string, application?: string } | undefined
   return sccaAssessment.value ? (first?.ref_no ?? `Assessment ${sccaAssessment.value}`) : null
+})
+const filteredBiancaAssessment = computed(() => {
+  if (!biancaAssessment.value) return null
+  const first = bianca.data.value?.items[0]?.detail as { ref_no?: string, org_group?: string } | undefined
+  if (first?.ref_no && first?.org_group) return `${first.ref_no} · ${first.org_group}`
+  return first?.ref_no ?? `BIA #${biancaAssessment.value}`
 })
 
 const TONE_CLASS: Record<string, string> = {
@@ -152,6 +198,7 @@ const tabs = [
   { label: 'Sign-in and admin activity', value: 'events', icon: 'i-lucide-scroll-text', slot: 'events' as const },
   { label: 'SCCA activity', value: 'scca', icon: 'i-lucide-shield-check', slot: 'scca' as const },
   { label: 'RA activity', value: 'ra', icon: 'i-lucide-building-2', slot: 'ra' as const },
+  { label: 'BIANCA activity', value: 'bianca', icon: 'i-lucide-clipboard-check', slot: 'bianca' as const },
   { label: 'Email outbox', value: 'emails', icon: 'i-lucide-mail', slot: 'emails' as const },
 ]
 </script>
@@ -463,6 +510,164 @@ const tabs = [
             page-sizes
             :total="ra.data.value?.total ?? 0"
             label="RA activity"
+          />
+        </UCard>
+      </template>
+
+      <template #bianca>
+        <UCard
+          class="mt-4"
+          :ui="{ body: 'p-0 sm:p-0' }"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4">
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                v-model="biancaSearch"
+                icon="i-lucide-search"
+                placeholder="Ref. no., group, directorate or user"
+                aria-label="Search BIANCA activity"
+                class="w-full sm:w-72"
+              />
+              <USelectMenu
+                v-model="biancaGroup"
+                value-key="value"
+                :items="BIANCA_ACTIVITY_GROUPS"
+                :search-input="false"
+                aria-label="BIANCA activity group"
+                class="w-52"
+              />
+              <UInput
+                v-model="biancaDateFrom"
+                type="date"
+                aria-label="From date"
+                class="w-36"
+              />
+              <UInput
+                v-model="biancaDateTo"
+                type="date"
+                aria-label="To date"
+                class="w-36"
+              />
+              <UBadge
+                v-if="filteredBiancaAssessment"
+                color="neutral"
+                variant="subtle"
+                size="lg"
+                class="gap-1"
+              >
+                {{ filteredBiancaAssessment }}
+                <UButton
+                  color="neutral"
+                  variant="link"
+                  size="xs"
+                  icon="i-lucide-x"
+                  class="p-0"
+                  aria-label="Show every BIA"
+                  @click="clearBiancaAssessment"
+                />
+              </UBadge>
+              <UButton
+                v-if="biancaSearch || biancaGroup !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                label="Clear"
+                @click="clearBiancaFilters"
+              />
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton
+                :to="biancaAuditExportUrl('xlsx', biancaFilterParams)"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-file-spreadsheet"
+                label="Export Excel"
+              />
+              <UButton
+                :to="biancaAuditExportUrl('pdf', biancaFilterParams)"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-file-down"
+                label="Download PDF"
+              />
+            </div>
+          </div>
+          <UTable
+            :data="bianca.data.value?.items ?? []"
+            :columns="biancaColumns"
+            :loading="bianca.status.value === 'pending'"
+            :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+          >
+            <template #created_at-cell="{ row }">
+              <span class="whitespace-nowrap">{{ formatDateTime(row.original.created_at) }}</span>
+            </template>
+            <template #record-cell="{ row }">
+              <ULink
+                v-if="biancaActivityRecord(row.original).to"
+                :to="biancaActivityRecord(row.original).to!"
+                class="block font-medium text-highlighted hover:text-primary"
+              >
+                {{ biancaActivityRecord(row.original).label }}
+              </ULink>
+              <span
+                v-else
+                class="block font-medium text-highlighted"
+              >{{ biancaActivityRecord(row.original).label }}</span>
+              <span
+                v-if="biancaActivityRecord(row.original).ref"
+                class="font-mono text-xs text-muted"
+              >{{ biancaActivityRecord(row.original).ref }}</span>
+            </template>
+            <template #event-cell="{ row }">
+              <p class="flex items-center gap-1.5 font-medium text-highlighted">
+                <UIcon
+                  :name="biancaActivity(row.original.event).icon"
+                  class="size-4 shrink-0"
+                  :class="TONE_CLASS[biancaActivity(row.original.event).tone]"
+                />
+                {{ biancaActivity(row.original.event).label }}
+                <UBadge
+                  v-if="row.original.detail?.backfilled"
+                  label="Earlier history"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                />
+              </p>
+              <p
+                v-if="biancaActivityDetail(row.original)"
+                class="mt-0.5 max-w-xl text-xs text-muted"
+              >
+                {{ biancaActivityDetail(row.original) }}
+              </p>
+            </template>
+            <template #actor-cell="{ row }">
+              <span v-if="row.original.actor">{{ row.original.actor }}</span>
+              <span
+                v-else-if="['bianca.reminded', 'bianca.escalated', 'bianca.approval_escalated', 'bianca.renewal_notice'].includes(row.original.event)"
+                class="text-muted"
+              >BCM Tools</span>
+              <span
+                v-else
+                class="text-muted"
+              >{{ row.original.username || '—' }}</span>
+            </template>
+            <template #empty>
+              <p class="py-6 text-center text-sm text-muted">
+                No BIANCA activity{{ biancaSearch || biancaGroup !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment ? ' matches the filters' : ' yet' }}.
+              </p>
+            </template>
+          </UTable>
+          <TablePagination
+            v-model:page="biancaPage"
+            v-model:per-page="biancaPerPage"
+            page-sizes
+            :total="bianca.data.value?.total ?? 0"
+            label="BIANCA activity"
           />
         </UCard>
       </template>
