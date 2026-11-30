@@ -416,7 +416,7 @@ test('creating an assessment can start from the previous cycle', async ({ page }
   await mockRa(page)
   await griyaHasAFinalRa(page)
   await page.goto('/ra/manage/new')
-  await expect(page.getByRole('heading', { name: 'Assessment', exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Assessment details' })).toBeVisible({ timeout: 60_000 })
   // As SCCA: nothing else can be filled in before the reason.
   await expect(page.getByText('Pick the reason first: the other fields open once it is chosen, and it decides the renewal due date.')).toBeVisible()
   const building = page.getByRole('button', { name: /^Building\*?$/ })
@@ -1091,7 +1091,7 @@ test('Building details asks whether a Hyspace is available, then its floor and c
 test('the Details tab shows the building and edits it, as on its page', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1')
-  const section = page.getByRole('region', { name: 'Building', exact: true })
+  const section = page.getByRole('region', { name: 'Building Data' })
   await expect(section.getByRole('textbox', { name: /Building name/ })).toHaveValue('Griya CIMB Niaga 2', { timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Open building profile' })).toHaveCount(0)
   for (const name of ['Details', 'Map', 'Emergency contacts', 'Occupants', 'Recovery team', 'Call tree']) {
@@ -1240,7 +1240,7 @@ test('the assessment date is picked from a calendar; the renewal follows it', as
   // Standard renewal is automatic; keep its hint and the date column's layout without a field.
   const renewal = page.getByRole('button', { name: /Renewal due date/ })
   await expect(renewal).toHaveCount(0)
-  await expect(page.getByText('Renewal is due one year after the assessment date.')).toBeVisible()
+  await expect(page.getByText('Renewal is due one year after the assessment date.', { exact: true })).toBeVisible()
   await expect(page.getByText('RA period 2025, the year of this date.')).toBeVisible()
   const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/ra/assessments/1'))
   await page.getByRole('button', { name: 'Save assessment' }).click()
@@ -1259,7 +1259,7 @@ test('New assessment uses the configured renewal period and building data headin
   await expect(page.getByRole('heading', { name: 'Assessment details' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Building Data' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'New Head office building' })).toHaveCount(0)
-  await expect(page.getByText('Renewal is due 18 months after the assessment date.')).toBeVisible()
+  await expect(page.getByText('Renewal is due 18 months after the assessment date.', { exact: true })).toBeVisible()
   const renewal = page.getByRole('button', { name: /Renewal due date/ })
   await expect(renewal).toHaveCount(0)
 })
@@ -1375,7 +1375,7 @@ test('the reason decides which buildings can be picked, as SCCA\'s reason decide
   await reason.click({ timeout: 60_000 })
   await page.getByRole('option', { name: /New building/ }).click()
   // A new building is entered on this page, not picked.
-  await expect(page.getByRole('heading', { name: 'New building' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Building Data' })).toBeVisible()
   await expect(building).toHaveCount(0)
   await reason.click()
   await page.getByRole('option', { name: /Annual review/ }).click()
@@ -1788,7 +1788,7 @@ test('a structural change picks its renewal date, like SCCA\'s System change', a
   // The reason is the first field of the form.
   const fields = page.locator('form label')
   await expect(fields.first()).toContainText('Reason for assessment', { timeout: 60_000 })
-  await expect(page.getByText(/Renewal due .*, one year after this assessment\./)).toBeVisible()
+  await expect(page.getByText('Pick the reason first: the other fields open once it is chosen, and it decides the renewal due date.')).toBeVisible()
   await page.getByLabel('Reason for assessment').click()
   await page.getByRole('option', { name: /Structural change/ }).click()
   await expect(page.getByText('The building changed, e.g. a renovation or new occupants. Pick the renewal due date below: it can be sooner than one year.')).toBeVisible()

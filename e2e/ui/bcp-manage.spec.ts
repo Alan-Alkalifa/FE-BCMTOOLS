@@ -147,12 +147,15 @@ test('picks signers and saves the summary', async ({ page }) => {
 })
 
 test('tabs show what is missing and submit lists it', async ({ page }) => {
-  await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.', 'Other System (B) of Kliring is required.'] } }) })
+  await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.', 'Other System (B) of Kliring is required.'], teams: ['Enter the director of the unit (Lampiran 5).'] } }) })
   await page.goto('/bcp/manage/7')
   await expect(page.getByRole('tab', { name: /Kondisi 2\s*2/ })).toBeVisible({ timeout: 30000 })
   await page.getByRole('button', { name: 'Submit for approval' }).click()
   await expect(page.getByText('Not ready yet', { exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: /Notifications/ }).getByText('Kondisi 2: Core System (A) of Kliring is required.')).toBeVisible()
+  const toast = page.getByRole('region', { name: /Notifications/ })
+  await expect(toast.getByText('Kondisi 2: Core System (A) of Kliring is required.')).toBeVisible()
+  // A template tab is named by its label, not its code.
+  await expect(toast.getByText('Crisis teams: Enter the director of the unit (Lampiran 5).')).toBeVisible()
 })
 
 test('submit waits for unsaved changes', async ({ page }) => {

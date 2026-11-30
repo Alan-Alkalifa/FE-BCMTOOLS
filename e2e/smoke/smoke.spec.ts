@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test('backend is reachable through the frontend proxy', async ({ request }) => {
   const response = await request.get('/api/health')
