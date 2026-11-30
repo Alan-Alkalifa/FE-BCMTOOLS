@@ -197,6 +197,8 @@ export interface BiancaEmailActionResult {
 export const biancaEmailActionApi = {
   inspect: (token: string) =>
     $fetch<BiancaEmailActionPreview>('/api/bianca/approvals/email-action', { query: { token } }),
+  exportUrl: (token: string) =>
+    `/api/bianca/approvals/email-action/export?token=${encodeURIComponent(token)}`,
   execute: (token: string, action: 'approve' | 'reject', note?: string | null) =>
     $fetch<BiancaEmailActionResult>('/api/bianca/approvals/email-action', {
       method: 'POST',

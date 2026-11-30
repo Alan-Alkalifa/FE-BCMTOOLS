@@ -1,11 +1,12 @@
 /** BCP: its sections (Manage and Monitoring; Approval later), paths and statuses. */
 import type { InjectionKey, Ref } from 'vue'
 
-export type BcpSection = 'manage' | 'monitoring'
+export type BcpSection = 'manage' | 'monitoring' | 'approval'
 
 export const BCP_SECTIONS: Record<BcpSection, { label: string, to: string }> = {
   manage: { label: 'Manage', to: '/bcp/manage' },
   monitoring: { label: 'Monitoring', to: '/bcp/monitoring' },
+  approval: { label: 'Approval', to: '/bcp/approval' },
 }
 
 export function bcpPath(section: BcpSection, id: number) {
@@ -57,3 +58,10 @@ export const bcpStatusDetail = defineStatusScale<BcpStatusDetail>({
   due_30: { label: 'Due in 30 days', color: 'warning', icon: 'i-lucide-calendar-clock' },
   overdue: { label: 'Overdue', color: 'error', icon: 'i-lucide-circle-alert' },
 })
+
+export const bcpSignoffStatus: Record<string, { label: string, color: 'neutral' | 'warning' | 'success' | 'error' }> = {
+  pending: { label: 'Pending', color: 'warning' },
+  approved: { label: 'Approved', color: 'success' },
+  rejected: { label: 'Rejected', color: 'error' },
+  closed: { label: 'Closed', color: 'neutral' },
+}

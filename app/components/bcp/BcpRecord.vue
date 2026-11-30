@@ -19,6 +19,16 @@ const confirm = useConfirm()
 
 const id = computed(() => Number(route.params.id))
 const { data: plan, status, error, refresh } = useBcpPlan(id, { readOnly: props.section === 'monitoring' })
+const displayPlan = computed(() => {
+  const value = plan.value
+  if (!value) return null
+  if (props.section === 'manage') return value
+  return {
+    ...value,
+    permissions: { ...value.permissions, can_edit: false },
+    can_submit: false,
+  }
+})
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !plan.value)
 
 const dirty = ref(false)
@@ -122,7 +132,7 @@ async function selectTab(next: string | number) {
 }
 useUnsavedChanges(dirty, { confirm: confirmLeave })
 
-const canSave = computed(() => !!plan.value?.permissions.can_edit && tab.value !== 'history')
+const canSave = computed(() => props.section !== 'approval' && !!plan.value?.permissions.can_edit && tab.value !== 'history')
 function onSaved(saved: BcpPlan) {
   plan.value = saved
   dirty.value = false
@@ -248,7 +258,7 @@ const statusMessage = computed(() => {
         :loading="saving"
       />
       <UButton
-        v-if="plan?.can_submit"
+        v-if="section !== 'approval' && plan?.can_submit"
         color="primary"
         variant="outline"
         icon="i-lucide-send"
@@ -295,9 +305,15 @@ const statusMessage = computed(() => {
       :description="error.message"
     />
 
-    <template v-else-if="plan">
+    <template v-else-if="displayPlan">
+      <slot
+        name="before-tabs"
+        :plan="displayPlan"
+        :on-decided="onSaved"
+        :reload="refresh"
+      />
       <UAlert
-        v-if="statusMessage"
+        v-if="statusMessage && !(section === 'approval' && displayPlan.can_decide)"
         class="mb-6"
         :color="statusMessage.color"
         variant="subtle"
@@ -306,16 +322,16 @@ const statusMessage = computed(() => {
         :description="statusMessage.description"
       />
       <UAlert
-        v-if="plan.no_longer_required"
+        v-if="section !== 'approval' && displayPlan.no_longer_required"
         class="mb-6"
         color="warning"
         variant="subtle"
         icon="i-lucide-triangle-alert"
         title="No longer required"
-        :description="`${plan.no_longer_required.bia_ref_no ?? 'The latest final BIA'} has no business critical function. This BCP stays for reference.`"
+        :description="`${displayPlan.no_longer_required.bia_ref_no ?? 'The latest final BIA'} has no business critical function. This BCP stays for reference.`"
       />
       <UAlert
-        v-if="plan.needs_fill && plan.permissions.can_edit"
+        v-if="section !== 'approval' && displayPlan.needs_fill && displayPlan.permissions.can_edit"
         class="mb-6"
         color="info"
         variant="subtle"
@@ -337,7 +353,8 @@ const statusMessage = computed(() => {
         </template>
       </UAlert>
       <BcpSyncAlerts
-        :plan="plan"
+        v-if="section !== 'approval'"
+        :plan="displayPlan"
         :dirty="dirty || saving"
         :reload="refresh"
         @saved="onSaved"
@@ -354,7 +371,7 @@ const statusMessage = computed(() => {
           <BcpSummaryForm
             :key="`summary-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
             @attachment="onAttachment"
           />
@@ -363,7 +380,7 @@ const statusMessage = computed(() => {
           <BcpLocationsForm
             :key="`locations-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
             @images="onImages"
           />
@@ -372,7 +389,7 @@ const statusMessage = computed(() => {
           <BcpRecoveryForm
             :key="`recovery-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
           />
         </template>
@@ -380,7 +397,7 @@ const statusMessage = computed(() => {
           <BcpTeamsForm
             :key="`teams-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
           />
         </template>
@@ -388,7 +405,7 @@ const statusMessage = computed(() => {
           <BcpStaffForm
             :key="`staff-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
           />
         </template>
@@ -396,7 +413,7 @@ const statusMessage = computed(() => {
           <BcpContactsForm
             :key="`contacts-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
           />
         </template>
@@ -404,7 +421,7 @@ const statusMessage = computed(() => {
           <BcpReadinessForm
             :key="`readiness-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
             @images="onImages"
           />
@@ -413,14 +430,14 @@ const statusMessage = computed(() => {
           <BcpDocumentForm
             :key="`document-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             @saved="onSaved"
           />
         </template>
         <template #history>
           <BcpWorkflowHistory
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
           />
         </template>
         <template #condition>
@@ -428,7 +445,7 @@ const statusMessage = computed(() => {
             v-if="condition"
             :key="`${condition.code}-${formKey}`"
             class="mt-4"
-            :plan="plan"
+            :plan="displayPlan"
             :condition="condition"
             :label="conditionLabel"
             @saved="onSaved"

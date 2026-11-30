@@ -16,6 +16,11 @@ function activity(event: BcpEventRow) {
     case 'attachment_added': return 'Attachment uploaded'
     case 'attachment_removed': return 'Attachment removed'
     case 'submitted': return 'Submitted for approval'
+    case 'approved': return `Approved · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
+    case 'rejected': return `Returned for changes · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
+    case 'finalised': return 'Final approved'
+    case 'reassigned': return `Reassigned · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
+    case 'approved_on_behalf': return `Approved on behalf · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
     case 'invalidated': return 'Invalid'
     case 'synced': return ((event.detail as { reasons?: string[] }).reasons ?? []).includes('newer_bia')
       ? `Synced from ${event.detail.to_bia ?? 'the BIA'}`
