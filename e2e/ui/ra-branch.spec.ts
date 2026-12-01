@@ -52,16 +52,19 @@ test('a branch hazard is one risk on the branch matrix', async ({ page }) => {
   expect(Object.keys(sent)).not.toContain('residual_probability')
 })
 
-test('the branch Risk Summary has only the residual table', async ({ page }) => {
+test('the branch Risk Matrix has only the residual risk, without a change', async ({ page }) => {
   await mockRa(page)
   await page.goto(`${ASSESSMENT}?tab=summary`)
   await expect(page.getByRole('heading', { name: 'Risk Matrix' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('button', { name: 'Show the gross risk table' })).toHaveCount(0)
-  await expect(page.getByRole('columnheader', { name: 'Gross risk' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show the residual risk table' }).click()
-  const quake = page.getByRole('table', { name: 'Residual risk' }).getByRole('row', { name: /Gempabumi/ })
-  await expect(quake.getByRole('cell').nth(2)).toHaveText('3')
-  await expect(quake.getByRole('cell').nth(3)).toHaveText('3')
+  await page.getByRole('button', { name: 'Show the risk matrix table' }).click()
+  const matrix = page.getByRole('table', { name: 'Risk matrix' })
+  await expect(matrix.getByRole('columnheader', { name: 'Residual risk' })).toBeVisible()
+  await expect(matrix.getByRole('columnheader', { name: 'Gross risk' })).toHaveCount(0)
+  await expect(matrix.getByRole('columnheader', { name: 'Change' })).toHaveCount(0)
+  const quake = matrix.getByRole('row', { name: /Gempabumi/ })
+  await expect(quake.getByRole('cell')).toHaveCount(3)
+  await expect(quake.getByRole('cell').nth(0)).toHaveText('3')
+  await expect(quake.getByRole('cell').nth(1)).toHaveText('3')
   // 3 x 3 is Medium on the branch matrix.
   await expect(quake.getByText('Medium')).toBeVisible()
 })

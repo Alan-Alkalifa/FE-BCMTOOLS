@@ -349,8 +349,24 @@ const filters = ref<UserFilterValues>({})
 | `selected` | `PickedUser \| null` | `null` | Names the current value before a search returns it |
 | `placeholder`, `ariaLabel`, `disabled` | | | As on any select; `disabled` disables the Filters button too |
 | `endpoint` | `string` | `/api/users` | Another search with the same answer shape |
+| `text` | `string` | | Free text mode: the name shown, which need not be a user's. Nothing is searched until the list opens |
+| `compactFilters` | `boolean` | `false` | The Filters button as an icon only (a table row); its name stays "Filters" |
 
-Events: `update:modelValue` (the id) and `pick` (the user, or `null` when cleared).
+Events: `update:modelValue` (the id), `pick` (the user, or `null` when cleared) and, in free text mode, `type` (the text kept with *Use “…” as typed*, empty when cleared).
+
+A name that can also be a note ("(Sesuai Shift)") or someone outside BCM Tools, as in the recovery team and call tree:
+
+```vue
+<UserPicker
+  :model-value="row.userId"
+  :text="row.name"
+  filters
+  compact-filters
+  aria-label="Name"
+  @pick="(user) => user && fill(row, user)"
+  @type="(text) => keep(row, text)"
+/>
+```
 
 #### `<UserFilters>`
 
@@ -364,7 +380,7 @@ Events: `update:modelValue` (the id) and `pick` (the user, or `null` when cleare
 
 Event: `update:modelValue`.
 
-`<UserFilterField>` is the wrapper behind `UserPicker filters`: put it around a picker of your own (`v-model` the picks; props `enabled`, `permission`, `levels`, `disabled`, `subject`) and send `userFilterQuery(picks)` with your search.
+`<UserFilterField>` is the wrapper behind `UserPicker filters`: put it around a picker of your own (`v-model` the picks; props `enabled`, `permission`, `levels`, `disabled`, `subject`, `compact`) and send `userFilterQuery(picks)` with your search.
 
 #### `useUserFilters(options)`
 

@@ -281,7 +281,22 @@ export interface RaWaqiSettingsInput {
   threshold: number
 }
 
+/** Sites configuration > Emergency places: OpenStreetMap's nearby hospitals, police and fire
+ *  stations, and today's lookups against the server's daily limit. */
+export interface RaNearbyEmergencySettings {
+  enabled: boolean
+  radius_km: number
+  per_kind: number
+  daily_limit: number
+  calls_today: number
+}
+
+export type RaNearbyEmergencySettingsInput = Pick<RaNearbyEmergencySettings, 'enabled' | 'radius_km' | 'per_kind'>
+
 export const sitesConfigApi = {
+  nearbyEmergency: () => $fetch<RaNearbyEmergencySettings>(`${BASE}/nearby-emergency`),
+  saveNearbyEmergency: (body: RaNearbyEmergencySettingsInput) =>
+    $fetch<RaNearbyEmergencySettings>(`${BASE}/nearby-emergency`, { method: 'PUT', body }),
   bmkg: () => $fetch<RaBmkgStatus>(`${BASE}/bmkg`),
   saveBmkg: (body: { enabled: boolean, min_magnitude: number }) =>
     $fetch<RaBmkgStatus>(`${BASE}/bmkg`, { method: 'PUT', body }),

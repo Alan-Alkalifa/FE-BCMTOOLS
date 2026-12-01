@@ -3,7 +3,7 @@
  * `levels`, at most 20 items and the `total`) and GET /api/users/filter-options (each list from
  * the users who match every other pick).
  */
-import type { Page, Route } from '@playwright/test'
+import { expect, type Page, type Route } from '@playwright/test'
 
 /** Query parameter of each filter and its list in the options answer. */
 const FILTERS = {
@@ -22,6 +22,15 @@ export type MockUser = Partial<Record<FilterKey, string | null>> & {
   email?: string | null
   org_level?: string | null
 } & Record<string, unknown>
+
+/** In a name field that is a user lookup (the recovery team, the call tree): keeps typed
+ *  text that is no user. */
+export async function typeName(page: Page, label: string, text: string) {
+  await page.getByRole('button', { name: label, exact: true }).click()
+  await page.getByPlaceholder('Search…').fill(text)
+  await page.getByRole('option', { name: `Use “${text}” as typed`, exact: true }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+}
 
 export async function mockUserSearch(page: Page, users: readonly MockUser[]) {
   /** The query of every request, in order. */

@@ -18,6 +18,25 @@ export const raRiskLevel = defineStatusScale<RaLevel | 'na'>({
   na: { label: 'Not applicable', color: 'neutral', icon: 'i-lucide-circle-minus' },
 })
 
+const RISK_RANK: Record<RaLevel | 'na', number> = { na: 0, Low: 1, Medium: 2, High: 3 }
+
+/** Where a level sits, High highest, for sorting the Risk Matrix. */
+export function raRiskRank(level: RaLevel | 'na' | null) {
+  return level ? RISK_RANK[level] : -1
+}
+
+/** How the existing mitigation moves a hazard from its gross to its residual level, in the
+ *  level badges' colours. Null when only one of the two is not applicable. */
+export function raRiskChange(gross: RaLevel | 'na' | null, residual: RaLevel | 'na' | null) {
+  if (!gross || !residual || (gross === 'na') !== (residual === 'na')) return null
+  const levels = RISK_RANK[gross] - RISK_RANK[residual]
+  if (!levels) return { label: 'Same', color: 'neutral' as const, icon: 'i-lucide-equal' }
+  const by = `by ${Math.abs(levels)} ${Math.abs(levels) === 1 ? 'level' : 'levels'}`
+  return levels > 0
+    ? { label: `Lower ${by}`, color: 'info' as const, icon: 'i-lucide-arrow-down' }
+    : { label: `Higher ${by}`, color: 'error' as const, icon: 'i-lucide-arrow-up' }
+}
+
 /** Whether every hazard is rated without open issues (what submitting for sign-off needs). */
 export const raCompletion = defineStatusScale({
   complete: { label: 'Complete', color: 'success', icon: 'i-lucide-circle-check' },
@@ -468,16 +487,28 @@ export type RaCallTreeLevel = (typeof RA_CALL_TREE_LEVELS)[number]['value']
 // The recovery team and call tree forms (RaGroupedRowsForm). As in the workbook, a role (caller)
 // is written once with its people under it, and every field takes free text: a person and a
 // number, or a note such as "Sesuai Tab LRP (front)". The role, name and mobile (caller, contact
-// and mobile) are required; the API checks the same.
+// and mobile) are required; the API checks the same. The name (contact) is also a user lookup
+// (`lookup`): picking a user fills the empty fields named there from their profile.
+/** One column of those forms. */
+export interface RaRowField {
+  key: string
+  label: string
+  required?: boolean
+  placeholder?: string
+  wide?: boolean
+  /** A user lookup: which of the row's empty fields a picked user fills, and from what. */
+  lookup?: Record<string, 'mobile_phone' | 'division'>
+}
+
 export const RA_TEAM_LEAD = { key: 'role', label: 'Role', placeholder: 'Role, e.g. Floor Warden (lantai B1) or Security' }
-export const RA_TEAM_FIELDS = [
-  { key: 'name', label: 'Name', required: true, wide: true, placeholder: 'Name, or a note such as (Sesuai Shift)' },
+export const RA_TEAM_FIELDS: RaRowField[] = [
+  { key: 'name', label: 'Name', required: true, wide: true, placeholder: 'Search a person, or type a note', lookup: { mobile: 'mobile_phone' } },
   { key: 'mobile', label: 'Mobile', required: true, placeholder: 'Number, or a note' },
   { key: 'home_phone', label: 'Home phone' },
 ]
 export const RA_CALL_TREE_LEAD = { key: 'caller', label: 'Caller', placeholder: 'Who calls, e.g. LIC – Legiran' }
-export const RA_CALL_TREE_FIELDS = [
-  { key: 'contact_name', label: 'Contact', required: true, placeholder: 'Name, or a note' },
+export const RA_CALL_TREE_FIELDS: RaRowField[] = [
+  { key: 'contact_name', label: 'Contact', required: true, wide: true, placeholder: 'Search a person, or type a note', lookup: { mobile: 'mobile_phone', division: 'division' } },
   { key: 'division', label: 'Division or role', wide: true },
   { key: 'mobile', label: 'Mobile', required: true, placeholder: 'Number, or a note' },
   { key: 'home_phone', label: 'Home phone' },
@@ -871,7 +902,7 @@ export const LOCATION_MAP_PATH = '/sites/map'
 
 /** Administration > Sites configuration and its tabs (old RA configuration links to them open it). */
 export const SITES_CONFIG_PATH = '/admin/sites-config'
-export const SITES_CONFIG_TABS = ['hazard-types', 'earthquakes', 'past-disasters'] as const
+export const SITES_CONFIG_TABS = ['hazard-types', 'earthquakes', 'past-disasters', 'emergency-places'] as const
 export type SitesConfigTab = (typeof SITES_CONFIG_TABS)[number]
 
 /** The Disaster and Incident menus (a crisis is one or the other by its hazard): their names,

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { LOCATION, LOCATIONS, SIGNOFF_STEPS, SUMMARY, fillAddress, mockRa } from '../fixtures/ra'
+import { typeName } from '../fixtures/users'
 
 test.setTimeout(90_000)
 
@@ -688,7 +689,7 @@ test('leaving a tab with unsaved ratings asks first', async ({ page }) => {
   await expect(page).toHaveURL(/tab=hazards/)
 })
 
-test('the Risk Summary counts hazards by level and shows gross and residual as tables', async ({ page }) => {
+test('the Risk Summary counts hazards by level and compares gross and residual in one table', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=summary')
   await expect(page.getByRole('tab', { name: 'Risk Summary' })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
@@ -713,15 +714,19 @@ test('the Risk Summary counts hazards by level and shows gross and residual as t
   await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('28 - Peretasan Sistem Komputer')
 
   await page.getByRole('tab', { name: 'Risk Summary' }).click()
-  // The Risk Matrix: gross and residual side by side, as tables.
+  // The Risk Matrix: gross and residual risk in one table.
   await expect(page.getByRole('heading', { name: 'Risk Matrix' })).toBeVisible()
-  await page.getByRole('button', { name: 'Show the gross risk table' }).click()
-  const gross = page.getByRole('table', { name: 'Gross risk' })
-  const quake = gross.getByRole('row', { name: /Gempa Bumi/ })
-  await expect(quake.getByRole('cell').nth(2)).toHaveText('3')
-  await expect(quake.getByRole('cell').nth(3)).toHaveText('4')
-  await expect(quake.getByText('High')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Show the residual risk table' })).toBeVisible()
+  await page.getByRole('button', { name: 'Show the risk matrix table' }).click()
+  const matrix = page.getByRole('table', { name: 'Risk matrix' })
+  await expect(matrix.getByRole('columnheader', { name: 'Gross risk' })).toBeVisible()
+  await expect(matrix.getByRole('columnheader', { name: 'Residual risk' })).toBeVisible()
+  const quake = matrix.getByRole('row', { name: /Gempa Bumi/ })
+  // Gross probability, impact and level, then the residual ones, then the change.
+  await expect(quake.getByRole('cell').nth(0)).toHaveText('3')
+  await expect(quake.getByRole('cell').nth(1)).toHaveText('4')
+  await expect(quake.getByRole('cell').nth(2)).toHaveText('High')
+  await expect(quake.getByRole('cell')).toHaveCount(7)
+  await expect(page.getByRole('button', { name: 'Hide the risk matrix table' })).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('buildings have no Delete button: a building is made inactive instead', async ({ page }) => {
@@ -910,13 +915,13 @@ test('the recovery team writes a role once for its people, takes notes and needs
   // As in the workbook: SPAPM is written once, above its two people.
   const spapm = page.getByRole('region', { name: 'Role 1, Damage Assessment Team (DAT)' })
   await expect(spapm.getByRole('textbox', { name: 'Role 1, Damage Assessment Team (DAT)' })).toHaveValue('SPAPM')
-  await expect(spapm.getByRole('textbox', { name: /^Name,/ })).toHaveCount(2)
+  await expect(spapm.getByRole('button', { name: /^Name,/ })).toHaveCount(2)
   // Security has a note instead of a person.
   const security = page.getByRole('region', { name: 'Role 6, Emergency Response Team (ERT)' })
-  await expect(security.getByRole('textbox', { name: /^Name,/ })).toHaveValue('(Sesuai Shift)')
+  await expect(security.getByRole('button', { name: /^Name,/ })).toHaveText('(Sesuai Shift)')
 
   await page.getByRole('button', { name: 'Add role to Core Support Team' }).click()
-  await page.getByRole('textbox', { name: 'Name, Core Support Team role 4 row 1' }).fill('Dewi')
+  await typeName(page, 'Name, Core Support Team role 4 row 1', 'Dewi')
   await page.getByRole('button', { name: 'Save recovery team' }).click()
   await expect(page.getByText('Enter the role, or remove it.')).toBeVisible()
   expect(log.lists['recovery-team']).toBeUndefined()
@@ -929,7 +934,7 @@ test('the recovery team writes a role once for its people, takes notes and needs
   await page.getByRole('textbox', { name: 'Mobile, Core Support Team role 4 row 2' }).fill('Ext. 2101')
   await page.getByRole('button', { name: 'Save recovery team' }).click()
   await expect(page.getByText('Enter the name, or remove this row.')).toBeVisible()
-  await page.getByRole('textbox', { name: 'Name, Core Support Team role 4 row 2' }).fill('(Sesuai jadwal piket)')
+  await typeName(page, 'Name, Core Support Team role 4 row 2', '(Sesuai jadwal piket)')
   await page.getByRole('button', { name: 'Save recovery team' }).click()
   await expect(page.getByText('Recovery team saved').first()).toBeVisible()
   const members = log.lists['recovery-team']?.[0]?.members as Record<string, unknown>[]
@@ -948,13 +953,13 @@ test('the call tree writes a caller once for everyone they call and takes notes'
   // Level 1 has one caller for its ten contacts, written once.
   const first = page.getByRole('region', { name: 'Caller 1, Level 1 call tree' })
   await expect(first.getByRole('textbox', { name: 'Caller 1, Level 1 call tree' })).toHaveValue('Albert Suhandinata / Crispina Arumardi (Alt.)')
-  await expect(first.getByRole('textbox', { name: /^Contact,/ })).toHaveCount(10)
+  await expect(first.getByRole('button', { name: /^Contact,/ })).toHaveCount(10)
   await expect(page.getByRole('region', { name: /, Level 1 call tree$/ })).toHaveCount(1)
   await page.getByRole('button', { name: 'Remove Level 1 call tree caller 1 row 1', exact: true }).click()
 
   // A note as the contact and the mobile, under the Core Support Team caller of level 3.
   await page.getByRole('button', { name: 'Add contact for caller 3, Level 3 call tree' }).click()
-  await page.getByRole('textbox', { name: 'Contact, Level 3 call tree caller 3 row 7' }).fill('Pihak Internal (diluar gedung)')
+  await typeName(page, 'Contact, Level 3 call tree caller 3 row 7', 'Pihak Internal (diluar gedung)')
   await page.getByRole('textbox', { name: 'Division or role, Level 3 call tree caller 3 row 7' }).fill('(Jika ada)')
   await page.getByRole('button', { name: 'Save call tree' }).click()
   await expect(page.getByText('Enter the mobile, or remove this row.')).toBeVisible()
@@ -1011,8 +1016,9 @@ test('adding a location opens its profile, starting with the emergency contacts'
   await page.getByRole('button', { name: 'Add building' }).click()
   await expect(page.getByText('Enter the building name.')).toBeVisible()
   await page.getByRole('textbox', { name: /Building name/ }).fill('Menara CIMB Niaga')
-  // Region Description is a branch field.
-  await expect(page.getByRole('textbox', { name: 'Region Description' })).toHaveCount(0)
+  // A head office building has a Region Description too, in its own words.
+  await expect(page.getByRole('textbox', { name: 'Region Description' })).toBeVisible()
+  await expect(page.getByText('In the building\'s own words. Optional.')).toBeVisible()
   await expect(page.getByText('Enter the building name.')).toHaveCount(0)
   await fillAddress(page)
   // Its organization, as SCCA's application owner: picked from the user master's values.

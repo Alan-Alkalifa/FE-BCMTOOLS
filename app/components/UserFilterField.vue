@@ -16,12 +16,15 @@ const props = withDefaults(defineProps<{
   disabled?: boolean
   /** What the picker picks (its label), to tell the Filters buttons of a form apart. */
   subject?: string
+  /** The button as an icon only (its name stays "Filters"), e.g. in a table row. */
+  compact?: boolean
 }>(), {
   enabled: true,
   permission: undefined,
   levels: undefined,
   disabled: false,
   subject: undefined,
+  compact: false,
 })
 
 const active = computed(() => Object.keys(userFilterQuery(model.value)).length)
@@ -43,7 +46,7 @@ const description = computed(() => (props.subject ? `Narrows the list for ${prop
         color="neutral"
         variant="outline"
         icon="i-lucide-filter"
-        label="Filters"
+        :label="props.compact ? undefined : 'Filters'"
         :aria-label="buttonLabel"
         :aria-description="description"
         :disabled="props.disabled"

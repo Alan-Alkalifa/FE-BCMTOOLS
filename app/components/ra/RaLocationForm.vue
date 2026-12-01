@@ -2,23 +2,30 @@
 import type { FormError } from '@nuxt/ui'
 import { z } from 'zod'
 import type { RaLocationDetail, RaOrgValues } from '~/composables/useRa'
+import type { RaHeadOfficeOrg } from '~/composables/useRaLookups'
+import type { RaAddress } from '~/components/ra/RaAddressFields.vue'
 
 /**
  * Building Data Entry: a head office building or a branch. The type is picked in the form
  * (`v-model:kind`, fixed when the link gives it, read-only once saved), with the description
- * RA configuration gives each type. Every field is required.
+ * RA configuration gives each type.
  *
- * A branch also gets its place in the Network organisation: its Region (the Sub Directorate)
- * and Area (the Group) from the region directory (the DataRegion sheet; LDAP in production),
- * with their heads shown. While the directory is empty there is no Region field: the branch's
- * Sub Directorate and Group are picked in Organization and its region and area follow them.
+ * Both have a Region Description (the building's own words) and a Region (a Sub Directorate):
+ * - a branch's Region and Area (Group) come from the region directory (the DataRegion sheet;
+ *   LDAP in production), with their heads shown;
+ * - a head office building's Region and Group come from the organization structure (Master
+ *   data > Organization structure).
+ * While that source is empty there is no Region field: the Sub Directorate and Group are picked
+ * in Organization (a branch's region and area then follow them).
  *
  * Its organization (the card on the right), as SCCA's application owner: Directorate, Sub
- * Directorate, Group and Organization level, picked from the user master's values (a new one
- * can be typed). A new head office building starts with the signed-in user's own; with the
- * region directory, a branch's Directorate, Sub Directorate and Group follow its region and
- * area. Monitoring filters by them and the access scope opens a location to the users of its
- * directorate. Division and Department are no longer asked; a saved value is kept.
+ * Directorate, Group and Organization level. With a Region source, the first three follow the
+ * region and are read-only (a head office region that is in more than one Directorate asks
+ * which). A new head office building starts with the signed-in user's own. Monitoring filters
+ * by them and the access scope opens a location to the users of its directorate. Division and
+ * Department are no longer asked; a saved value is kept.
+ *
+ * Province, City, District and Zip code are picked from the region list (RaAddressFields).
  *
  * "Hyspace Available?" (Yes or No): with Yes, the Hyspace Floor and Hyspace Capacity are asked
  * and required; with No they are cleared.
@@ -70,6 +77,14 @@ const regionList = computed(() => directory.value?.items ?? [])
  *  Directorate and Group are picked in Organization. */
 const fromDirectory = computed(() => regionList.value.length > 0)
 
+// A head office building's Region and Group: the Sub Directorates and Groups of the organization
+// structure. Empty (none yet, or a backend without it): picked in Organization, as before.
+const { data: structure, status: structureStatus } = useFetch<RaHeadOfficeOrg>('/api/ra/org-options', {
+  key: 'ra-head-office-org',
+  default: () => ({ sub_directorates: [], directorates: [], groups: [] }),
+})
+const fromStructure = computed(() => !isBranch.value && (structure.value?.sub_directorates.length ?? 0) > 0)
+
 const schema = computed(() => z.object({
   name: z.string().trim().min(1, ra.value.kind === 'branch' ? 'Enter the branch name.' : 'Enter the building name.'),
   address: z.string().trim().min(1, 'Enter the address.'),
@@ -89,10 +104,16 @@ const schema = computed(() => z.object({
   sub_directorate: z.string(),
   org_group: z.string(),
   org_level: z.string(),
+  province_code: z.string().nullable(),
+  regency_code: z.string().nullable(),
+  district_code: z.string().nullable(),
 }).superRefine((value, context) => {
   if (value.hyspace_available) {
     if (!value.hyspace_floor.trim()) context.addIssue({ code: 'custom', path: ['hyspace_floor'], message: 'Enter the Hyspace floor.' })
     if (!value.hyspace_capacity || value.hyspace_capacity < 1) context.addIssue({ code: 'custom', path: ['hyspace_capacity'], message: 'Enter the Hyspace capacity, 1 or more.' })
+  }
+  if (ambiguous.value && !value.directorate) {
+    context.addIssue({ code: 'custom', path: ['directorate'], message: 'Choose the directorate.' })
   }
   if (!isBranch.value || !fromDirectory.value) return
   const region = regionList.value.find((item) => item.region === value.region)
@@ -112,6 +133,9 @@ function fromLocation(location?: RaLocationDetail): State {
     city: location?.city ?? '',
     district: location?.district ?? '',
     zip_code: location?.zip_code ?? '',
+    province_code: location?.province_code ?? null,
+    regency_code: location?.regency_code ?? null,
+    district_code: location?.district_code ?? null,
     onsite_capacity: location?.onsite_capacity ?? null,
     hyspace_available: location?.hyspace_available ?? false,
     hyspace_floor: location?.hyspace_floor ?? '',
@@ -156,20 +180,29 @@ const ORG_FIELDS: { key: OrgField, label: string, list: keyof RaOrgValues }[] = 
 ]
 const { data: orgValues } = useRaOrgValues()
 const { data: profile } = useProfile()
-/** The values to pick from, with the one saved even if it is no longer in the user master. */
-function orgItems(field: (typeof ORG_FIELDS)[number]) {
-  const items = [...(orgValues.value?.[field.list] ?? [])]
-  const current = state[field.key]
-  if (current && !items.includes(current)) items.unshift(current)
-  return items
+/** A saved value stays listed (first) even if its source no longer has it. */
+function withCurrent(list: string[], current: string) {
+  return current && !list.includes(current) ? [current, ...list] : [...list]
 }
-/** With the region directory, a branch's Directorate (from there), Sub Directorate (its region)
- *  and Group (its area) follow the region; while it is empty they are picked here. */
+/** The values to pick from: the user master's, or a head office region's directorates. */
+function orgItems(field: (typeof ORG_FIELDS)[number]) {
+  const list = field.key === 'directorate' && ambiguous.value
+    ? officeRegion.value!.directorates
+    : orgValues.value?.[field.list] ?? []
+  return withCurrent(list, state[field.key])
+}
+/** With a Region source, the Directorate, Sub Directorate (the region) and Group follow the
+ *  region; without one they are picked here. */
 function orgLocked(key: OrgField) {
-  return isBranch.value && fromDirectory.value && key !== 'org_level'
+  if (key === 'org_level') return false
+  if (isBranch.value) return fromDirectory.value
+  return fromStructure.value && !(key === 'directorate' && ambiguous.value)
 }
 function orgHelp(key: OrgField) {
-  if (!isBranch.value) return undefined
+  if (!isBranch.value) {
+    if (!fromStructure.value || key === 'org_level') return undefined
+    return orgLocked(key) ? 'From the region.' : 'This region is in more than one directorate. Pick one.'
+  }
   if (key === 'sub_directorate') return 'The branch\'s region.'
   if (key === 'org_group') return 'The branch\'s area.'
   if (key === 'directorate' && orgLocked(key)) return 'From the region directory.'
@@ -181,13 +214,59 @@ function orgValue(key: OrgField) {
   if (isBranch.value && key === 'directorate' && fromDirectory.value) return pickedRegion.value?.directorate ?? state.directorate
   return state[key]
 }
-/** A new head office building starts with the signed-in user's organization. */
-watch(() => profile.value, (me) => {
-  if (props.location || isBranch.value || !me) return
-  for (const key of ['directorate', 'sub_directorate', 'org_group'] as const) {
-    if (!state[key]) state[key] = me[key] ?? ''
+// --- A head office building's region ---------------------------------------------------------
+
+/** Each region's directorates and groups, read once. */
+const officeRegions = reactive<Record<string, RaHeadOfficeOrg>>({})
+async function readOfficeRegion(region: string) {
+  if (region && !officeRegions[region]) {
+    try {
+      officeRegions[region] = await raLookupApi.headOfficeOrg(region)
+    } catch {
+      // The saved values stay; picking the region again asks again.
+    }
   }
+  return officeRegions[region]
+}
+const officeRegion = computed(() => (fromStructure.value ? officeRegions[state.sub_directorate] : undefined))
+const ambiguous = computed(() => (officeRegion.value?.directorates.length ?? 0) > 1)
+watch([() => state.sub_directorate, fromStructure], ([region, used]) => {
+  if (used) readOfficeRegion(region)
 }, { immediate: true })
+
+const officeRegionItems = computed(() => withCurrent(structure.value?.sub_directorates ?? [], state.sub_directorate))
+const officeGroupItems = computed(() => withCurrent(officeRegion.value?.groups ?? [], state.org_group))
+const officeGroupHelp = computed(() => {
+  if (!state.sub_directorate) return 'Choose the region first.'
+  return officeRegion.value && !officeRegion.value.groups.length ? 'This region has no groups.' : undefined
+})
+
+/** A new region: its group is picked again, and its directorate follows (kept when the region
+ *  is also in it, chosen by the user when it is in several). */
+async function pickOfficeRegion(value: string | null | undefined) {
+  const region = value ?? ''
+  if (region === state.sub_directorate) return
+  const before = state.directorate
+  Object.assign(state, { sub_directorate: region, org_group: '', directorate: '' })
+  const found = await readOfficeRegion(region)
+  if (!found || state.sub_directorate !== region) return
+  if (found.directorates.includes(before)) state.directorate = before
+  else if (found.directorates.length === 1) state.directorate = found.directorates[0]!
+}
+
+/** The address fields as one value, for the region list. */
+const address = computed<RaAddress>({
+  get: () => ({
+    province: state.province,
+    city: state.city,
+    district: state.district,
+    zip_code: state.zip_code,
+    province_code: state.province_code,
+    regency_code: state.regency_code,
+    district_code: state.district_code,
+  }),
+  set: (value) => Object.assign(state, value),
+})
 
 const regionItems = computed(() => {
   const items = regionList.value.map((item) => ({
@@ -223,8 +302,48 @@ watch(state, () => {
   if (dirty) dirty.value = JSON.stringify(state) !== snapshot.value
 }, { deep: true })
 
+/** A new head office building starts with the signed-in user's organization: their Sub
+ *  Directorate as the region and their Group, when the structure has them. */
+watch([() => profile.value, structureStatus, isBranch], async ([me, status]) => {
+  if (props.location || isBranch.value || !me || status === 'idle' || status === 'pending') return
+  const region = me.sub_directorate ?? ''
+  const found = fromStructure.value && structure.value!.sub_directorates.includes(region)
+    ? await readOfficeRegion(region)
+    : undefined
+  if (isBranch.value) return
+  // Defaults are not the user's own changes.
+  const untouched = JSON.stringify(state) === snapshot.value
+  if (!fromStructure.value) {
+    for (const key of ['directorate', 'sub_directorate', 'org_group'] as const) {
+      if (!state[key]) state[key] = me[key] ?? ''
+    }
+  } else if (!state.sub_directorate && !state.org_group) {
+    const own = me.directorate ?? ''
+    if (found) {
+      const group = me.org_group ?? ''
+      Object.assign(state, {
+        sub_directorate: region,
+        org_group: found.groups.includes(group) ? group : '',
+        directorate: found.directorates.includes(own) ? own : found.directorates.length === 1 ? found.directorates[0] : '',
+      })
+    } else if (!state.directorate) {
+      state.directorate = own
+    }
+  }
+  if (untouched) {
+    snapshot.value = JSON.stringify(state)
+    if (dirty) dirty.value = false
+  }
+}, { immediate: true })
+
+/** Places filled from a zip code drop their "Enter the …" messages. */
+function clearAddressErrors() {
+  for (const name of ['province', 'city', 'district', 'zip_code'] as const) form.value?.clear(name)
+}
+
 function payload() {
-  const { region, area, directorate, sub_directorate: subDirectorate, org_group: orgGroup, region_description: regionDescription, is_active: isActive, ...fields } = state
+  const { region, area, directorate, sub_directorate: subDirectorate, org_group: orgGroup, region_description: regionDescription, is_active: isActive, province_code: provinceCode, regency_code: regencyCode, district_code: districtCode, ...fields } = state
+  const branchRegion = isBranch.value && fromDirectory.value
   return blankToNull({
     ...fields,
     // Locked while a new building waits for approval: approving it makes it active.
@@ -238,10 +357,13 @@ function payload() {
     // With the region directory, a branch sends its region and area: its Sub Directorate and
     // Group follow them and its Directorate comes from there (the backend sets them). Without
     // it, the Sub Directorate and Group are sent and the region and area follow them.
-    ...(orgLocked('sub_directorate') ? { region: region.trim(), area: area.trim() } : { sub_directorate: subDirectorate, org_group: orgGroup }),
-    ...(orgLocked('directorate') ? {} : { directorate }),
-    // A branch's own words for its region; head office buildings have none.
-    ...(isBranch.value ? { region_description: regionDescription.trim() } : {}),
+    ...(branchRegion ? { region: region.trim(), area: area.trim() } : { sub_directorate: subDirectorate, org_group: orgGroup, directorate }),
+    // The building's own words for its region.
+    region_description: regionDescription.trim(),
+    // Only the codes picked: without one, the backend drops the code of a renamed place.
+    ...(provinceCode ? { province_code: provinceCode } : {}),
+    ...(regencyCode ? { regency_code: regencyCode } : {}),
+    ...(districtCode ? { district_code: districtCode } : {}),
   })
 }
 
@@ -336,14 +458,13 @@ async function onSubmit() {
               />
             </UFormField>
             <UFormField
-              v-if="isBranch"
               label="Region Description"
               name="region_description"
-              help="In the branch's own words, e.g. as the Cabang workbook names its region. Optional."
+              :help="isBranch ? 'In the branch\'s own words, e.g. as the Cabang workbook names its region. Optional.' : 'In the building\'s own words. Optional.'"
             >
               <UInput
                 v-model="state.region_description"
-                placeholder="e.g. Region Jabar, Bandung Raya"
+                :placeholder="isBranch ? 'e.g. Region Jabar, Bandung Raya' : undefined"
                 class="w-full"
               />
             </UFormField>
@@ -385,6 +506,42 @@ async function onSubmit() {
                 </UFormField>
               </div>
             </template>
+            <!-- A head office building's place in the organization structure: Region = Sub
+                 Directorate, then its Group. -->
+            <template v-else-if="fromStructure">
+              <div class="space-y-4">
+                <UFormField
+                  label="Region (Sub-directorate)"
+                  name="sub_directorate"
+                >
+                  <USelectMenu
+                    :model-value="state.sub_directorate || undefined"
+                    :items="officeRegionItems"
+                    :clear="Boolean(state.sub_directorate)"
+                    placeholder="Choose the region"
+                    class="w-full"
+                    aria-label="Region"
+                    @update:model-value="pickOfficeRegion"
+                    @clear="pickOfficeRegion(undefined)"
+                  />
+                </UFormField>
+                <UFormField
+                  label="Group"
+                  name="org_group"
+                  :help="officeGroupHelp"
+                >
+                  <USelectMenu
+                    :model-value="state.org_group || undefined"
+                    :items="officeGroupItems"
+                    :disabled="!state.sub_directorate || !officeGroupItems.length"
+                    placeholder="Choose the group"
+                    class="w-full"
+                    aria-label="Group of the region"
+                    @update:model-value="(value: string | null | undefined) => (state.org_group = value ?? '')"
+                  />
+                </UFormField>
+              </div>
+            </template>
             <UFormField
               label="Address"
               name="address"
@@ -398,56 +555,11 @@ async function onSubmit() {
                 class="w-full"
               />
             </UFormField>
-            <div class="grid gap-4 sm:grid-cols-2">
-              <UFormField
-                label="Province"
-                name="province"
-                required
-                eager-validation
-              >
-                <UInput
-                  v-model="state.province"
-                  placeholder="e.g. DKI Jakarta"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField
-                label="City"
-                name="city"
-                required
-                eager-validation
-              >
-                <UInput
-                  v-model="state.city"
-                  placeholder="e.g. Jakarta Selatan"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField
-                label="District"
-                name="district"
-                required
-                eager-validation
-              >
-                <UInput
-                  v-model="state.district"
-                  placeholder="e.g. Setiabudi"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField
-                label="Zip code"
-                name="zip_code"
-                required
-                eager-validation
-              >
-                <UInput
-                  v-model="state.zip_code"
-                  inputmode="numeric"
-                  placeholder="e.g. 12920"
-                  class="w-full"
-                />
-              </UFormField>
+            <div class="grid items-start gap-4 sm:grid-cols-2">
+              <RaAddressFields
+                v-model="address"
+                @filled="clearAddressErrors"
+              />
               <UFormField
                 label="On-site capacity"
                 name="onsite_capacity"
@@ -547,7 +659,7 @@ async function onSubmit() {
                 v-else
                 v-model="state[field.key]"
                 :items="orgItems(field)"
-                create-item
+                :create-item="!(field.key === 'directorate' && ambiguous)"
                 :placeholder="`Choose the ${field.label.toLowerCase()}`"
                 class="w-full"
                 :aria-label="field.label"

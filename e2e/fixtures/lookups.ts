@@ -1,0 +1,136 @@
+/**
+ * The mocked lookups of a building's data, answering as the backend does: the head office
+ * Region and Group (GET /api/ra/org-options), the region list (GET /api/wilayah/*) and the
+ * nearby emergency places from OpenStreetMap.
+ */
+import type { Page, Route } from '@playwright/test'
+
+// --- a head office building's Region and Group ---------------------------------------------------
+
+/** Sub Directorate → the Directorates it is in, and its Groups. */
+export const STRUCTURE: Record<string, { directorates: string[], groups: string[] }> = {
+  'General Services': { directorates: ['OPS'], groups: ['Building Management', 'Facilities'] },
+  'Shared Services': { directorates: ['OPS', 'Technology'], groups: ['Clearing'] },
+  'Digital': { directorates: ['Technology'], groups: [] },
+}
+
+// --- the region list ---------------------------------------------------------------------------
+
+const region = (id: string, name: string) => ({ id, name })
+const DKI = region('31', 'DKI Jakarta')
+const JABAR = region('32', 'Jawa Barat')
+const SOUTH = region('31.74', 'Kota Jakarta Selatan')
+const CENTRE = region('31.71', 'Kota Jakarta Pusat')
+const BANDUNG = region('32.73', 'Kota Bandung')
+const KEBAYORAN = region('31.74.07', 'Kebayoran Baru')
+const SETIABUDI = region('31.74.02', 'Setiabudi')
+const MENTENG = region('31.71.01', 'Menteng')
+const WETAN = region('32.73.09', 'Bandung Wetan')
+
+const PROVINCES = [DKI, JABAR]
+const REGENCIES: Record<string, unknown[]> = { [DKI.id]: [CENTRE, SOUTH], [JABAR.id]: [BANDUNG] }
+const DISTRICTS: Record<string, unknown[]> = { [SOUTH.id]: [KEBAYORAN, SETIABUDI], [CENTRE.id]: [MENTENG], [BANDUNG.id]: [WETAN] }
+
+function village(id: string, name: string, zip: string, province: object, regency: object, district: { id: string }, lat: number, lng: number) {
+  return { id, name, postal_code: zip, lat, lng, province, regency, district }
+}
+export const VILLAGES = [
+  village('31.74.07.1001', 'Melawai', '12160', DKI, SOUTH, KEBAYORAN, -6.2456, 106.8022),
+  village('31.74.07.1007', 'Pulo', '12160', DKI, SOUTH, KEBAYORAN, -6.2459, 106.809),
+  village('31.74.07.1002', 'Gunung', '12120', DKI, SOUTH, KEBAYORAN, -6.2359, 106.7928),
+  village('31.74.02.1001', 'Karet', '12920', DKI, SOUTH, SETIABUDI, -6.2196, 106.829),
+  // A code shared by two districts.
+  village('31.71.01.1001', 'Cikini', '10330', DKI, CENTRE, MENTENG, -6.1915, 106.8406),
+  village('32.73.09.1003', 'Citarum', '10330', JABAR, BANDUNG, WETAN, -6.9025, 107.6187),
+]
+
+/** A small square around a village's position, as its boundary. */
+function outline(lat: number, lng: number) {
+  const d = 0.004
+  return [[[lat - d, lng - d], [lat - d, lng + d], [lat + d, lng + d], [lat + d, lng - d], [lat - d, lng - d]]]
+}
+
+// --- nearby emergency places -------------------------------------------------------------------
+
+const place = (osm: number, name: string, distance: number, extra: Partial<{ phone: string, address: string }> = {}) => ({
+  name,
+  phone: '',
+  address: '',
+  latitude: -6.27,
+  longitude: 106.72,
+  distance_km: distance,
+  osm_ref: `node/${osm}`,
+  url: `https://www.openstreetmap.org/node/${osm}`,
+  ...extra,
+})
+export const NEARBY = {
+  enabled: true,
+  radius_km: 5,
+  kinds: {
+    hospital: [
+      place(1, 'RS Pondok Indah', 1.2, { phone: '(021) 765 7525', address: 'Jl. Metro Duta Kav. UE, Jakarta Selatan' }),
+      place(2, 'RS Premier Bintaro', 2.4, { phone: '(021) 762 5500', address: 'Jl. MH Thamrin, Tangerang Selatan' }),
+    ],
+    police: [place(3, 'Polsek Pondok Aren', 0.8, { address: 'Jl. Graha Raya' })],
+    fire_brigade: [place(4, 'Pos Damkar Bintaro', 3.1, { phone: '113', address: 'Jl. Boulevard Bintaro' })],
+  },
+}
+
+export interface LookupOptions {
+  /** The region list can't be reached (503). */
+  wilayahDown?: boolean
+  /** No organization structure: a head office building picks in Organization. */
+  noStructure?: boolean
+  /** The nearby places: found (the default), switched off, unreachable or used up. */
+  nearby?: 'found' | 'off' | 'down' | 'limit'
+}
+
+export async function mockRaLookups(page: Page, options: LookupOptions = {}) {
+  /** The paths asked for, in order. */
+  const log = { wilayah: [] as string[], nearby: [] as string[] }
+
+  await page.route(/\/api\/ra\/org-options/, (route) => {
+    const picked = new URL(route.request().url()).searchParams.get('sub_directorate')
+    const found = picked ? STRUCTURE[picked] : undefined
+    return route.fulfill({ json: {
+      sub_directorates: options.noStructure ? [] : Object.keys(STRUCTURE),
+      directorates: found?.directorates ?? [],
+      groups: found?.groups ?? [],
+    } })
+  })
+
+  await page.route(/\/api\/wilayah\//, (route: Route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/wilayah/', '')
+    log.wilayah.push(path)
+    if (options.wilayahDown) {
+      return route.fulfill({ status: 503, json: { error: 'service_unavailable', message: 'The region list can\'t be reached right now.' } })
+    }
+    const [list, id = ''] = path.split('/')
+    if (list === 'provinces') return route.fulfill({ json: { items: PROVINCES } })
+    if (list === 'regencies') return route.fulfill({ json: { items: REGENCIES[id] ?? [] } })
+    if (list === 'districts') return route.fulfill({ json: { items: DISTRICTS[id] ?? [] } })
+    if (list === 'villages') return route.fulfill({ json: { items: VILLAGES.filter((item) => item.district.id === id) } })
+    if (list === 'postal-codes') return route.fulfill({ json: { items: VILLAGES.filter((item) => item.postal_code === id) } })
+    const found = VILLAGES.find((item) => item.id === id)
+    return found
+      ? route.fulfill({ json: { id, polygons: outline(found.lat, found.lng) } })
+      : route.fulfill({ status: 404, json: { error: 'not_found' } })
+  })
+
+  await page.route(/\/api\/ra\/(locations\/\d+\/)?nearby-emergency/, (route) => {
+    const url = new URL(route.request().url())
+    log.nearby.push(url.pathname + url.search)
+    if (options.nearby === 'down') {
+      return route.fulfill({ status: 503, json: { error: 'service_unavailable', message: 'OpenStreetMap can\'t be reached right now.' } })
+    }
+    if (options.nearby === 'limit') {
+      return route.fulfill({ status: 429, json: { error: 'too_many_requests', message: 'Nearby places can\'t be looked up again today.' } })
+    }
+    if (options.nearby === 'off') {
+      return route.fulfill({ json: { ...NEARBY, enabled: false, kinds: { hospital: [], police: [], fire_brigade: [] } } })
+    }
+    return route.fulfill({ json: NEARBY })
+  })
+
+  return log
+}

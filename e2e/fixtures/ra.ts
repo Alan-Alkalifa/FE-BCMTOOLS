@@ -11,6 +11,7 @@ import LOCATION from './ra/location.json' with { type: 'json' }
 import BRANCH_RAW from './ra/branch-assessment.json' with { type: 'json' }
 import BRANCH_FORMULA from './ra/branch-formula.json' with { type: 'json' }
 import BRANCH_LOCATION_RAW from './ra/branch-location.json' with { type: 'json' }
+import { mockRaLookups } from './lookups'
 import { mockUserSearch } from './users'
 
 export const BRANCH_ID = 11
@@ -802,6 +803,9 @@ export async function mockRa(
     await route.fulfill({ json: assessment })
   })
   await mockRaWorkflow(page, log)
+  // The building forms' lookups: typed address, Organization picked by hand and no nearby
+  // places, unless a test mocks them (mockRaLookups) after this.
+  await mockRaLookups(page, { wilayahDown: true, noStructure: true, nearby: 'off' })
   return log
 }
 

@@ -6,6 +6,10 @@ import type { UserFilterValues } from '~/composables/useUserFilters'
  * `selected` labels the current value before the first search returns it. `filters` adds the
  * organization and place filters beside the search (docs/design-system.md, "User search with
  * filters").
+ *
+ * With `text` the field holds a name that need not be a user (a note, someone outside BCM
+ * Tools): it shows that text, and "Use “…” as typed" at the end of the list keeps what was typed
+ * (`type`). Nothing is searched until the list is opened, so a table of such fields stays quiet.
  */
 export interface PickedUser {
   id: number
@@ -21,6 +25,7 @@ export interface PickedUser {
   province?: string | null
   city?: string | null
   district?: string | null
+  mobile_phone?: string | null
 }
 
 // The attributes (class, id …) belong to the select, with or without the filters around it.
@@ -41,6 +46,10 @@ const props = withDefaults(defineProps<{
   endpoint?: string
   /** A "Filters" button beside the search. Only for the user search itself (`/api/users`). */
   filters?: boolean
+  /** The Filters button as an icon only, where room is short. */
+  compactFilters?: boolean
+  /** Free text: the name shown, which may be a user's or not. */
+  text?: string
 }>(), {
   selected: null,
   placeholder: 'Search by name or email',
@@ -50,9 +59,20 @@ const props = withDefaults(defineProps<{
   levels: undefined,
   endpoint: '/api/users',
   filters: false,
+  compactFilters: false,
+  text: undefined,
 })
 
-const emit = defineEmits<{ pick: [user: PickedUser | null] }>()
+const emit = defineEmits<{ pick: [user: PickedUser | null], type: [text: string] }>()
+
+const freeText = computed(() => props.text !== undefined)
+/** The select's values that are no user: the text shown, and "use what was typed". */
+const SHOWN_TEXT = 0
+const AS_TYPED = -1
+const selectValue = computed(() => {
+  if (!freeText.value) return model.value ?? undefined
+  return props.text ? model.value ?? SHOWN_TEXT : undefined
+})
 
 const search = ref('')
 const found = ref<PickedUser[]>([])
@@ -76,17 +96,22 @@ const items = computed(() => {
   for (const extra of [kept, props.selected]) {
     if (extra && !users.some((user) => user.id === extra.id)) users.unshift(extra)
   }
-  return users.map((user) => ({
+  const options: { label: string, value: number, description?: string }[] = users.map((user) => ({
     label: label(user),
     value: user.id,
     // Job Name, organization level and Division (or department), as the HR file has them.
     description: [user.job_title, user.org_level, user.division || user.department, user.email].filter(Boolean).join(' · ') || undefined,
   }))
+  const typed = search.value.trim()
+  if (freeText.value && typed) options.push({ label: `Use “${typed}” as typed`, value: AS_TYPED })
+  return options
 })
 
 // An answer to an earlier search or earlier filters is dropped.
 let latest = 0
+let asked = false
 async function load(term: string) {
+  asked = true
   const mine = ++latest
   try {
     const data = await $fetch<{ items: PickedUser[], total?: number }>(props.endpoint, {
@@ -115,10 +140,26 @@ watch(picks, () => {
   clearTimeout(timer)
   load(search.value)
 })
-onMounted(() => load(''))
+onMounted(() => {
+  if (!freeText.value) load('')
+})
 onBeforeUnmount(() => clearTimeout(timer))
 
+function onOpen(open: boolean) {
+  if (open && !asked) load(search.value)
+}
+
 function onUpdate(value: number | null | undefined) {
+  if (freeText.value) {
+    if (value === SHOWN_TEXT) return
+    if (value === AS_TYPED || value == null) {
+      const typed = value === AS_TYPED ? search.value.trim() : ''
+      model.value = null
+      chosen.value = null
+      emit('type', typed)
+      return
+    }
+  }
   model.value = value ?? null
   const known = [...found.value, ...[chosen.value, props.selected].filter((row) => row != null)]
   const user = known.find((row) => row.id === value)
@@ -135,22 +176,34 @@ function onUpdate(value: number | null | undefined) {
     :levels="props.levels"
     :disabled="props.disabled"
     :subject="props.ariaLabel"
+    :compact="props.compactFilters"
   >
     <USelectMenu
       v-bind="$attrs"
       v-model:search-term="search"
-      :model-value="model ?? undefined"
+      :model-value="selectValue"
       :items="items"
       value-key="value"
       ignore-filter
       :placeholder="props.placeholder"
       :disabled="props.disabled"
       :aria-label="props.ariaLabel"
-      :clear="!props.disabled && model != null"
+      :clear="!props.disabled && (model != null || Boolean(props.text))"
       class="w-full"
       @update:model-value="onUpdate"
+      @update:open="onOpen"
       @clear="onUpdate(null)"
     >
+      <template
+        v-if="freeText"
+        #default
+      >
+        <span
+          class="truncate"
+          :class="{ 'text-dimmed': !props.text }"
+          :title="props.text || undefined"
+        >{{ props.text || props.placeholder }}</span>
+      </template>
       <template
         v-if="hint"
         #content-bottom

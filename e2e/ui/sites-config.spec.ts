@@ -66,6 +66,8 @@ async function mockSitesConfig(page: Page, permissions?: string[]) {
     events: 312, first: '2025-11-24T02:00:00Z', history: { held_from: '2026-03-01', done: false, ran_at: '2026-11-24T03:30:00Z', error: null },
     source: 'GDACS (Global Disaster Alert and Coordination System)', source_url: 'https://www.gdacs.org/',
   }
+  // Sites configuration > Emergency places (OpenStreetMap).
+  let nearbyPlaces = { enabled: true, radius_km: 5, per_kind: 3, daily_limit: 100, calls_today: 4 }
   // Sites configuration > Earthquakes (BMKG).
   let bmkg = { enabled: true, min_magnitude: 5, polled_at: '2026-11-06T06:44:00Z', poll_error: null, stale: false }
   await page.route(/\/api\/ra\/hazard-types/, (route) => route.fulfill({ json: { items: [
@@ -86,6 +88,10 @@ async function mockSitesConfig(page: Page, permissions?: string[]) {
       body = null
     }
     calls.push({ method: request.method(), path, body })
+    if (path.endsWith('/nearby-emergency')) {
+      if (request.method() === 'PUT') nearbyPlaces = { ...nearbyPlaces, ...(body as object) }
+      return route.fulfill({ json: nearbyPlaces })
+    }
     if (path.endsWith('/bmkg') && request.method() === 'PUT') {
       bmkg = { ...bmkg, ...(body as object) }
       return route.fulfill({ json: bmkg })
@@ -196,7 +202,7 @@ test('Sites configuration is under Administration, apart from RA configuration',
   await expect(nav.getByRole('link', { name: 'Sites configuration' })).toHaveAttribute('aria-current', 'page', { timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Sites configuration' })).toBeVisible()
   // The page's own tabs (the open-pages bar above has tabs too).
-  await expect(page.getByRole('main').getByRole('tab')).toHaveText(['Disaster or incident', 'Earthquakes', 'Past disasters'])
+  await expect(page.getByRole('main').getByRole('tab')).toHaveText(['Disaster or incident', 'Earthquakes', 'Past disasters', 'Emergency places'])
   // An old RA configuration link to one of its tabs opens it.
   await page.goto('/admin/ra-config?tab=earthquakes')
   await expect(page).toHaveURL(/\/admin\/sites-config\?tab=earthquakes$/, { timeout: 60_000 })
@@ -208,6 +214,31 @@ test('without sites.config.manage the Sites configuration is read-only', async (
   await page.goto('/admin/sites-config?tab=earthquakes')
   await expect(page.getByTestId('bmkg-status')).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('button', { name: 'Save earthquake settings' })).toHaveCount(0)
+})
+
+test('the nearby emergency places are switched on, with their radius and places per kind', async ({ page }) => {
+  const calls = await mockSitesConfig(page)
+  await page.goto('/admin/sites-config?tab=emergency-places')
+  const card = page.getByTestId('nearby-emergency-source')
+  await expect(card.getByRole('heading', { name: 'Nearby emergency places' })).toBeVisible({ timeout: 60_000 })
+  await expect(card.getByText('4 of 100 lookups used today.')).toBeVisible()
+  await expect(card.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
+  await card.getByRole('spinbutton', { name: 'Radius' }).fill('10')
+  await card.getByRole('spinbutton', { name: 'Places per kind' }).fill('2')
+  await card.getByRole('switch', { name: 'Suggest nearby places' }).click()
+  await card.getByRole('button', { name: 'Save nearby places' }).click()
+  await expect(page.getByText('Nearby emergency places saved').first()).toBeVisible()
+  expect(calls.filter((call) => call.method === 'PUT').at(-1)).toEqual({
+    method: 'PUT', path: '/api/admin/sites-config/nearby-emergency', body: { enabled: false, radius_km: 10, per_kind: 2 },
+  })
+})
+
+test('without sites.config.manage the nearby places are read-only', async ({ page }) => {
+  await mockSitesConfig(page, ['sites.access', 'sites.config.view'])
+  await page.goto('/admin/sites-config?tab=emergency-places')
+  const card = page.getByTestId('nearby-emergency-source')
+  await expect(card.getByRole('switch', { name: 'Suggest nearby places' })).toBeDisabled({ timeout: 60_000 })
+  await expect(card.getByRole('button', { name: 'Save nearby places' })).toHaveCount(0)
 })
 
 test('each hazard is a disaster or an incident, saved at once', async ({ page }) => {

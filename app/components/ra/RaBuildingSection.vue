@@ -138,6 +138,7 @@ function saveCallTree(rows: RowValues[]) {
           <RaContactsForm
             :key="`contacts-${formKey}`"
             :location="location"
+            :suggest="canEdit"
             @saved="onSaved"
           />
         </fieldset>

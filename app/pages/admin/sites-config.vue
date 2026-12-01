@@ -4,8 +4,8 @@
  * Whether each hazard is a disaster or an incident, BMKG's earthquakes on the building map, and
  * the past disasters that help rate an RA's hazards (BNPB's DIBI, WHO's outbreak news, OpenAQ's
  * air quality, BMKG's weather early warnings, GDELT's disaster news, NASA FIRMS's fire hotspots,
- * GDACS's disaster alerts). Read with sites.config.view, changed with
- * sites.config.manage.
+ * GDACS's disaster alerts), and the nearby emergency places of a building's contacts
+ * (OpenStreetMap). Read with sites.config.view, changed with sites.config.manage.
  */
 definePageMeta({ permission: 'sites.config.view' })
 
@@ -20,6 +20,7 @@ const tabItems = [
   { label: 'Disaster or incident', value: 'hazard-types', icon: 'i-lucide-split', slot: 'hazard-types' },
   { label: 'Earthquakes', value: 'earthquakes', icon: 'i-lucide-activity', slot: 'earthquakes' },
   { label: 'Past disasters', value: 'past-disasters', icon: 'i-lucide-history', slot: 'past-disasters' },
+  { label: 'Emergency places', value: 'emergency-places', icon: 'i-lucide-hospital', slot: 'emergency-places' },
 ]
 </script>
 
@@ -27,7 +28,7 @@ const tabItems = [
   <AppPage
     title="Sites configuration"
     icon="i-lucide-map-pinned"
-    description="Disaster or incident per hazard, the earthquakes on the building map and the past disasters."
+    description="Disaster or incident per hazard, the earthquakes on the building map, the past disasters and the nearby emergency places."
     :crumbs="[{ label: 'Administration' }, { label: 'Sites configuration' }]"
   >
     <UTabs
@@ -57,6 +58,9 @@ const tabItems = [
           <AdminSitesConfigFirms />
           <AdminSitesConfigGdacs />
         </div>
+      </template>
+      <template #emergency-places>
+        <AdminSitesConfigNearbyEmergency class="mt-4 max-w-2xl" />
       </template>
     </UTabs>
   </AppPage>

@@ -108,6 +108,8 @@ export interface RaContact {
   group_name: string | null
   floor: string | null
   address: string | null
+  /** The OpenStreetMap element it came from ("node/123"), for a nearby place used. */
+  osm_ref?: string | null
 }
 
 export interface RaUserRef {
@@ -238,6 +240,8 @@ export interface RaRecoveryTeamMember {
   name: string
   mobile: string | null
   home_phone: string | null
+  /** The BCM Tools user picked as the name; the name text is kept either way. */
+  user_id?: number | null
 }
 
 export interface RaCallTreeEntry {
@@ -248,6 +252,8 @@ export interface RaCallTreeEntry {
   division: string | null
   mobile: string | null
   home_phone: string | null
+  /** The BCM Tools user picked as the contact; the contact text is kept either way. */
+  user_id?: number | null
 }
 
 export interface RaLocationRef {
@@ -361,6 +367,12 @@ export interface RaMapAlert extends RaPin {
   level: RaGdacsLevel
   radiusM: number
   active?: boolean
+}
+
+/** An area the map's view fits: outlines as [[lat, lon], ...] rings, or just points. */
+export interface RaMapFocus {
+  polygons: [number, number][][]
+  points?: [number, number][]
 }
 
 /** A polygon area on the map: a BMKG weather warning. Each polygon as [[lat, lon], ...]. */
@@ -652,6 +664,10 @@ export interface RaLocation extends RaLocationRef {
   city?: string | null
   district?: string | null
   zip_code?: string | null
+  /** The codes of the places picked from the region list; null for typed names. */
+  province_code?: string | null
+  regency_code?: string | null
+  district_code?: string | null
   /** How many people the building can hold on site. */
   onsite_capacity?: number | null
   /** The building has a Hyspace, then on which floor and for how many people. */
@@ -855,6 +871,9 @@ export interface RaLocationInput {
   city?: string | null
   district?: string | null
   zip_code?: string | null
+  province_code?: string | null
+  regency_code?: string | null
+  district_code?: string | null
   onsite_capacity?: number | null
   /** With true, the Hyspace floor and capacity are required; with false they are cleared. */
   hyspace_available?: boolean
