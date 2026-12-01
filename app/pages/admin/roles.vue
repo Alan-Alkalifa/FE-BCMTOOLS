@@ -63,7 +63,7 @@ const dirty = computed(() => {
   if (selectedId.value === 'new') return !!form.name
   if (!base) return false
   return base.name !== form.name || (base.description ?? '') !== form.description
-    || [...base.permissions].sort().join() !== [...form.permissions].sort().join()
+    || base.permissions.toSorted().join() !== form.permissions.toSorted().join()
 })
 // Asks before leaving a role with unsaved changes (docs/tabs.md).
 useUnsavedChanges(dirty)

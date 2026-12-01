@@ -112,9 +112,9 @@ function comingTo(page: number) {
 const pageOf = (name: ApprovalTab) => computed(() => (tab.value === name ? number('page') : 1))
 
 // Column sorting (server side), kept in the URL.
-const { query: sortQuery, header: sortable } = useTableSort(['submitted_at', 'waiting_since', 'working_days_waiting', 'reminders_sent', 'escalated_at', 'working_days_in_approval'])
+const { query: sortQuery, header: sortable, isSorted, sorting } = useTableSort(['submitted_at', 'waiting_since', 'working_days_waiting', 'reminders_sent', 'escalated_at', 'working_days_in_approval'], { ariaSort: true })
 function column<T>(key: string, label: string, cls = '', end = false): TableColumn<T> {
-  return { accessorKey: key, header: sortable(label, key, end), meta: { class: { th: cls, td: cls } } }
+  return { accessorKey: key, header: sortable(label, key, end), enableSorting: isSorted(key), meta: { class: { th: cls, td: cls } } }
 }
 
 // --- my inbox -------------------------------------------------------------------------------
@@ -124,7 +124,8 @@ const comingPage = computed(() => (tab.value === 'inbox' ? number('coming') : 1)
 const inbox = useSccaInbox(computed(() => ({ page: inboxPage.value, per_page: perPage.value, ...(tab.value === 'inbox' ? sortQuery.value : {}) })))
 const upcoming = useSccaUpcoming(computed(() => ({ page: comingPage.value, per_page: COMING_PER_PAGE })))
 
-const inboxColumns: TableColumn<SccaInboxRow>[] = [
+// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
+const inboxColumns = computed<TableColumn<SccaInboxRow>[]>(() => [
   column('application_name', 'Application name', 'min-w-40'),
   column('ref_no', 'SCCA ref. no.', 'min-w-32'),
   column('category', 'Category', 'min-w-24'),
@@ -134,7 +135,7 @@ const inboxColumns: TableColumn<SccaInboxRow>[] = [
   column('level', 'Status', 'min-w-32'),
   column('working_days_waiting', 'Assess days', 'min-w-28', true),
   column('reminders_sent', 'Reminders sent', 'min-w-24', true),
-]
+])
 
 function openReview(_event: Event, row: { original: { id: number } }) {
   navigateTo({ path: sccaPath('approval', row.original.id), query: { tab: 'result' } })
@@ -178,13 +179,14 @@ const DECISION_TONE: Record<SccaHistoryKind, 'success' | 'error' | 'info' | 'neu
   reassigned: 'warning',
   comment: 'neutral',
 }
-const historyColumns: TableColumn<SccaHistoryRow>[] = [
+// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
+const historyColumns = computed<TableColumn<SccaHistoryRow>[]>(() => [
   { accessorKey: 'at', header: 'Decided on' },
   { accessorKey: 'application_name', header: 'Application name' },
   { accessorKey: 'step_title', header: 'Approval step' },
   { accessorKey: 'decision', header: 'Decision' },
   { accessorKey: 'status_now', header: 'Status now' },
-]
+])
 
 // --- BCM board ------------------------------------------------------------------------------
 
@@ -221,7 +223,8 @@ const board = bcm.value
       ...(tab.value === 'board' ? sortQuery.value : {}),
     })))
   : null
-const boardColumns: TableColumn<SccaBottleneckRow>[] = [
+// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
+const boardColumns = computed<TableColumn<SccaBottleneckRow>[]>(() => [
   { id: 'select', header: '' },
   column('application_name', 'Application name', 'min-w-40'),
   column('ref_no', 'SCCA ref. no.', 'min-w-32'),
@@ -234,7 +237,7 @@ const boardColumns: TableColumn<SccaBottleneckRow>[] = [
   column('reminders_sent', 'Reminders sent', 'min-w-24', true),
   column('escalated_at', 'Escalated on', 'min-w-28'),
   { id: 'actions', header: '' },
-]
+])
 
 // Send reminder (n): the board's selected rows, with the same rules as one reminder.
 const boardRows = computed(() => board?.data.value?.items ?? [])
@@ -370,6 +373,12 @@ const tabs = computed(() => [
             <UTable
               :data="inbox.data.value?.items ?? []"
               :columns="inboxColumns"
+              :sorting="sorting"
+              :sorting-options="SERVER_SORTING"
+              caption="Waiting for my approval"
+              role="region"
+              aria-label="Waiting for my approval"
+              tabindex="0"
               :loading="inbox.status.value === 'pending'"
               class="cursor-pointer"
               :on-select="openReview"
@@ -581,6 +590,12 @@ const tabs = computed(() => [
           <UTable
             :data="history.data.value?.items ?? []"
             :columns="historyColumns"
+            :sorting="sorting"
+            :sorting-options="SERVER_SORTING"
+            caption="My approval history"
+            role="region"
+            aria-label="My approval history"
+            tabindex="0"
             :loading="history.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
           >
@@ -747,6 +762,12 @@ const tabs = computed(() => [
           <UTable
             :data="boardRows"
             :columns="boardColumns"
+            :sorting="sorting"
+            :sorting-options="SERVER_SORTING"
+            caption="Approval board"
+            role="region"
+            aria-label="Approval board"
+            tabindex="0"
             :loading="board.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >

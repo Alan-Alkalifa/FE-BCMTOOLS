@@ -10,3 +10,6 @@ playwright-report
 .data
 Dockerfile
 .dockerignore
+# Local tooling: not part of the build (graph.json alone is several MB of build context).
+graphify-out
+.claude

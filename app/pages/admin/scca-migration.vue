@@ -69,6 +69,20 @@ const counts = computed<SccaMigrationCounts>(() => {
 })
 const reviewed = computed(() => files.value.length > 0 && !reading.value && readCount.value === files.value.length)
 
+/**
+ * What a screen reader hears while workbooks are read or imported (a polite status, never
+ * focus): once at the start and then at each quarter, so a long run isn't read out file by file.
+ * The finished run is announced by its toast.
+ */
+function quarter(done: number, total: number) {
+  return total ? Math.floor((done / total) * 4) * 25 : 0
+}
+const progressText = computed(() => {
+  if (importing.value) return `Importing ${counts.value.ready} SCCA${counts.value.ready === 1 ? '' : 's'}: ${quarter(importCount.value, counts.value.ready)}% done`
+  if (reading.value) return `Reading ${files.value.length} workbook${files.value.length === 1 ? '' : 's'}: ${quarter(readCount.value, files.value.length)}% done`
+  return ''
+})
+
 async function review() {
   reading.value = true
   readCount.value = 0
@@ -165,7 +179,7 @@ async function downloadReport() {
       [failure, item?.message, ...(item?.reasons ?? [])].filter(Boolean).join(' '),
     ])
   }
-  const csv = lines.map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(',')).join('\r\n')
+  const csv = csvText(lines)
   const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
@@ -273,6 +287,12 @@ const OUTCOMES = {
     description="Bring signed SCCA workbooks into BCM Tools. Each workbook is read and shown here first: nothing is saved until you import."
     :crumbs="[{ label: 'Administration' }, { label: 'SCCA migration' }]"
   >
+    <p
+      role="status"
+      class="sr-only"
+    >
+      {{ progressText }}
+    </p>
     <div class="space-y-6">
       <UCard>
         <template #header>

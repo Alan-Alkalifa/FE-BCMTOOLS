@@ -70,8 +70,29 @@ test('the password can be shown while typing', async ({ page }) => {
   const input = page.getByLabel('Password', { exact: true })
   await input.fill('abc')
   await expect(input).toHaveAttribute('type', 'password')
-  await page.getByRole('button', { name: 'Show password' }).click()
+  const toggle = page.getByRole('button', { name: 'Show password' })
+  await toggle.click()
   await expect(input).toHaveAttribute('type', 'text')
+  // A toggle keeps its name and reports its state.
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('the sign-in fields help autofill and say what is missing', async ({ page }) => {
+  await page.goto('/login')
+  const id = page.getByLabel('ID')
+  const password = page.getByLabel('Password', { exact: true })
+  await expect(id).toHaveAttribute('autocomplete', 'username')
+  await expect(id).toHaveAttribute('name', 'username')
+  await expect(id).toHaveAttribute('spellcheck', 'false')
+  await expect(id).toHaveAttribute('required', '')
+  await expect(password).toHaveAttribute('autocomplete', 'current-password')
+  await expect(password).toHaveAttribute('name', 'password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('Enter your ID (your email address).')).toBeVisible()
+  await expect(id).toHaveAttribute('aria-invalid', 'true')
+  await expect(id).toBeFocused()
+  await id.fill('test@example.com')
+  await expect(id).toHaveAttribute('aria-invalid', 'false')
 })
 
 test('forgot password always says the link is on its way', async ({ page }) => {
@@ -96,11 +117,20 @@ test('a reset link sets a new password', async ({ page }) => {
     body = route.request().postDataJSON()
     await route.fulfill({ status: 204 })
   })
-  await page.goto('/reset-password?token=abc123')
+  // Links carry the token in the fragment, which never reaches a server's request log.
+  await page.goto('/reset-password#token=abc123')
+  // The one-time token leaves the address bar (and so analytics) as soon as the page opens.
+  await expect(page).toHaveURL('/reset-password')
   const submit = page.getByRole('button', { name: 'Set password' })
-  await page.getByLabel('New password', { exact: true }).fill('short')
-  await expect(submit).toBeDisabled()
-  await page.getByLabel('New password', { exact: true }).fill('Long-enough-pass-1')
+  const newPassword = page.getByLabel('New password', { exact: true })
+  await newPassword.fill('short')
+  // The button stays enabled: the problem is named under the field, which gets focus.
+  await submit.click()
+  await expect(page.getByText('Use at least 12 characters.')).toBeVisible()
+  await expect(newPassword).toHaveAttribute('aria-invalid', 'true')
+  await expect(newPassword).toBeFocused()
+  await expect(page).toHaveURL('/reset-password')
+  await newPassword.fill('Long-enough-pass-1')
   await page.getByLabel('Repeat the new password').fill('Long-enough-pass-1')
   await expect(page.getByText('Both entries match')).toBeVisible()
   await submit.click()
@@ -108,6 +138,22 @@ test('a reset link sets a new password', async ({ page }) => {
   await expect(page.getByText('Your password is set. Sign in with it.')).toBeVisible()
   expect(JSON.stringify(body)).not.toContain('Long-enough-pass-1')
   expect(unseal(body)).toEqual({ token: 'abc123', password: 'Long-enough-pass-1', purpose: 'reset_password' })
+})
+
+test('an older reset link with ?token= still works and leaves the address bar', async ({ page }) => {
+  let body: unknown
+  await mockSealKey(page)
+  await page.route('**/api/auth/reset', async (route) => {
+    body = route.request().postDataJSON()
+    await route.fulfill({ status: 204 })
+  })
+  await page.goto('/reset-password?token=old456')
+  await expect(page).toHaveURL('/reset-password')
+  await page.getByLabel('New password', { exact: true }).fill('Long-enough-pass-1')
+  await page.getByLabel('Repeat the new password').fill('Long-enough-pass-1')
+  await page.getByRole('button', { name: 'Set password' }).click()
+  await expect(page).toHaveURL('/login?reset=1')
+  expect(unseal(body)).toEqual({ token: 'old456', password: 'Long-enough-pass-1', purpose: 'reset_password' })
 })
 
 test('a temporary password must be changed before anything else', async ({ page }) => {

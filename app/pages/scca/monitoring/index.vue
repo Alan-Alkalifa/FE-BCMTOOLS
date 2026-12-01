@@ -29,7 +29,7 @@ type MonitorTab = (typeof TABS)[number]
 // docs/design-system.md > Tables: 10, 20 (default), 50 or 100 rows, kept in the URL.
 const perPage = useRowsPerPage()
 // Column sorting (server side), kept in the URL; a tab starts with its own default order.
-const { query: sortQuery, header: sortable } = useTableSort(['renewal_date', 'latest_final_date', 'last_final_date', 'waiting_since', 'working_days_waiting', 'working_days_in_approval', 'reminders_sent', 'scca_count', 'escalated_at'])
+const { query: sortQuery, header: sortable, isSorted, sorting } = useTableSort(['renewal_date', 'latest_final_date', 'last_final_date', 'waiting_since', 'working_days_waiting', 'working_days_in_approval', 'reminders_sent', 'scca_count', 'escalated_at'], { ariaSort: true })
 
 const tab = computed<MonitorTab>({
   get: () => (TABS.includes(route.query.tab as MonitorTab) ? route.query.tab as MonitorTab : 'overview'),
@@ -220,16 +220,16 @@ function plural(count: number, one: string, many = `${one}s`) {
 
 const categorySummary = computed(() => {
   const total = categoryBars.value.reduce((sum, row) => sum + row.value, 0)
-  const top = [...categoryBars.value].sort((a, b) => b.value - a.value)[0]
+  const top = categoryBars.value.toSorted((a, b) => b.value - a.value)[0]
   return top && total ? `${plural(total, 'application')} with a final SCCA; the most are ${top.label} (${formatNumber(top.value, 0)}).` : ''
 })
 const monthSummary = computed(() => {
   const total = monthPoints.value.reduce((sum, row) => sum + row.value, 0)
-  const top = [...monthPoints.value].sort((a, b) => b.value - a.value)[0]
+  const top = monthPoints.value.toSorted((a, b) => b.value - a.value)[0]
   return top && total ? `${plural(total, 'SCCA')} finalised in ${plural(monthPoints.value.length, 'month')}; the busiest was ${formatMonth(top.month)} (${formatNumber(top.value, 0)}).` : ''
 })
 const stepSummary = computed(() => {
-  const slowest = [...stepRows.value].sort((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
+  const slowest = stepRows.value.toSorted((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
   const approvals = stepRows.value.reduce((sum, row) => sum + row.approvals, 0)
   return slowest ? `Slowest step: ${signoffRoleLabel(slowest.step, true)}, ${formatNumber(slowest.average_working_days, stepDigits.value)} working days on average, over ${plural(approvals, 'approval')}.` : ''
 })
@@ -246,7 +246,7 @@ function daysLeft(row: SccaRenewalRow) {
 
 /** A sortable column; `cls` sets its width (header and cells) so the tables line up. */
 function column<T>(key: string, label: string, cls = '', end = false): TableColumn<T> {
-  return { accessorKey: key, header: sortable(label, key, end), meta: { class: { th: cls, td: cls } } }
+  return { accessorKey: key, header: sortable(label, key, end), enableSorting: isSorted(key), meta: { class: { th: cls, td: cls } } }
 }
 const REF = 'min-w-36'
 const NAME = 'min-w-40'
@@ -254,7 +254,8 @@ const ORG = 'min-w-36'
 const PERSON = 'min-w-36'
 const DATE = 'min-w-32'
 
-const renewalColumns: TableColumn<SccaRenewalRow>[] = [
+// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
+const renewalColumns = computed<TableColumn<SccaRenewalRow>[]>(() => [
   { id: 'select', header: '' },
   column('application_name', 'Application name', NAME),
   column('application_code', 'Application code', 'min-w-32'),
@@ -272,8 +273,9 @@ const renewalColumns: TableColumn<SccaRenewalRow>[] = [
   column('renewal_ref', 'Renewal SCCA ref. no.', REF),
   column('renewal_step', 'Current renewal step', ORG),
   { id: 'actions', header: '' },
-]
-const registerColumns: TableColumn<SccaRegisterRow>[] = [
+])
+// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
+const registerColumns = computed<TableColumn<SccaRegisterRow>[]>(() => [
   column('application_name', 'Application name', NAME),
   column('application_code', 'Application code', 'min-w-32'),
   column('directorate', 'Directorate owner', ORG),
@@ -288,8 +290,9 @@ const registerColumns: TableColumn<SccaRegisterRow>[] = [
   column('assessor', 'Assessor', PERSON),
   column('contributor', 'Contributor', PERSON),
   column('scca_count', 'SCCAs', 'min-w-24', true),
-]
-const bottleneckColumns: TableColumn<SccaBottleneckRow>[] = [
+])
+// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
+const bottleneckColumns = computed<TableColumn<SccaBottleneckRow>[]>(() => [
   column('application_name', 'Application name', NAME),
   column('ref_no', 'SCCA ref. no.', REF),
   column('step_title', 'Current approval step', ORG),
@@ -300,7 +303,7 @@ const bottleneckColumns: TableColumn<SccaBottleneckRow>[] = [
   column('reminders_sent', 'Reminders sent', 'min-w-28', true),
   column('escalated_at', 'Escalated on', DATE),
   column('working_days_in_approval', 'Working days in approval', 'min-w-32', true),
-]
+])
 
 // --- Renewals: Act menu and Generate annual review (one row or the selected rows) -------------
 
@@ -575,6 +578,12 @@ function pageTo(next: number) {
           <UTable
             :data="renewalRows"
             :columns="renewalColumns"
+            :sorting="sorting"
+            :sorting-options="SERVER_SORTING"
+            caption="Renewals"
+            role="region"
+            aria-label="Renewals"
+            tabindex="0"
             :loading="renewals.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >
@@ -732,6 +741,12 @@ function pageTo(next: number) {
           <UTable
             :data="register.data.value?.items ?? []"
             :columns="registerColumns"
+            :sorting="sorting"
+            :sorting-options="SERVER_SORTING"
+            caption="Application register"
+            role="region"
+            aria-label="Application register"
+            tabindex="0"
             :loading="register.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >
@@ -889,6 +904,12 @@ function pageTo(next: number) {
             <UTable
               :data="bottlenecks.data.value?.items ?? []"
               :columns="bottleneckColumns"
+              :sorting="sorting"
+              :sorting-options="SERVER_SORTING"
+              caption="SCCAs in approval"
+              role="region"
+              aria-label="SCCAs in approval"
+              tabindex="0"
               :loading="bottlenecks.status.value === 'pending'"
               :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
             >

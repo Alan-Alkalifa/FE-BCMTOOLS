@@ -11,6 +11,17 @@ const password = ref('')
 const showPassword = ref(false)
 const busy = ref(false)
 const error = ref<{ title: string, description?: string } | null>(null)
+// A field left empty is named under that field (aria-invalid through UFormField) and gets focus;
+// the error goes as soon as something is typed (design system > Forms > Validation).
+const fieldErrors = ref<{ username?: string, password?: string }>({})
+const usernameInput = useTemplateRef<{ inputRef: HTMLInputElement | null }>('usernameInput')
+const passwordInput = useTemplateRef<{ inputRef: HTMLInputElement | null }>('passwordInput')
+watch(username, () => {
+  fieldErrors.value.username = undefined
+})
+watch(password, () => {
+  fieldErrors.value.password = undefined
+})
 
 const notice = computed(() => {
   if (route.query.signed_out) return { color: 'success' as const, icon: 'i-lucide-circle-check', title: 'You\'ve signed out of BCM Tools.' }
@@ -21,13 +32,23 @@ const notice = computed(() => {
 
 function nextPath() {
   const next = route.query.redirect
-  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/'
+  // Only a path in this app: one leading "/", no backslash (browsers read "/\x" as "//x"), no
+  // control characters or spaces (browsers drop tabs, so "/<TAB>/x" also becomes "//x").
+  const inApp = typeof next === 'string'
+    && /^\/(?![/\\])/.test(next)
+    && !/[\\\s]/.test(next)
+    && !Array.from(next).some((char) => char < ' ' || char === '\x7F')
+  return inApp ? next : '/'
 }
 
 async function onSubmit() {
   error.value = null
-  if (!username.value.trim() || !password.value) {
-    error.value = { title: 'Enter your ID and password.' }
+  fieldErrors.value = {
+    username: username.value.trim() ? undefined : 'Enter your ID (your email address).',
+    password: password.value ? undefined : 'Enter your password.',
+  }
+  if (fieldErrors.value.username || fieldErrors.value.password) {
+    (fieldErrors.value.username ? usernameInput : passwordInput).value?.inputRef?.focus()
     return
   }
   busy.value = true
@@ -46,6 +67,8 @@ async function onSubmit() {
       error.value = { title: 'Couldn\'t sign in', description: 'The server did not answer. Try again, or contact the IT Service Desk if it keeps happening.' }
     }
     password.value = ''
+    // Ready for the next attempt; the alert above (role="alert") is read out.
+    passwordInput.value?.inputRef?.focus()
   } finally {
     busy.value = false
   }
@@ -59,6 +82,7 @@ async function onSubmit() {
   >
     <UAlert
       v-if="error"
+      role="alert"
       color="error"
       variant="subtle"
       icon="i-lucide-circle-alert"
@@ -67,6 +91,7 @@ async function onSubmit() {
     />
     <UAlert
       v-else-if="notice"
+      role="status"
       :color="notice.color"
       variant="subtle"
       :icon="notice.icon"
@@ -82,11 +107,16 @@ async function onSubmit() {
         label="ID"
         name="username"
         help="Your email address."
+        :error="fieldErrors.username"
       >
         <UInput
+          ref="usernameInput"
           v-model="username"
           type="email"
           autocomplete="username"
+          spellcheck="false"
+          enterkeyhint="next"
+          required
           icon="i-lucide-at-sign"
           size="lg"
           placeholder="name@cimbniaga.co.id"
@@ -97,6 +127,7 @@ async function onSubmit() {
       <UFormField
         label="Password"
         name="password"
+        :error="fieldErrors.password"
       >
         <template #hint>
           <ULink
@@ -106,10 +137,16 @@ async function onSubmit() {
             Forgot password?
           </ULink>
         </template>
+        <!-- spellcheck off: "Show password" makes it plain text, which a browser's enhanced
+             spell check would otherwise send to its spelling service. -->
         <UInput
+          ref="passwordInput"
           v-model="password"
           :type="showPassword ? 'text' : 'password'"
           autocomplete="current-password"
+          spellcheck="false"
+          enterkeyhint="done"
+          required
           icon="i-lucide-lock"
           size="lg"
           class="w-full"
@@ -121,7 +158,7 @@ async function onSubmit() {
               variant="link"
               size="sm"
               :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-              :aria-label="showPassword ? 'Hide password' : 'Show password'"
+              aria-label="Show password"
               :aria-pressed="showPassword"
               @click="showPassword = !showPassword"
             />

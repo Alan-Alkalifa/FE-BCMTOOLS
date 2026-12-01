@@ -35,9 +35,10 @@ const year = new Date().getFullYear()
       </div>
 
       <div class="relative max-w-md space-y-6">
-        <h2 class="text-4xl font-semibold tracking-tight">
+        <!-- Brand text, not a heading: the card's h1 is the page's first and only top heading. -->
+        <p class="text-4xl font-semibold tracking-tight">
           BCM Tools
-        </h2>
+        </p>
         <p class="text-lg text-white/85">
           Plan, test and maintain business continuity across CIMB Niaga.
         </p>

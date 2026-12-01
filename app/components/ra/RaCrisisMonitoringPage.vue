@@ -41,7 +41,7 @@ const hazardBars = computed(() => (data.value?.by_hazard ?? [])
   .filter((row) => row.total)
   .map((row) => ({ label: row.hazard.short_name, value: row.total })))
 const hazardSummary = computed(() => {
-  const top = [...hazardBars.value].sort((a, b) => b.value - a.value)[0]
+  const top = hazardBars.value.toSorted((a, b) => b.value - a.value)[0]
   return top ? `${top.label} the most: ${top.value}.` : ''
 })
 

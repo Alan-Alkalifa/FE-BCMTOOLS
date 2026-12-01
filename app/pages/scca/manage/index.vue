@@ -17,7 +17,7 @@ function asCategory(value: unknown): SccaCategory | undefined {
     : undefined
 }
 
-const { query: sortQuery, header: sortable } = useTableSort(['due_date', 'updated_at'])
+const { query: sortQuery, header: sortable, isSorted, sorting } = useTableSort(['due_date', 'updated_at'], { ariaSort: true })
 
 /** Manage is for drafts (including rejected ones). Submitted SCCAs live in Approval and Monitoring. */
 const query = computed<SccaListQuery>(() => ({
@@ -76,9 +76,10 @@ const { data, status, error, refresh } = useSccaAssessments(query)
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !data.value)
 
 function column(key: string, label: string, cls = ''): TableColumn<SccaAssessmentSummary> {
-  return { accessorKey: key, header: sortable(label, key), meta: { class: { th: cls, td: cls } } }
+  return { accessorKey: key, header: sortable(label, key), enableSorting: isSorted(key), meta: { class: { th: cls, td: cls } } }
 }
-const columns: TableColumn<SccaAssessmentSummary>[] = [
+// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
+const columns = computed<TableColumn<SccaAssessmentSummary>[]>(() => [
   column('ref_no', 'Current SCCA ref. no.', 'min-w-40'),
   column('application_name', 'Application name', 'min-w-40'),
   column('application_code', 'Application code', 'min-w-32'),
@@ -92,7 +93,7 @@ const columns: TableColumn<SccaAssessmentSummary>[] = [
   { accessorKey: 'next_step', header: 'Next step', meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
   column('updated_at', 'Last saved', 'min-w-32'),
   { id: 'actions', header: '' },
-]
+])
 const ROLE_LABEL = { assessor: 'Assessor', contributor: 'Contributor', directorate: 'Directorate (view)' } as const
 
 function rowActions(row: SccaAssessmentSummary): DropdownMenuItem[] {
@@ -205,6 +206,12 @@ function openRow(_event: Event, row: { original: SccaAssessmentSummary }) {
       <UTable
         :data="data?.items ?? []"
         :columns="columns"
+        :sorting="sorting"
+        :sorting-options="SERVER_SORTING"
+        caption="SCCAs you assess or contribute to"
+        role="region"
+        aria-label="SCCAs you assess or contribute to"
+        tabindex="0"
         :loading="status === 'pending'"
         class="cursor-pointer"
         :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4' }"

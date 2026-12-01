@@ -13,3 +13,5 @@ public/version.json
 !.env.example.*
 .vercel
 dev-plan
+# graphify knowledge graph: each developer builds it locally with /graphify .
+graphify-out/

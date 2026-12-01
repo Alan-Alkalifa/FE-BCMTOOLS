@@ -282,13 +282,13 @@ const levelSummary = computed(() => {
 })
 const monthSummary = computed(() => {
   const total = monthPoints.value.reduce((sum, row) => sum + row.value, 0)
-  const top = [...monthPoints.value].sort((a, b) => b.value - a.value)[0]
+  const top = monthPoints.value.toSorted((a, b) => b.value - a.value)[0]
   return top && total ? `${plural(total, 'RA')} approved in the last 12 months. The most in ${formatMonth(top.month)} (${formatNumber(top.value, 0)}).` : ''
 })
 /** One decimal once any step averages a day or more, else two (as SCCA's). */
 const stepDigits = computed(() => (stepRows.value.some((row) => (row.average_working_days ?? 0) >= 1) ? 1 : 2))
 const stepSummary = computed(() => {
-  const slowest = [...stepRows.value].sort((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
+  const slowest = stepRows.value.toSorted((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
   const approvals = stepRows.value.reduce((sum, row) => sum + row.approvals, 0)
   return slowest ? `Slowest step: ${stepShort(slowest)}, ${formatNumber(slowest.average_working_days, stepDigits.value)} working days on average, over ${plural(approvals, 'approval')}.` : ''
 })
