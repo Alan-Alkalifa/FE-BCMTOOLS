@@ -1,6 +1,6 @@
 import posthog from 'posthog-js'
 import type { PostHog } from 'posthog-js'
-import { redactEvent, redactSecrets } from '~/utils/redact'
+import { redactEvent, redactNetworkRequest } from '~/utils/redact'
 
 export default defineNuxtPlugin((nuxtApp) => {
   const { public: publicConfig } = useRuntimeConfig()
@@ -29,7 +29,13 @@ export default defineNuxtPlugin((nuxtApp) => {
     before_send: redactEvent,
     session_recording: {
       maskAllInputs: true,
-      maskCapturedNetworkRequestFn: (request) => ({ ...request, name: redactSecrets(request.name) }),
+      // "Capture network payloads" can be switched on in PostHog's project settings without a
+      // deploy; an explicit false here wins over it (posthog-js). API answers carry the CSRF
+      // token (/api/me), people's details and sealed passwords: only the method, URL and timing
+      // of a request may be recorded.
+      recordHeaders: false,
+      recordBody: false,
+      maskCapturedNetworkRequestFn: (request) => redactNetworkRequest(request),
     },
     logs: {
       serviceName: 'bcm-frontend',

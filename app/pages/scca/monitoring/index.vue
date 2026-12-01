@@ -220,16 +220,16 @@ function plural(count: number, one: string, many = `${one}s`) {
 
 const categorySummary = computed(() => {
   const total = categoryBars.value.reduce((sum, row) => sum + row.value, 0)
-  const top = [...categoryBars.value].sort((a, b) => b.value - a.value)[0]
+  const top = categoryBars.value.toSorted((a, b) => b.value - a.value)[0]
   return top && total ? `${plural(total, 'application')} with a final SCCA; the most are ${top.label} (${formatNumber(top.value, 0)}).` : ''
 })
 const monthSummary = computed(() => {
   const total = monthPoints.value.reduce((sum, row) => sum + row.value, 0)
-  const top = [...monthPoints.value].sort((a, b) => b.value - a.value)[0]
+  const top = monthPoints.value.toSorted((a, b) => b.value - a.value)[0]
   return top && total ? `${plural(total, 'SCCA')} finalised in ${plural(monthPoints.value.length, 'month')}; the busiest was ${formatMonth(top.month)} (${formatNumber(top.value, 0)}).` : ''
 })
 const stepSummary = computed(() => {
-  const slowest = [...stepRows.value].sort((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
+  const slowest = stepRows.value.toSorted((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
   const approvals = stepRows.value.reduce((sum, row) => sum + row.approvals, 0)
   return slowest ? `Slowest step: ${signoffRoleLabel(slowest.step, true)}, ${formatNumber(slowest.average_working_days, stepDigits.value)} working days on average, over ${plural(approvals, 'approval')}.` : ''
 })

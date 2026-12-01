@@ -78,7 +78,7 @@ function eventLook(action: string) {
   return { icon: look.icon, tone: TONES[look.tone] }
 }
 
-const history = computed(() => [...props.assessment.events].reverse())
+const history = computed(() => props.assessment.events.toReversed())
 
 function emailNote(result: SccaApprovalResult, who: string) {
   return result.email_sent ? `${who} has been emailed.` : `The email to ${who} could not be sent; please let them know.`

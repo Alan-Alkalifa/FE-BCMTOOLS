@@ -72,7 +72,7 @@ function move(index: number, by: -1 | 1) {
 /** A step changed to sign while the building waits for approval goes to the top (and back). */
 function setCondition(index: number, condition: RaStepCondition) {
   draft.value[index]!.condition = condition
-  draft.value = [...draft.value].sort((a, b) => pendingFirst(a) - pendingFirst(b))
+  draft.value = draft.value.toSorted((a, b) => pendingFirst(a) - pendingFirst(b))
 }
 
 function add() {

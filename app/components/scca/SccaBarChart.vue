@@ -24,7 +24,7 @@ const props = withDefaults(defineProps<{
 const format = (value: number) => `${formatNumber(value, props.digits) ?? '0'}${props.unit}`
 
 // Top to bottom in the order given: ECharts draws category axes from the bottom up.
-const ordered = computed(() => [...props.items].reverse())
+const ordered = computed(() => props.items.toReversed())
 
 const option = computed<EChartsOption>(() => ({
   aria: { enabled: true },
