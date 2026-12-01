@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -18,7 +18,7 @@ COPY . .
 RUN npm run build \
  && printf '{"version": "%s"}\n' "$APP_VERSION" > .output/public/version.json
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS prod
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS prod
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/.output/public /usr/share/nginx/html
 EXPOSE 8080
