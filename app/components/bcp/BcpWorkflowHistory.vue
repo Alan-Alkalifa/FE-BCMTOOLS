@@ -9,6 +9,16 @@ function section(code: string | undefined) {
   const condition = props.plan.conditions.find((item) => item.code === code)
   return condition ? condition.title.split(':')[0]?.trim() || condition.title : code
 }
+function step(code: string | undefined) {
+  return props.plan.signoffs.find((item) => item.code === code)?.title ?? code ?? ''
+}
+/** Reminders, escalations and review notices (BCP Monitoring and the automatic run). */
+function notice(event: BcpEventRow) {
+  const { kind, days_left: daysLeft } = event.detail
+  if (kind === 'overdue') return 'Overdue review notice sent'
+  if (kind === 'manual') return 'Review reminder sent'
+  return `Review notice sent · due in ${daysLeft ?? '?'} days`
+}
 function activity(event: BcpEventRow) {
   switch (event.action) {
     case 'created': return 'Created'
@@ -30,6 +40,9 @@ function activity(event: BcpEventRow) {
     case 'template_filled': return 'Template tabs filled from the BIA and configuration'
     case 'image_added': return 'Image uploaded'
     case 'image_removed': return 'Image removed'
+    case 'reminded': return `${event.detail.auto ? 'Automatic reminder' : 'Reminder'} sent · ${step(event.detail.step)}`
+    case 'escalated': return `Escalated to BCM · ${step(event.detail.step)} (${event.detail.working_days ?? '?'} working days)`
+    case 'renewal_notice': return notice(event)
     default: return event.action.replaceAll('_', ' ')
   }
 }
