@@ -84,6 +84,7 @@ function toggle(question: SccaConfigQuestion, rating: number, on: boolean | 'ind
     </div>
     <UAlert
       v-if="error"
+      role="alert"
       color="error"
       variant="subtle"
       icon="i-lucide-circle-alert"
