@@ -198,6 +198,7 @@ async function onSubmit() {
     <div class="min-w-0 space-y-6">
       <UAlert
         v-if="formError"
+        role="alert"
         color="error"
         variant="subtle"
         icon="i-lucide-circle-alert"

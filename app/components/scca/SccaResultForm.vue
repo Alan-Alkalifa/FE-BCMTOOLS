@@ -168,23 +168,24 @@ const saving = useSccaSaving()
 async function onSubmit() {
   formError.value = null
   if (saving) saving.value = true
+  // Fixed steps are set by BCM; they are not sent. `shown` maps a sent row back to its place on
+  // screen, so an error on `signoffs.N` lands under the right step.
+  const shown = state.signoffs.flatMap((row, index) => stepOf(row.role)?.signer_mode === 'fixed' ? [] : [index])
   try {
     const saved = await sccaApi.update(props.assessment.id, {
       override_type: state.override_type === 'none' ? null : state.override_type,
       override_category: state.override_type === 'none' ? null : state.override_category ?? null,
       justification: state.justification.trim() || null,
       cim_ref_no: state.cim_ref_no.trim() || null,
-      // Fixed steps are set by BCM; they are not sent.
-      signoffs: state.signoffs
-        .filter((row) => stepOf(row.role)?.signer_mode !== 'fixed')
-        .map((row) => ({ role: row.role, user_id: row.user_id })),
+      signoffs: shown.map((index) => ({ role: state.signoffs[index]!.role, user_id: state.signoffs[index]!.user_id })),
     })
     emit('saved', saved)
     nextTick(reset)
     toast.add({ title: 'Result saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (error) {
-    form.value?.setErrors(apiFieldErrors(error))
-    formError.value = apiErrorText(error)
+    const errors = renumberSignoffErrors(apiFieldErrors(error), shown)
+    form.value?.setErrors(errors)
+    formError.value = apiErrorText(error, errors)
   } finally {
     if (saving) saving.value = false
   }
@@ -202,6 +203,7 @@ async function onSubmit() {
   >
     <UAlert
       v-if="formError"
+      role="alert"
       color="error"
       variant="subtle"
       icon="i-lucide-circle-alert"

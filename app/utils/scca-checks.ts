@@ -103,6 +103,13 @@ export function sccaMissing(assessment: SccaAssessment, config?: SccaConfig | nu
     .filter((step) => !assessment.signoffs.some((row) => row.role === step.code && row.user_id))
     .map((step) => step.short)
   if (unassigned.length) missing.result.push(`Sign-off user for: ${unassigned.join(', ')}`)
+  // Nobody signs their own SCCA (the API refuses it too): the assessor and contributor need
+  // someone else on every step.
+  const editors = new Set([assessment.assessor_user?.id, assessment.contributor?.id].filter(Boolean))
+  const own = steps
+    .filter((step) => assessment.signoffs.some((row) => row.role === step.code && !row.skipped && row.user_id && editors.has(row.user_id)))
+    .map((step) => step.short)
+  if (own.length) missing.result.push(`Someone other than the assessor or contributor to sign: ${own.join(', ')}`)
   return missing
 }
 

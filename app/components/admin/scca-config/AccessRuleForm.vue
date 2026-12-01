@@ -92,6 +92,7 @@ async function save() {
       >
         <UAlert
           v-if="errors.form || errors.rule"
+          role="alert"
           color="error"
           variant="subtle"
           icon="i-lucide-circle-alert"
