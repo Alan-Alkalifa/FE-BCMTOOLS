@@ -609,6 +609,7 @@ async function onSubmit() {
               :disabled="!canSetContributor || noReason"
               aria-label="Contributor (IT support)"
               permission="scca.access"
+              filters
             />
           </UFormField>
           <UFormField

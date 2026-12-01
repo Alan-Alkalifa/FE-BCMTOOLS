@@ -102,6 +102,7 @@ async function save() {
             v-model="userId"
             permission="bianca.access"
             aria-label="New approver"
+            filters
           />
         </UFormField>
         <UFormField

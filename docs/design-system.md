@@ -40,6 +40,7 @@ The visual and interaction rules for BCM Tools, CIMB Niaga's internal Business C
   - [Buttons and links](#buttons-and-links)
   - [Forms](#forms)
   - [Data tables](#data-tables)
+  - [User search with filters](#user-search-with-filters)
   - [Feedback](#feedback)
   - [Loading states](#loading-states)
   - [Status badges](#status-badges)
@@ -306,6 +307,136 @@ Use `UTable` (TanStack Table under the hood). The app config makes every table c
 | Error | `UAlert color="error"` above the table with a "Try again" button; keep the last good data visible if there is any |
 | Missing values | `—`, never blank or `null` |
 | Dates and numbers | Through `format.ts` |
+
+### User search with filters
+
+Finding a person among thousands: the search narrows by six filters, always in this order: **Directorate**, **Sub-directorate**, **Group**, **Province**, **City**, **District** (the HR file's fields). Don't build your own dropdowns for these.
+
+| You are building | Use | You get |
+|---|---|---|
+| A field that picks one user | `<UserPicker filters>` | The picker, a **Filters** button with the number of active filters, and the filters in a popover |
+| A list or table of your own that is narrowed by these fields | `<UserFilters>` | The six dropdowns, the count and **Clear filters** |
+| Your own controls over the same data | `useUserFilters()` | The picks, the values of each list and the query parameters, with no layout |
+
+Filters are on in the approver and signer pickers: RA signers (`RaSignerSelect`), RA **Change the signer**, SCCA and BIA **Reassign** dialogs, and the SCCA form's Contributor and Business stakeholder.
+
+#### How the lists behave
+
+- Each list holds what still finds someone with the **other** picks: a Directorate narrows Sub-directorate and Group, a Province narrows City and District, and a later pick narrows the earlier lists too. To move to another Directorate, set Sub-directorate back to *All sub-directorates* first, or **Clear filters**.
+- When an earlier filter of a chain changes (Directorate → Sub-directorate → Group; Province → City → District), a later pick that its list no longer holds is cleared. This happens when picks are made faster than the lists refresh, or when your code changes the v-model.
+- Each dropdown has a search box and an *All …* item that clears it. A list with nothing to pick is disabled and says so under it (*No districts yet*: the HR file has no District column yet).
+- A search that is cut short says *Showing 20 of 134. Narrow with the filters.*
+
+#### The v-model
+
+One object of the picked values, keyed by the API's query parameters. A filter that isn't picked is left out. The object is replaced on each change, never changed in place, so a plain `watch` sees it.
+
+```ts
+import type { UserFilterValues } from '~/composables/useUserFilters'
+
+const filters = ref<UserFilterValues>({})
+// { directorate?, sub_directorate?, org_group?, province?, city?, district? }
+```
+
+#### `<UserPicker>`
+
+| Prop | Type | Default | |
+|---|---|---|---|
+| `v-model` | `number \| null` | | The picked user's id |
+| `filters` | `boolean` | `false` | Adds the Filters button. Ignored (no button) when `endpoint` isn't `/api/users` |
+| `permission` | `string` | | Only users holding it; passed to the search and the lists |
+| `levels` | `string[]` | | Only these organization levels; passed to the search and the lists |
+| `selected` | `PickedUser \| null` | `null` | Names the current value before a search returns it |
+| `placeholder`, `ariaLabel`, `disabled` | | | As on any select; `disabled` disables the Filters button too |
+| `endpoint` | `string` | `/api/users` | Another search with the same answer shape |
+
+Events: `update:modelValue` (the id) and `pick` (the user, or `null` when cleared).
+
+#### `<UserFilters>`
+
+| Prop | Type | Default | |
+|---|---|---|---|
+| `v-model` | `UserFilterValues` | `{}` | The picks |
+| `permission` | `string` | | The lists count only users holding it |
+| `levels` | `string[]` | | The lists count only these organization levels |
+| `layout` | `'inline' \| 'stacked'` | `'stacked'` | `inline` for a row above a table, `stacked` in a popover or a side column |
+| `disabled` | `boolean` | `false` | Disables the dropdowns and **Clear filters** |
+
+Event: `update:modelValue`.
+
+`<UserFilterField>` is the wrapper behind `UserPicker filters`: put it around a picker of your own (`v-model` the picks; props `enabled`, `permission`, `levels`, `disabled`, `subject`) and send `userFilterQuery(picks)` with your search.
+
+#### `useUserFilters(options)`
+
+Options, all optional: `values` (a `Ref` the picks live in, e.g. a v-model; its own otherwise), `permission` and `levels` (values, refs or getters) and `debounce` (milliseconds, 250). The lists are read once per combination of picks, and a read that is overtaken is cancelled. It has no events.
+
+| Returns | |
+|---|---|
+| `values` | The picks (`UserFilterValues`), writable |
+| `query` | The picks as query parameters, for your own request |
+| `lists` | `{ directorates, sub_directorates, groups, provinces, cities, districts }`, `null` before the first answer |
+| `pending`, `failed` | The lists are being read, or could not be |
+| `activeCount` | How many filters are picked |
+| `set(key, value)`, `clear()`, `reload()` | Pick or clear one, clear all, read the lists again |
+
+`userFilterQuery(values)` and `userSearchHint(shown, total)` are exported by the same file; `USER_FILTERS` holds the keys, labels and hints in order.
+
+#### API
+
+`GET /api/users` (needs `scca.access`, `ra.access`, `ra_branch.access`, `bianca.access`, `bianca.config.manage` or `admin.users.manage`) answers `{ items, total }`: the first 20 active users by name, and how many match.
+
+| Parameter | |
+|---|---|
+| `q` | Part of the name, email, ID, NIP, department or division |
+| `permission` | Users holding this permission code |
+| `levels` | Organization levels, comma-separated (`D-1,D-2`) |
+| `directorate`, `sub_directorate`, `org_group`, `province`, `city`, `district` | Exact values; all must match |
+
+Item fields: `id`, `display_name`, `email`, `job_title`, `department`, `mobile_phone`, `division`, `directorate`, `org_level`, `sub_directorate`, `org_group`, `province`, `city`, `district`. The last five and `total` are newer than the rest: treat them as optional.
+
+`GET /api/users/filter-options` takes the same parameters except `q`, with the same permissions, and answers `{ directorates: [], sub_directorates: [], groups: [], provinces: [], cities: [], districts: [] }`: sorted values as stored, each list from the users who match every other pick.
+
+#### Examples
+
+A picker with filters:
+
+```vue
+<UFormField label="New approver" name="user_id" required>
+  <UserPicker v-model="userId" permission="scca.access" aria-label="New approver" filters />
+</UFormField>
+```
+
+Filters above your own table (your endpoint must accept the six parameters):
+
+```vue
+<script setup lang="ts">
+import type { UserFilterValues } from '~/composables/useUserFilters'
+
+const filters = ref<UserFilterValues>({})
+const query = computed(() => userFilterQuery(filters.value))
+const { data, status } = useFetch<{ items: { name: string }[] }>('/api/my-feature/people', { query })
+</script>
+
+<template>
+  <UCard :ui="{ body: 'p-0 sm:p-0' }">
+    <UserFilters v-model="filters" layout="inline" class="border-b border-default p-4" />
+    <UTable :data="data?.items ?? []" :loading="status === 'pending'" />
+  </UCard>
+</template>
+```
+
+Filters restricted to a permission (the lists hold only places and units with someone who may sign an RA, at D-1 or D-2):
+
+```vue
+<UserFilters v-model="filters" permission="ra.access" :levels="['D-1', 'D-2']" />
+```
+
+The same without the component:
+
+```ts
+const { values, lists, query, set } = useUserFilters({ permission: 'ra.access' })
+set('province', 'DKI Jakarta') // query.value is { province: 'DKI Jakarta' }
+```
 
 ### Feedback
 

@@ -31,6 +31,7 @@ export interface AdminUser {
   org_level: string | null
   city: string | null
   province: string | null
+  district?: string | null
   supervisor_nip: string | null
   supervisor_name: string | null
   supervisor_email: string | null
@@ -62,6 +63,7 @@ export interface AdminUserInput {
   org_level?: string | null
   city?: string | null
   province?: string | null
+  district?: string | null
   supervisor_nip?: string | null
   supervisor_name?: string | null
   supervisor_email?: string | null

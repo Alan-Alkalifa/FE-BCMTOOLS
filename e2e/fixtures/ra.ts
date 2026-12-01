@@ -11,6 +11,7 @@ import LOCATION from './ra/location.json' with { type: 'json' }
 import BRANCH_RAW from './ra/branch-assessment.json' with { type: 'json' }
 import BRANCH_FORMULA from './ra/branch-formula.json' with { type: 'json' }
 import BRANCH_LOCATION_RAW from './ra/branch-location.json' with { type: 'json' }
+import { mockUserSearch } from './users'
 
 export const BRANCH_ID = 11
 export const BRANCH_ASSESSMENT_ID = 12
@@ -420,10 +421,7 @@ export async function mockRa(
   await page.route('**/api/ra/regions', (route) => route.fulfill({ json: { items: options.regions ? REGION_DIRECTORY : [] } }))
   // The building form's organization lists (the user master's values).
   await page.route('**/api/ra/org-values', (route) => route.fulfill({ json: ORG_VALUES }))
-  await page.route('**/api/users**', (route) => {
-    const term = (new URL(route.request().url()).searchParams.get('q') ?? '').toLowerCase()
-    return route.fulfill({ json: { items: USERS.filter((user) => user.display_name.toLowerCase().includes(term)) } })
-  })
+  await mockUserSearch(page, USERS)
   // Map tiles: a blank 1x1 PNG from a local path, so tests never reach a real tile server.
   await page.route('**/api/ra/map-settings', (route) =>
     route.fulfill({ json: { tile_url: '/e2e-tiles/{z}/{x}/{y}.png', attribution: 'Test tiles', max_zoom: 19, waqi_enabled: false } }),
