@@ -281,14 +281,18 @@ export interface RaWaqiSettingsInput {
   threshold: number
 }
 
-/** Sites configuration > Emergency places: OpenStreetMap's nearby hospitals, police and fire
- *  stations, and today's lookups against the server's daily limit. */
+/** Sites configuration > Emergency places: the nearby hospitals, police and fire stations, who
+ *  gives them, and today's calls against the server's daily limit. */
 export interface RaNearbyEmergencySettings {
   enabled: boolean
   radius_km: number
   per_kind: number
   daily_limit: number
   calls_today: number
+  /** "Geoapify" or the Overpass fallback (optional: an older backend). */
+  source?: string
+  /** Whether the server has a Geoapify key (never the key). */
+  key_set?: boolean
 }
 
 export type RaNearbyEmergencySettingsInput = Pick<RaNearbyEmergencySettings, 'enabled' | 'radius_km' | 'per_kind'>

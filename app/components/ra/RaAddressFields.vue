@@ -5,8 +5,9 @@ import type { RaPostalVillage, RaRegion, RaVillage } from '~/composables/useRaLo
  * A building's Province, City, District and Zip code, picked from Indonesia's region list: each
  * list follows the one before it, and changing one clears the ones after it. A zip code can be
  * typed first: it fills the other three when it is in one district, and asks which when it spans
- * several. A saved text that isn't in the list stays as it is until one is picked. When the list
- * can't be reached, the four are plain text boxes, so a building can still be saved.
+ * several. A saved text that isn't in the list stays as it is until one is picked. While a list is
+ * read, the field and its dropdown say which. When the list can't be reached, the four are plain
+ * text boxes, so a building can still be saved.
  *
  * The root is four form fields (and their notes) for the parent's two-column grid.
  */
@@ -34,7 +35,10 @@ const regencies = ref<RaRegion[]>([])
 const districts = ref<RaRegion[]>([])
 const villages = ref<RaVillage[]>([])
 const failed = ref(false)
-const loading = ref(false)
+/** The lists being read. */
+const busy = reactive({ province: true, city: false, district: false, zip: false })
+/** The typed zip code being looked up. */
+const looking = ref<string | null>(null)
 
 const same = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase()
 /** The code picked, or the code of the list's entry with exactly the saved name. */
@@ -47,18 +51,21 @@ const regencyCode = computed(() => (provinceCode.value ? codeOf(regencies.value,
 const districtCode = computed(() => (regencyCode.value ? codeOf(districts.value, model.value.district, model.value.district_code) : null))
 
 /** Reads a list for the picked parent; an answer for an earlier parent is dropped. */
-function follow<T>(parent: () => string | null, target: Ref<T[]>, read: (code: string) => Promise<T[]>) {
+function follow<T>(list: keyof typeof busy, parent: () => string | null, target: Ref<T[]>, read: (code: string) => Promise<T[]>) {
   let latest = 0
   async function load() {
     const mine = ++latest
     const code = parent()
     target.value = []
+    busy[list] = Boolean(code)
     if (!code) return
     try {
       const found = await read(code)
       if (mine === latest) target.value = found
     } catch {
       if (mine === latest) failed.value = true
+    } finally {
+      if (mine === latest) busy[list] = false
     }
   }
   watch(parent, load, { immediate: true })
@@ -66,25 +73,50 @@ function follow<T>(parent: () => string | null, target: Ref<T[]>, read: (code: s
 }
 
 async function loadProvinces() {
-  loading.value = true
+  busy.province = true
   try {
     provinces.value = await raLookupApi.provinces()
   } catch {
     failed.value = true
   } finally {
-    loading.value = false
+    busy.province = false
   }
 }
 onMounted(loadProvinces)
-const loadRegencies = follow(() => provinceCode.value, regencies, raLookupApi.regencies)
-const loadDistricts = follow(() => regencyCode.value, districts, raLookupApi.districts)
-const loadVillages = follow(() => districtCode.value, villages, raLookupApi.villages)
+const loadRegencies = follow('city', () => provinceCode.value, regencies, raLookupApi.regencies)
+const loadDistricts = follow('district', () => regencyCode.value, districts, raLookupApi.districts)
+const loadVillages = follow('zip', () => districtCode.value, villages, raLookupApi.villages)
 
 async function retry() {
   failed.value = false
   await loadProvinces()
   await Promise.all([loadRegencies(), loadDistricts(), loadVillages()])
 }
+
+// --- what is being loaded ------------------------------------------------------------------------
+
+/** What each field waits for, in words; null when it doesn't. A saved place also waits for the
+ *  lists above it, which tell its parent's code. */
+const waiting = computed(() => {
+  const { province, city, district } = model.value
+  const cities = busy.city || Boolean(!provinceCode.value && city && busy.province)
+  const areas = busy.district || Boolean(!regencyCode.value && district && (busy.province || busy.city))
+  let zip: string | null = busy.zip ? `Loading zip codes of ${district}…` : null
+  if (looking.value) zip = `Looking up zip code ${looking.value}…`
+  return {
+    province: busy.province ? 'Loading provinces…' : null,
+    city: cities ? `Loading cities of ${province}…` : null,
+    district: areas ? `Loading districts of ${city}…` : null,
+    zip_code: zip,
+  }
+})
+// Brief waits show no spinner (docs/design-system.md, "Loading states").
+const slow = reactive({
+  province: useDelayedLoading(() => waiting.value.province !== null),
+  city: useDelayedLoading(() => waiting.value.city !== null),
+  district: useDelayedLoading(() => waiting.value.district !== null),
+  zip_code: useDelayedLoading(() => waiting.value.zip_code !== null),
+})
 
 // --- the three places --------------------------------------------------------------------------
 
@@ -101,30 +133,33 @@ const fields = computed(() => {
     list.length && name && !code ? 'Pick it from the list.' : undefined
   return [
     {
-      name: 'province',
+      name: 'province' as const,
       label: 'Province',
       ...select(provinces.value, province, provinceCode.value),
       disabled: !provinces.value.length,
-      placeholder: loading.value ? 'Loading…' : 'Choose the province',
+      placeholder: waiting.value.province ?? 'Choose the province',
       help: unmatched(provinces.value, province, provinceCode.value),
+      empty: 'No provinces found.',
       search: { 'placeholder': 'Search…', 'aria-label': 'Search province' },
     },
     {
-      name: 'city',
+      name: 'city' as const,
       label: 'City',
       ...select(regencies.value, city, regencyCode.value),
       disabled: !provinceCode.value,
-      placeholder: 'Choose the city',
+      placeholder: waiting.value.city ?? 'Choose the city',
       help: provinceCode.value ? unmatched(regencies.value, city, regencyCode.value) : 'Choose the province first.',
+      empty: 'No cities found.',
       search: { 'placeholder': 'Search…', 'aria-label': 'Search city' },
     },
     {
-      name: 'district',
+      name: 'district' as const,
       label: 'District',
       ...select(districts.value, district, districtCode.value),
       disabled: !regencyCode.value,
-      placeholder: 'Choose the district',
+      placeholder: waiting.value.district ?? 'Choose the district',
       help: regencyCode.value ? unmatched(districts.value, district, districtCode.value) : 'Choose the city first.',
+      empty: 'No districts found.',
       search: { 'placeholder': 'Search…', 'aria-label': 'Search district' },
     },
   ]
@@ -203,12 +238,15 @@ let asked = 0
 async function lookUpZip(zip: string) {
   const mine = ++asked
   model.value = { ...model.value, zip_code: zip }
+  looking.value = zip
   let found: RaPostalVillage[]
   try {
     found = await raLookupApi.postalCode(zip)
   } catch {
     if (mine === asked) failed.value = true
     return
+  } finally {
+    if (mine === asked) looking.value = null
   }
   if (mine !== asked || model.value.zip_code !== zip) return
   const perDistrict = [...new Map(found.map((village) => [village.district.id, village])).values()]
@@ -294,7 +332,7 @@ function type(field: (typeof TEXT_FIELDS)[number], value: string | number) {
       :key="field.name"
       :label="field.label"
       :name="field.name"
-      :help="field.help"
+      :help="slow[field.name] ? waiting[field.name] ?? undefined : field.help"
       required
     >
       <USelectMenu
@@ -302,17 +340,45 @@ function type(field: (typeof TEXT_FIELDS)[number], value: string | number) {
         :items="field.items"
         value-key="value"
         :disabled="field.disabled"
+        :loading="slow[field.name]"
         :placeholder="field.placeholder"
         :search-input="field.search"
         :aria-label="field.label"
         class="w-full"
         @update:model-value="(value: string | undefined) => pick(field.name, value)"
-      />
+      >
+        <template #empty="{ searchTerm }">
+          <LoadingStatus
+            v-if="waiting[field.name]"
+            class="justify-center"
+          >
+            {{ waiting[field.name] }}
+          </LoadingStatus>
+          <template v-else>
+            {{ searchTerm ? `No match for “${searchTerm}”.` : field.empty }}
+          </template>
+        </template>
+        <!-- A saved place is listed while its list is still on the way. -->
+        <template
+          v-if="waiting[field.name] && field.items.length"
+          #content-bottom
+        >
+          <LoadingStatus class="border-t border-default px-2.5 py-1.5 text-xs text-muted">
+            {{ waiting[field.name] }}
+          </LoadingStatus>
+        </template>
+      </USelectMenu>
+      <template
+        v-if="slow[field.name]"
+        #help
+      >
+        <LoadingStatus>{{ waiting[field.name] }}</LoadingStatus>
+      </template>
     </UFormField>
     <UFormField
       label="Zip code"
       name="zip_code"
-      :help="zipHelp"
+      :help="slow.zip_code ? waiting.zip_code ?? undefined : zipHelp"
       required
     >
       <USelectMenu
@@ -321,12 +387,42 @@ function type(field: (typeof TEXT_FIELDS)[number], value: string | number) {
         :items="zipItems"
         value-key="value"
         :filter-fields="['label', 'description']"
+        :loading="slow.zip_code"
         :placeholder="districtCode ? 'Choose the zip code' : 'Type a zip code'"
         :search-input="ZIP_SEARCH"
         aria-label="Zip code"
         class="w-full"
         @update:model-value="pickZip"
-      />
+      >
+        <template #empty="{ searchTerm }">
+          <LoadingStatus
+            v-if="waiting.zip_code"
+            class="justify-center"
+          >
+            {{ waiting.zip_code }}
+          </LoadingStatus>
+          <template v-else-if="!districtCode">
+            Type all five digits to look up a zip code.
+          </template>
+          <template v-else>
+            {{ searchTerm ? `No match for “${searchTerm}”.` : 'No zip codes found.' }}
+          </template>
+        </template>
+        <template
+          v-if="waiting.zip_code && zipItems.length"
+          #content-bottom
+        >
+          <LoadingStatus class="border-t border-default px-2.5 py-1.5 text-xs text-muted">
+            {{ waiting.zip_code }}
+          </LoadingStatus>
+        </template>
+      </USelectMenu>
+      <template
+        v-if="slow.zip_code"
+        #help
+      >
+        <LoadingStatus>{{ waiting.zip_code }}</LoadingStatus>
+      </template>
     </UFormField>
     <div
       v-if="choices.length"

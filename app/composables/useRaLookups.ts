@@ -2,7 +2,7 @@
  * Lookups behind a building's data: the Region and Group of a head office building (from the
  * organization structure), Indonesia's regions for its address (province to postal code, and
  * boundaries; the backend reads emsifa's API Wilayah Indonesia) and the nearest hospitals,
- * police and fire stations in OpenStreetMap.
+ * police and fire stations (OpenStreetMap data, from Geoapify or the public Overpass server).
  */
 import type { RaPin } from '~/composables/useRa'
 
@@ -50,18 +50,26 @@ export interface RaNearbyPlace {
   latitude: number
   longitude: number
   distance_km: number
+  /** What a contact keeps: "osm:node/123", "geoapify:<id>", or "node/123" (an older backend). */
   osm_ref: string
-  url: string
+  /** The place on openstreetmap.org; null when its OpenStreetMap element isn't known. */
+  url: string | null
 }
+
+/** Who answered a lookup, which the credit follows. */
+export type RaNearbySource = 'geoapify' | 'overpass'
 
 export interface RaNearbyEmergency {
   /** False: switched off in Sites configuration. */
   enabled: boolean
+  /** Optional: a backend before Geoapify answers from Overpass. */
+  source?: RaNearbySource
   radius_km: number
   kinds: Record<RaNearbyKind, RaNearbyPlace[]>
 }
 
 export const RA_OSM_COPYRIGHT = 'https://www.openstreetmap.org/copyright'
+export const RA_GEOAPIFY_URL = 'https://www.geoapify.com/'
 
 // The region list hardly changes: each list is asked for once per visit. A failed one is
 // forgotten, so "Try again" asks again.

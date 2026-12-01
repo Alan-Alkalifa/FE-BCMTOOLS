@@ -21,6 +21,7 @@ const formError = ref<string | null>(null)
 
 const pin = ref<RaPin | null>(raPin(props.location))
 const { area, state: areaState } = useRaZipArea(() => props.location.zip_code)
+const areaSlow = useDelayedLoading(() => areaState.value === 'loading')
 const areaNote = computed(() => {
   const zip = props.location.zip_code
   if (areaState.value === 'shown') return `Showing the area of zip code ${zip}.`
@@ -136,8 +137,15 @@ const searchQuery = computed(() => [props.location.name, props.location.address]
           :label="`Map of ${location.name}. Click to place the pin.`"
           height-class="h-[28rem]"
         />
+        <LoadingStatus
+          v-if="areaSlow"
+          class="text-sm text-muted"
+          data-testid="zip-area"
+        >
+          Loading the area of zip code {{ location.zip_code }}…
+        </LoadingStatus>
         <p
-          v-if="areaNote"
+          v-else-if="areaNote"
           role="status"
           class="text-sm text-muted"
           data-testid="zip-area"

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * Sites configuration > Emergency places. The nearby hospitals, police and fire stations a
- * building's emergency contacts start with, from OpenStreetMap: on or off, how far from the
- * building's pin and how many of each. Shows today's lookups against the server's daily limit.
+ * building's emergency contacts start with (OpenStreetMap data): on or off, how far from the
+ * building's pin and how many of each. Shows who gives them (Geoapify, or the public
+ * OpenStreetMap server without a key) and today's calls against the server's daily limit.
  */
 import type { RaNearbyEmergencySettingsInput } from '~/composables/useSitesConfigAdmin'
 
@@ -41,7 +42,7 @@ async function save() {
         Nearby emergency places
       </h2>
       <p class="text-sm text-muted">
-        Hospitals, police and fire stations near a building's pin, from OpenStreetMap, as a starting point for its emergency contacts. The user checks them before saving.
+        Hospitals, police and fire stations near a building's pin, from OpenStreetMap data, as a starting point for its emergency contacts. The user checks them before saving.
       </p>
     </template>
 
@@ -116,8 +117,34 @@ async function save() {
           />
         </UFormField>
       </div>
+      <dl class="space-y-1 text-sm">
+        <div
+          v-if="data.source"
+          class="flex flex-wrap gap-x-2"
+        >
+          <dt class="text-muted">
+            Source in use
+          </dt>
+          <dd>{{ data.source }}</dd>
+        </div>
+        <div
+          v-if="data.key_set !== undefined"
+          class="flex flex-wrap gap-x-2"
+        >
+          <dt class="text-muted">
+            Geoapify
+          </dt>
+          <dd>{{ data.key_set ? 'API key set' : 'No API key (using the public OpenStreetMap server)' }}</dd>
+        </div>
+        <div class="flex flex-wrap gap-x-2">
+          <dt class="text-muted">
+            Used
+          </dt>
+          <dd>{{ formatNumber(data.calls_today, 0) }} of {{ formatNumber(data.daily_limit, 0) }} calls today</dd>
+        </div>
+      </dl>
       <p class="text-sm text-muted">
-        {{ formatNumber(data.calls_today, 0) }} of {{ formatNumber(data.daily_limit, 0) }} lookups used today. Answers are kept 7 days.
+        Answers are kept 7 days. A call that fails doesn't count.
       </p>
       <div
         v-if="editable"
@@ -129,7 +156,7 @@ async function save() {
           :loading="busy"
         />
       </div>
-      <RaOsmCredit />
+      <RaPlacesCredit :source="data.key_set ? 'geoapify' : 'overpass'" />
     </form>
   </UCard>
 </template>

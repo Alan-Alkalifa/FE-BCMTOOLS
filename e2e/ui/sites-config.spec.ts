@@ -66,8 +66,8 @@ async function mockSitesConfig(page: Page, permissions?: string[]) {
     events: 312, first: '2025-11-24T02:00:00Z', history: { held_from: '2026-03-01', done: false, ran_at: '2026-11-24T03:30:00Z', error: null },
     source: 'GDACS (Global Disaster Alert and Coordination System)', source_url: 'https://www.gdacs.org/',
   }
-  // Sites configuration > Emergency places (OpenStreetMap).
-  let nearbyPlaces = { enabled: true, radius_km: 5, per_kind: 3, daily_limit: 100, calls_today: 4 }
+  // Sites configuration > Emergency places (Geoapify, or the Overpass fallback).
+  let nearbyPlaces = { enabled: true, radius_km: 5, per_kind: 3, daily_limit: 1000, calls_today: 4, source: 'Geoapify', key_set: true }
   // Sites configuration > Earthquakes (BMKG).
   let bmkg = { enabled: true, min_magnitude: 5, polled_at: '2026-11-06T06:44:00Z', poll_error: null, stale: false }
   await page.route(/\/api\/ra\/hazard-types/, (route) => route.fulfill({ json: { items: [
@@ -221,7 +221,10 @@ test('the nearby emergency places are switched on, with their radius and places 
   await page.goto('/admin/sites-config?tab=emergency-places')
   const card = page.getByTestId('nearby-emergency-source')
   await expect(card.getByRole('heading', { name: 'Nearby emergency places' })).toBeVisible({ timeout: 60_000 })
-  await expect(card.getByText('4 of 100 lookups used today.')).toBeVisible()
+  await expect(card.getByRole('definition').filter({ hasText: /^Geoapify$/ })).toBeVisible()
+  await expect(card.getByText('API key set', { exact: true })).toBeVisible()
+  await expect(card.getByText('4 of 1.000 calls today')).toBeVisible()
+  await expect(card.getByRole('link', { name: 'Geoapify', exact: true })).toHaveAttribute('href', 'https://www.geoapify.com/')
   await expect(card.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
   await card.getByRole('spinbutton', { name: 'Radius' }).fill('10')
   await card.getByRole('spinbutton', { name: 'Places per kind' }).fill('2')
@@ -231,6 +234,19 @@ test('the nearby emergency places are switched on, with their radius and places 
   expect(calls.filter((call) => call.method === 'PUT').at(-1)).toEqual({
     method: 'PUT', path: '/api/admin/sites-config/nearby-emergency', body: { enabled: false, radius_km: 10, per_kind: 2 },
   })
+})
+
+test('without a Geoapify key the nearby places say they use the public server', async ({ page }) => {
+  await mockSitesConfig(page)
+  await page.route(/\/api\/admin\/sites-config\/nearby-emergency/, (route) => route.fulfill({ json: {
+    enabled: true, radius_km: 5, per_kind: 3, daily_limit: 1000, calls_today: 0, source: 'OpenStreetMap Overpass (no Geoapify key)', key_set: false,
+  } }))
+  await page.goto('/admin/sites-config?tab=emergency-places')
+  const card = page.getByTestId('nearby-emergency-source')
+  await expect(card.getByText('OpenStreetMap Overpass (no Geoapify key)')).toBeVisible({ timeout: 60_000 })
+  await expect(card.getByText('No API key (using the public OpenStreetMap server)')).toBeVisible()
+  await expect(card.getByText('0 of 1.000 calls today')).toBeVisible()
+  await expect(card.getByRole('link', { name: 'Geoapify', exact: true })).toHaveCount(0)
 })
 
 test('without sites.config.manage the nearby places are read-only', async ({ page }) => {

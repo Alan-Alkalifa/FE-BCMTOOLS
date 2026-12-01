@@ -218,12 +218,16 @@ function orgValue(key: OrgField) {
 
 /** Each region's directorates and groups, read once. */
 const officeRegions = reactive<Record<string, RaHeadOfficeOrg>>({})
+const officeReading = reactive<Record<string, boolean>>({})
 async function readOfficeRegion(region: string) {
   if (region && !officeRegions[region]) {
+    officeReading[region] = true
     try {
       officeRegions[region] = await raLookupApi.headOfficeOrg(region)
     } catch {
       // The saved values stay; picking the region again asks again.
+    } finally {
+      officeReading[region] = false
     }
   }
   return officeRegions[region]
@@ -236,6 +240,9 @@ watch([() => state.sub_directorate, fromStructure], ([region, used]) => {
 
 const officeRegionItems = computed(() => withCurrent(structure.value?.sub_directorates ?? [], state.sub_directorate))
 const officeGroupItems = computed(() => withCurrent(officeRegion.value?.groups ?? [], state.org_group))
+const officeGroupWaiting = computed(() =>
+  officeReading[state.sub_directorate] ? `Loading groups of ${state.sub_directorate}…` : null)
+const officeGroupSlow = useDelayedLoading(() => officeGroupWaiting.value !== null)
 const officeGroupHelp = computed(() => {
   if (!state.sub_directorate) return 'Choose the region first.'
   return officeRegion.value && !officeRegion.value.groups.length ? 'This region has no groups.' : undefined
@@ -528,17 +535,24 @@ async function onSubmit() {
                 <UFormField
                   label="Group"
                   name="org_group"
-                  :help="officeGroupHelp"
+                  :help="officeGroupSlow ? officeGroupWaiting ?? undefined : officeGroupHelp"
                 >
                   <USelectMenu
                     :model-value="state.org_group || undefined"
                     :items="officeGroupItems"
                     :disabled="!state.sub_directorate || !officeGroupItems.length"
-                    placeholder="Choose the group"
+                    :loading="officeGroupSlow"
+                    :placeholder="officeGroupWaiting ?? 'Choose the group'"
                     class="w-full"
                     aria-label="Group of the region"
                     @update:model-value="(value: string | null | undefined) => (state.org_group = value ?? '')"
                   />
+                  <template
+                    v-if="officeGroupSlow"
+                    #help
+                  >
+                    <LoadingStatus>{{ officeGroupWaiting }}</LoadingStatus>
+                  </template>
                 </UFormField>
               </div>
             </template>

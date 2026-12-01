@@ -1,7 +1,7 @@
 /**
  * The mocked lookups of a building's data, answering as the backend does: the head office
  * Region and Group (GET /api/ra/org-options), the region list (GET /api/wilayah/*) and the
- * nearby emergency places from OpenStreetMap.
+ * nearby emergency places (Geoapify, or the Overpass fallback).
  */
 import type { Page, Route } from '@playwright/test'
 
@@ -52,27 +52,29 @@ function outline(lat: number, lng: number) {
 
 // --- nearby emergency places -------------------------------------------------------------------
 
-const place = (osm: number, name: string, distance: number, extra: Partial<{ phone: string, address: string }> = {}) => ({
+const place = (element: string, name: string, distance: number, extra: Partial<{ phone: string, address: string, osm_ref: string, url: string | null }> = {}) => ({
   name,
   phone: '',
   address: '',
   latitude: -6.27,
   longitude: 106.72,
   distance_km: distance,
-  osm_ref: `node/${osm}`,
-  url: `https://www.openstreetmap.org/node/${osm}`,
+  osm_ref: `osm:${element}`,
+  url: `https://www.openstreetmap.org/${element}` as string | null,
   ...extra,
 })
 export const NEARBY = {
   enabled: true,
+  source: 'geoapify' as 'geoapify' | 'overpass',
   radius_km: 5,
   kinds: {
     hospital: [
-      place(1, 'RS Pondok Indah', 1.2, { phone: '(021) 765 7525', address: 'Jl. Metro Duta Kav. UE, Jakarta Selatan' }),
-      place(2, 'RS Premier Bintaro', 2.4, { phone: '(021) 762 5500', address: 'Jl. MH Thamrin, Tangerang Selatan' }),
+      place('node/1', 'RS Pondok Indah', 1.2, { phone: '(021) 765 7525', address: 'Jl. Metro Duta Kav. UE, Jakarta Selatan' }),
+      // Without its OpenStreetMap element: known by Geoapify's id, with no page to open.
+      place('node/2', 'RS Premier Bintaro', 2.4, { phone: '(021) 762 5500', address: 'Jl. MH Thamrin, Tangerang Selatan', osm_ref: 'geoapify:51abc', url: null }),
     ],
-    police: [place(3, 'Polsek Pondok Aren', 0.8, { address: 'Jl. Graha Raya' })],
-    fire_brigade: [place(4, 'Pos Damkar Bintaro', 3.1, { phone: '113', address: 'Jl. Boulevard Bintaro' })],
+    police: [place('way/3', 'Polsek Pondok Aren', 0.8, { address: 'Jl. Graha Raya' })],
+    fire_brigade: [place('node/4', 'Pos Damkar Bintaro', 3.1, { phone: '113', address: 'Jl. Boulevard Bintaro' })],
   },
 }
 
@@ -83,6 +85,8 @@ export interface LookupOptions {
   noStructure?: boolean
   /** The nearby places: found (the default), switched off, unreachable or used up. */
   nearby?: 'found' | 'off' | 'down' | 'limit'
+  /** Who answers them (Geoapify by default). */
+  source?: 'geoapify' | 'overpass'
 }
 
 export async function mockRaLookups(page: Page, options: LookupOptions = {}) {
@@ -121,7 +125,7 @@ export async function mockRaLookups(page: Page, options: LookupOptions = {}) {
     const url = new URL(route.request().url())
     log.nearby.push(url.pathname + url.search)
     if (options.nearby === 'down') {
-      return route.fulfill({ status: 503, json: { error: 'service_unavailable', message: 'OpenStreetMap can\'t be reached right now.' } })
+      return route.fulfill({ status: 503, json: { error: 'service_unavailable', message: 'Nearby places can\'t be looked up right now.' } })
     }
     if (options.nearby === 'limit') {
       return route.fulfill({ status: 429, json: { error: 'too_many_requests', message: 'Nearby places can\'t be looked up again today.' } })
@@ -129,7 +133,7 @@ export async function mockRaLookups(page: Page, options: LookupOptions = {}) {
     if (options.nearby === 'off') {
       return route.fulfill({ json: { ...NEARBY, enabled: false, kinds: { hospital: [], police: [], fire_brigade: [] } } })
     }
-    return route.fulfill({ json: NEARBY })
+    return route.fulfill({ json: { ...NEARBY, source: options.source ?? NEARBY.source } })
   })
 
   return log

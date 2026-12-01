@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import type { RaNearbyPlace } from '~/composables/useRaLookups'
+import type { RaNearbyPlace, RaNearbySource } from '~/composables/useRaLookups'
 
 /**
- * The places of one kind (hospitals, police, fire brigade) that OpenStreetMap has near a
- * building, nearest first: "Use" puts one in the building's contacts.
+ * The places of one kind (hospitals, police, fire brigade) near a building, nearest first:
+ * "Use" puts one in the building's contacts.
  */
 defineProps<{
   title: string
   places: RaNearbyPlace[]
   radiusKm: number
+  source?: RaNearbySource
   /** Whether a place is already among the contacts. */
   added: (place: RaNearbyPlace) => boolean
 }>()
@@ -27,7 +28,7 @@ const open = defineModel<boolean>('open', { required: true })
         v-if="!places.length"
         class="text-sm text-muted"
       >
-        OpenStreetMap has none within {{ formatNumber(radiusKm, 1) }} km.
+        None found within {{ formatNumber(radiusKm, 1) }} km.
       </p>
       <ul
         v-else
@@ -51,6 +52,7 @@ const open = defineModel<boolean>('open', { required: true })
               {{ place.address || 'No address' }}
             </p>
             <ULink
+              v-if="place.url"
               :to="place.url"
               target="_blank"
               rel="noopener noreferrer"
@@ -85,7 +87,7 @@ const open = defineModel<boolean>('open', { required: true })
       </ul>
     </template>
     <template #footer>
-      <RaOsmCredit />
+      <RaPlacesCredit :source="source" />
     </template>
   </UModal>
 </template>

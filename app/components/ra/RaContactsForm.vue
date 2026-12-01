@@ -6,8 +6,9 @@ import type { RaNearbyKind, RaNearbyPlace } from '~/composables/useRaLookups'
  * A building's emergency contacts: floor wardens, hospital, police and fire brigade.
  *
  * With a map pin, a Hospital, Police or Fire brigade without a contact starts with the nearest
- * place in OpenStreetMap, as a draft to check: nothing is saved until the contacts are, and the
- * draft isn't an unsaved change until it is edited. "Nearby places" lists the others.
+ * place found near it (OpenStreetMap data), as a draft to check: nothing is saved until the
+ * contacts are, and the draft isn't an unsaved change until it is edited. "Nearby places" lists
+ * the others.
  */
 
 /** `draft`: not saved here; the page collects the contacts (`collect`) and saves them with the rest. */
@@ -40,7 +41,7 @@ interface Row {
   floor: string
   address: string
   osm_ref: string
-  /** From OpenStreetMap and not saved yet. `untouched`: as it was put in, while nothing has
+  /** From the nearby places and not saved yet. `untouched`: as it was put in, while nothing has
    *  changed it (null for a place the user picked). */
   suggestion?: { distance: number, untouched: string | null }
 }
@@ -84,7 +85,7 @@ function reset(location: RaLocationDetail) {
   if (dirty) dirty.value = false
 }
 
-// --- nearby places (OpenStreetMap) -------------------------------------------------------------
+// --- nearby places -----------------------------------------------------------------------------
 
 const pin = computed(() => (props.pin === undefined ? raPin(props.location) : props.pin))
 const nearby = useRaNearbyContacts({
@@ -126,6 +127,8 @@ function nearbyKind(kind: RaContactKind) {
   return RA_NEARBY_KINDS.find((value) => value === kind)
 }
 
+const nearbySlow = useDelayedLoading(() => nearby.state.value === 'loading')
+
 const listed = ref<RaNearbyKind>('hospital')
 const listOpen = ref(false)
 function showNearby(kind: RaNearbyKind) {
@@ -135,8 +138,11 @@ function showNearby(kind: RaNearbyKind) {
 const listTitle = computed(() => `Nearby: ${RA_CONTACT_KINDS.find((kind) => kind.value === listed.value)?.label ?? ''}`)
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+/** An OpenStreetMap element was saved as "node/123" before it was "osm:node/123". */
+const element = (ref: string) => ref.replace(/^osm:/, '')
 function isAdded(place: RaNearbyPlace) {
-  return rows.value.some((row) => row.kind === listed.value && (row.osm_ref === place.osm_ref || sameName(row.name, place.name)))
+  return rows.value.some((row) => row.kind === listed.value
+    && ((row.osm_ref && element(row.osm_ref) === element(place.osm_ref)) || sameName(row.name, place.name)))
 }
 
 /** "Use": the kind's empty row, or a new one. */
@@ -152,7 +158,10 @@ function usePlace(place: RaNearbyPlace) {
   listOpen.value = false
 }
 
-const suggesting = computed(() => rows.value.some((row) => row.suggestion))
+// Places shown or kept are credited to whoever gave them.
+const credited = computed(() => nearby.state.value === 'ready' || rows.value.some((row) => row.suggestion || row.osm_ref))
+const creditSource = computed(() => nearby.places.value?.source
+  ?? (rows.value.some((row) => row.osm_ref.startsWith('geoapify:')) ? 'geoapify' : 'overpass'))
 
 // --- the contacts ------------------------------------------------------------------------------
 
@@ -234,6 +243,13 @@ async function save() {
       title="Couldn't save the contacts"
       :description="formError"
     />
+
+    <LoadingStatus
+      v-if="props.suggest && nearbySlow"
+      class="text-sm text-muted"
+    >
+      Looking for nearby hospitals, police and fire stations…
+    </LoadingStatus>
 
     <!-- Why there are no suggestions, when there are none. -->
     <div
@@ -325,7 +341,7 @@ async function save() {
               color="warning"
               variant="subtle"
               icon="i-lucide-map"
-              label="From OpenStreetMap, check before saving"
+              label="From the nearby places, check before saving"
             />
             <span class="text-sm text-muted">{{ formatNumber(row.suggestion.distance, 1) }} km away</span>
           </div>
@@ -400,7 +416,10 @@ async function save() {
       </div>
     </UCard>
 
-    <RaOsmCredit v-if="suggesting || nearby.state.value === 'ready'" />
+    <RaPlacesCredit
+      v-if="credited"
+      :source="creditSource"
+    />
 
     <RaNearbyPlaces
       v-if="nearby.places.value"
@@ -408,6 +427,7 @@ async function save() {
       :title="listTitle"
       :places="nearby.places.value.kinds[listed] ?? []"
       :radius-km="nearby.places.value.radius_km"
+      :source="creditSource"
       :added="isAdded"
       @use="usePlace"
     />

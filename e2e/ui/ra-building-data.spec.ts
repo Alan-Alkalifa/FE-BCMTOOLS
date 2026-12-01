@@ -6,7 +6,7 @@ import { mockUserSearch, typeName, type MockUser } from '../fixtures/users'
 /**
  * A building's data: the head office Region and Group, the address lists and the zip code area on
  * the map, the user lookup of the recovery team and call tree, the Risk Summary search with its
- * merged matrix, and the nearby emergency places from OpenStreetMap.
+ * merged matrix, and the nearby emergency places (Geoapify, or the Overpass fallback).
  */
 test.setTimeout(90_000)
 
@@ -207,6 +207,105 @@ test('without the region list the address is typed, and the building still saves
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({ province: 'DKI Jakarta', city: 'Jakarta Selatan', zip_code: '12920' })
   expect(log.created[0]).not.toHaveProperty('province_code')
+})
+
+// --- while a list is being read ------------------------------------------------------------------
+
+/** Keeps the requests matching `pattern` unanswered until the returned function is called. */
+async function hold(page: Page, pattern: RegExp) {
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(pattern, async (route) => {
+    await gate
+    await route.fallback()
+  })
+  return release
+}
+
+test('an address list being read says what is loading, never that there is no data', async ({ page }) => {
+  await mocks(page)
+  const provinces = await hold(page, /\/api\/wilayah\/provinces/)
+  const cities = await hold(page, /\/api\/wilayah\/regencies\//)
+  const districts = await hold(page, /\/api\/wilayah\/districts\//)
+  const zips = await hold(page, /\/api\/wilayah\/villages\//)
+  await page.goto(NEW_BUILDING)
+  await expect(select(page, 'Province')).toContainText('Loading provinces…', { timeout: 60_000 })
+  await expect(page.getByRole('status').filter({ hasText: 'Loading provinces…' })).toBeVisible()
+  provinces()
+
+  await pick(page, 'Province', 'DKI Jakarta')
+  await expect(page.getByRole('status').filter({ hasText: 'Loading cities of DKI Jakarta…' })).toBeVisible()
+  await select(page, 'City').click()
+  // The open list, still empty, says why.
+  const empty = page.locator('[data-slot="empty"]')
+  await expect(empty).toHaveText('Loading cities of DKI Jakarta…')
+  await expect(page.getByText('No data')).toHaveCount(0)
+  cities()
+  await page.getByRole('option', { name: 'Kota Jakarta Selatan', exact: true }).click()
+
+  await select(page, 'District').click()
+  await expect(empty).toHaveText('Loading districts of Kota Jakarta Selatan…')
+  await expect(page.getByText('No data')).toHaveCount(0)
+  districts()
+  await page.getByRole('option', { name: 'Kebayoran Baru', exact: true }).click()
+
+  await select(page, 'Zip code').click()
+  await expect(empty).toHaveText('Loading zip codes of Kebayoran Baru…')
+  await expect(page.getByText('No data')).toHaveCount(0)
+  zips()
+  await expect(page.getByRole('option')).toHaveCount(2)
+  await expect(page.getByText(/^Loading /)).toHaveCount(0)
+})
+
+test('looking up a typed zip code and a region\'s groups are said to be loading', async ({ page }) => {
+  await mocks(page)
+  const groups = await hold(page, /\/api\/ra\/org-options\?/)
+  const lookup = await hold(page, /\/api\/wilayah\/postal-codes\//)
+  await page.goto(NEW_BUILDING)
+  await expect(select(page, 'Province')).toBeEnabled({ timeout: 60_000 })
+  await pick(page, 'Region', 'General Services')
+  await expect(page.getByRole('status').filter({ hasText: 'Loading groups of General Services…' })).toBeVisible()
+  groups()
+  await expect(select(page, 'Group of the region')).toBeEnabled()
+  await expect(page.getByText(/^Loading groups/)).toHaveCount(0)
+
+  await typeZip(page, '12120')
+  await expect(page.getByRole('status').filter({ hasText: 'Looking up zip code 12120…' })).toBeVisible()
+  lookup()
+  await expect(select(page, 'Province')).toContainText('DKI Jakarta')
+  await expect(page.getByText(/^Looking up zip code/)).toHaveCount(0)
+})
+
+test('the zip code area, the nearby places and a user search say they are loading', async ({ page }) => {
+  await mocks(page)
+  await mockUserSearch(page, PEOPLE)
+  await building(page, { ...PIN, zip_code: '12160', contacts: [] })
+  const area = await hold(page, /\/api\/wilayah\/postal-codes\//)
+  const nearby = await hold(page, /nearby-emergency/)
+  const users = await hold(page, /\/api\/users\?/)
+
+  await page.goto('/admin/buildings/1?tab=map')
+  await expect(page.getByTestId('zip-area')).toHaveText('Loading the area of zip code 12160…', { timeout: 60_000 })
+  area()
+  await expect(page.getByTestId('zip-area')).toHaveText('Showing the area of zip code 12160.')
+
+  await page.getByRole('tab', { name: 'Emergency contacts' }).click()
+  await expect(page.getByText('Looking for nearby hospitals, police and fire stations…')).toBeVisible()
+  nearby()
+  await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah')
+  await expect(page.getByText(/^Looking for nearby/)).toHaveCount(0)
+
+  // The suggestions are untouched drafts, so leaving the tab asks nothing.
+  await page.getByRole('tab', { name: 'Recovery team' }).click()
+  await page.getByRole('button', { name: 'Add role to Core Support Team' }).click()
+  await select(page, 'Name, Core Support Team role 1 row 1').click()
+  await expect(page.getByText('Searching users…')).toBeVisible()
+  await expect(page.getByText('No data')).toHaveCount(0)
+  users()
+  await expect(page.getByRole('option', { name: /Citra/ })).toBeVisible()
+  await expect(page.getByText('Searching users…')).toHaveCount(0)
 })
 
 // --- the zip code area on the map ----------------------------------------------------------------
@@ -427,8 +526,13 @@ test('hospital, police and fire brigade start with the nearest places, saved onl
   await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah', { timeout: 60_000 })
   await expect(page.getByRole('textbox', { name: 'Police station 1' })).toHaveValue('Polsek Pondok Aren')
   await expect(page.getByRole('textbox', { name: 'Fire brigade 1' })).toHaveValue('Pos Damkar Bintaro')
-  await expect(page.getByText('From OpenStreetMap, check before saving')).toHaveCount(3)
+  await expect(page.getByText('From the nearby places, check before saving')).toHaveCount(3)
   await expect(page.getByText('1,2 km away')).toBeVisible()
+  // Geoapify's credit, in the form it asks for, beside OpenStreetMap's.
+  await expect(page.getByText('Places from OpenStreetMap, via Geoapify. Powered by')).toBeVisible()
+  const geoapify = page.getByRole('link', { name: 'Geoapify', exact: true })
+  await expect(geoapify).toHaveAttribute('href', 'https://www.geoapify.com/')
+  await expect(geoapify).not.toHaveAttribute('rel', /nofollow/)
   await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright')
   expect(lookups.nearby).toEqual(['/api/ra/locations/1/nearby-emergency'])
 
@@ -450,9 +554,9 @@ test('hospital, police and fire brigade start with the nearest places, saved onl
   const contacts = log.lists.contacts![0]!.contacts as Record<string, unknown>[]
   expect(contacts.map((row) => [row.kind, row.name, row.osm_ref])).toEqual([
     ['floor_warden', 'Satrio', undefined],
-    ['hospital', 'RS Pondok Indah', 'node/1'],
-    ['police', 'Polsek Pondok Aren', 'node/3'],
-    ['fire_brigade', 'Pos Damkar Bintaro', 'node/4'],
+    ['hospital', 'RS Pondok Indah', 'osm:node/1'],
+    ['police', 'Polsek Pondok Aren', 'osm:way/3'],
+    ['fire_brigade', 'Pos Damkar Bintaro', 'osm:node/4'],
   ])
 })
 
@@ -468,7 +572,10 @@ test('an edited suggestion is an unsaved change, and Nearby places adds others o
   await expect(first.getByText('Already added')).toBeVisible()
   await expect(first.getByText('1,2 km away')).toBeVisible()
   const second = list.getByRole('listitem', { name: NEARBY.kinds.hospital[1]!.name })
-  await expect(second.getByRole('link', { name: 'View on OpenStreetMap' })).toHaveAttribute('href', 'https://www.openstreetmap.org/node/2')
+  await expect(first.getByRole('link', { name: 'View on OpenStreetMap' })).toHaveAttribute('href', 'https://www.openstreetmap.org/node/1')
+  // A place without an OpenStreetMap link has no "View on OpenStreetMap".
+  await expect(second.getByRole('link', { name: 'View on OpenStreetMap' })).toHaveCount(0)
+  await expect(list.getByRole('link', { name: 'Geoapify', exact: true })).toBeVisible()
   await expect(list.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
   await second.getByRole('button', { name: 'Use RS Premier Bintaro' }).click()
   await expect(list).toHaveCount(0)
@@ -476,6 +583,30 @@ test('an edited suggestion is an unsaved change, and Nearby places adds others o
 
   await page.getByRole('tab', { name: 'Details' }).click()
   await expect(page.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeVisible()
+})
+
+test('the Overpass fallback is credited to OpenStreetMap alone', async ({ page }) => {
+  await mocks(page, { source: 'overpass' })
+  await building(page, { ...PIN, contacts: [] })
+  await page.goto('/admin/buildings/1?tab=contacts')
+  await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah', { timeout: 60_000 })
+  await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Geoapify', exact: true })).toHaveCount(0)
+  await expect(page.getByText('via Geoapify')).toHaveCount(0)
+})
+
+test('contacts saved with the older or Geoapify reference are marked as already added', async ({ page }) => {
+  await mocks(page)
+  const saved = (name: string, osm_ref: string, seq: number) => ({ kind: 'hospital', seq, name, phone: '1', group_name: null, floor: null, address: 'Jl. A', osm_ref })
+  // Saved under other names: only the reference tells.
+  await building(page, { ...PIN, contacts: [saved('Old name', 'node/1', 1), saved('Other name', 'geoapify:51abc', 2)] })
+  await page.goto('/admin/buildings/1?tab=contacts')
+  // Credited while the places they came from are shown.
+  await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click()
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await expect(list.getByText('Already added')).toHaveCount(2)
+  await expect(list.getByRole('button', { name: /^Use / })).toHaveCount(0)
 })
 
 test('without a pin the contacts say how to get nearby places', async ({ page }) => {
@@ -488,7 +619,7 @@ test('without a pin the contacts say how to get nearby places', async ({ page })
 })
 
 for (const [nearby, note] of [
-  ['down', 'OpenStreetMap can\'t be reached right now. Add the contacts by hand.'],
+  ['down', 'Nearby places can\'t be looked up right now. Add the contacts by hand.'],
   ['limit', 'Nearby places can\'t be looked up again today. Add the contacts by hand.'],
   ['off', 'Nearby places are switched off in Sites configuration.'],
 ] as const) {
@@ -498,7 +629,8 @@ for (const [nearby, note] of [
     await page.goto('/admin/buildings/1?tab=contacts')
     await expect(page.getByText(note)).toBeVisible({ timeout: 60_000 })
     await expect(page.getByRole('button', { name: /^Nearby places/ })).toHaveCount(0)
-    await expect(page.getByText('From OpenStreetMap, check before saving')).toHaveCount(0)
+    await expect(page.getByText('From the nearby places, check before saving')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(nearby === 'off' ? 0 : 1)
     await page.getByRole('button', { name: 'Add police station' }).click()
     await page.getByPlaceholder('Name').fill('Polsek Bintaro')
     await page.getByRole('textbox', { name: 'Phone' }).fill('110')

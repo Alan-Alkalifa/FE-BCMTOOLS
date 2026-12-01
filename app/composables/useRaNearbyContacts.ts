@@ -1,7 +1,7 @@
 /**
  * The nearby hospitals, police and fire stations of a building's pin, for its emergency contacts
  * (RaContactsForm). Read only while `wanted` (the user is on the contacts and may edit them), so
- * OpenStreetMap is asked as little as possible.
+ * the provider is asked as little as possible.
  */
 import type { RaPin } from '~/composables/useRa'
 import type { RaNearbyEmergency, RaNearbyKind } from '~/composables/useRaLookups'
@@ -37,10 +37,10 @@ export function useRaNearbyContacts(options: {
       state.value = found.enabled ? 'ready' : 'off'
     } catch (error) {
       if (mine !== latest) return
-      // A busy or unreachable OpenStreetMap, and a used-up day, come with a sentence for people.
+      // An unreachable provider, and a used-up day, come with a sentence for people.
       const { statusCode, data } = error as { statusCode?: number, data?: { message?: string } }
       message.value = (statusCode === 429 || statusCode === 503 ? data?.message : undefined)
-        ?? 'Nearby places couldn\'t be looked up.'
+        ?? 'Nearby places can\'t be looked up right now.'
       state.value = 'failed'
     }
   }

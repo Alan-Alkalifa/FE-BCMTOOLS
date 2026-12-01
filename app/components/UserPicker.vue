@@ -7,6 +7,8 @@ import type { UserFilterValues } from '~/composables/useUserFilters'
  * organization and place filters beside the search (docs/design-system.md, "User search with
  * filters").
  *
+ * While a search runs the list says so; "No users found" only follows an answer.
+ *
  * With `text` the field holds a name that need not be a user (a note, someone outside BCM
  * Tools): it shows that text, and "Use “…” as typed" at the end of the list keeps what was typed
  * (`type`). Nothing is searched until the list is opened, so a table of such fields stays quiet.
@@ -110,9 +112,14 @@ const items = computed(() => {
 // An answer to an earlier search or earlier filters is dropped.
 let latest = 0
 let asked = false
+/** A search is on its way (or about to be sent), and whether the last one failed. */
+const searching = ref(false)
+const searchFailed = ref(false)
 async function load(term: string) {
   asked = true
   const mine = ++latest
+  searching.value = true
+  searchFailed.value = false
   try {
     const data = await $fetch<{ items: PickedUser[], total?: number }>(props.endpoint, {
       query: {
@@ -129,11 +136,15 @@ async function load(term: string) {
     if (mine !== latest) return
     found.value = []
     total.value = undefined
+    searchFailed.value = true
+  } finally {
+    if (mine === latest) searching.value = false
   }
 }
 
 watch(search, (term) => {
   clearTimeout(timer)
+  searching.value = true
   timer = setTimeout(() => load(term), 300)
 })
 watch(picks, () => {
@@ -204,11 +215,32 @@ function onUpdate(value: number | null | undefined) {
           :title="props.text || undefined"
         >{{ props.text || props.placeholder }}</span>
       </template>
+      <template #empty="{ searchTerm }">
+        <LoadingStatus
+          v-if="searching"
+          class="justify-center"
+        >
+          Searching users…
+        </LoadingStatus>
+        <template v-else-if="searchFailed">
+          Couldn't search users. Type again to retry.
+        </template>
+        <template v-else>
+          {{ searchTerm ? `No match for “${searchTerm}”.` : 'No users found.' }}
+        </template>
+      </template>
       <template
-        v-if="hint"
+        v-if="hint || (searching && items.length)"
         #content-bottom
       >
+        <LoadingStatus
+          v-if="searching && items.length"
+          class="border-t border-default px-2.5 py-1.5 text-xs text-muted"
+        >
+          Searching users…
+        </LoadingStatus>
         <p
+          v-else-if="hint"
           role="status"
           class="border-t border-default px-2.5 py-1.5 text-xs text-muted"
         >
