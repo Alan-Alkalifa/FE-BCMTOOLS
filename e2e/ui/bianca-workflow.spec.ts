@@ -1246,7 +1246,7 @@ test('Email approval confirmation page works without login and submits decision'
   expect(pageErrors).toEqual([])
 })
 
-test('Monitoring detail Audit log link scopes BIANCA audit tab and Excel/PDF export URLs to assessment ID', async ({ page }) => {
+test('Monitoring detail hides Audit log button and BIANCA audit route scopes Excel/PDF export URLs to assessment ID', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await signIn(page, { permissions: [...BIANCA_PERMISSIONS, 'admin.audit.view'] })
@@ -1290,13 +1290,50 @@ test('Monitoring detail Audit log link scopes BIANCA audit tab and Excel/PDF exp
     route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } }),
   )
 
-  await page.goto('/bianca/monitoring/4')
-  const auditLink = page.locator('#main-content').getByRole('link', { name: 'Audit log' })
-  await expect(auditLink).toBeVisible({ timeout: 45_000 })
-  await expect(auditLink).toHaveAttribute('href', '/admin/audit?tab=bianca&assessment=4')
-  await auditLink.click()
+  await page.route('/api/bianca/monitoring/assessments/4/activity*', async (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: 901,
+            event: 'bianca.email_approved',
+            username: 'gh@cimbniaga.co.id',
+            actor: 'Gina Group Head',
+            target_type: 'bianca_assessments',
+            target_id: 4,
+            detail: {
+              ref_no: 'BIA-2026-0002',
+              org_group: 'Digital Channels Group',
+              role: 'group_head',
+              note: 'Verified from email',
+            },
+            ip: '127.0.0.1',
+            created_at: '2026-11-27T04:00:00Z',
+          },
+        ],
+        page: 1,
+        per_page: 20,
+        total: 1,
+        pages: 1,
+      },
+    }),
+  )
 
-  await expect(page).toHaveURL(/\/admin\/audit\?tab=bianca&assessment=4/)
+  await page.goto('/bianca/monitoring/4')
+  await expect(page.getByRole('button', { name: 'Export all sections' })).toBeVisible({ timeout: 45_000 })
+  await expect(page.locator('#main-content').getByRole('link', { name: 'Audit log' })).toHaveCount(0)
+
+  await page.getByRole('tab', { name: /Activity history/ }).click()
+  await expect(page.getByText('Approved (via email)')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Group Head · “Verified from email”')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
+    'href',
+    '/api/bianca/monitoring/assessments/4/activity.xlsx',
+  )
+  await page.getByRole('button', { name: 'Table', exact: true }).click()
+  await expect(page.locator('table').getByText('Approved (via email)')).toBeVisible()
+
+  await page.goto('/admin/audit?tab=bianca&assessment=4')
   const biancaPanel = page.getByRole('tabpanel', { name: 'BIANCA activity' })
   await expect(biancaPanel.getByText('BIA-2026-0002 · Digital Channels Group')).toBeVisible({ timeout: 30_000 })
   await expect(biancaPanel.getByText('Approved (via email)')).toBeVisible()

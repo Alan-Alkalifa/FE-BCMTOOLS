@@ -9,7 +9,7 @@ import type { BcpPerson, BcpPlan, BcpSignoff } from '~/composables/useBcp'
  * It also holds the optional attachment (saved at once) and the Sign-off steps, whose signers the
  * coordinator picks before Submit (D46).
  */
-const props = defineProps<{ plan: BcpPlan }>()
+const props = defineProps<{ plan: BcpPlan, showBiaLink?: boolean }>()
 const emit = defineEmits<{ saved: [plan: BcpPlan], attachment: [plan: BcpPlan] }>()
 const dirty = inject(bcpDirtyKey, ref(false))
 const saving = inject(bcpSavingKey, ref(false))
@@ -134,7 +134,14 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
             Refer BIA
           </dt>
           <dd class="font-mono text-xs">
-            {{ plan.bia.ref_no || '—' }}
+            <NuxtLink
+              v-if="showBiaLink && plan.bia.id && plan.bia.ref_no"
+              :to="biaPath('monitoring', plan.bia.id)"
+              class="text-primary hover:underline"
+            >
+              {{ plan.bia.ref_no }}
+            </NuxtLink>
+            <span v-else>{{ plan.bia.ref_no || '—' }}</span>
           </dd>
           <dt class="text-muted">
             BIA version

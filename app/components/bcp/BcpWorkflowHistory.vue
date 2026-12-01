@@ -21,6 +21,8 @@ function activity(event: BcpEventRow) {
     case 'finalised': return 'Final approved'
     case 'reassigned': return `Reassigned · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
     case 'approved_on_behalf': return `Approved on behalf · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
+    case 'reminded': return `Reminder sent · ${event.detail.step ?? ''}`.trim()
+    case 'comment_added': return `Review comment · ${event.detail.tab_label ?? section(event.detail.tab)}`.trim()
     case 'invalidated': return 'Invalid'
     case 'synced': return ((event.detail as { reasons?: string[] }).reasons ?? []).includes('newer_bia')
       ? `Synced from ${event.detail.to_bia ?? 'the BIA'}`
@@ -34,7 +36,7 @@ function activity(event: BcpEventRow) {
   }
 }
 function remarks(event: BcpEventRow) {
-  return event.detail.filename ?? event.detail.reason ?? event.detail.note ?? ''
+  return event.detail.filename ?? event.detail.reason ?? event.detail.note ?? event.detail.body ?? ''
 }
 </script>
 
