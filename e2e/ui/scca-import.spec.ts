@@ -203,3 +203,66 @@ test('the administrator reviews the signed workbooks, imports the ready ones and
   await expect(page.getByText(/^Undone /)).toBeVisible()
   expect(calls.at(-1)).toBe('undo')
 })
+
+test('the dry run report opens formulas from a workbook as text', async ({ page }) => {
+  // Security review 1 Dec 2026: names come from other people's workbooks, so a value that starts
+  // like a formula must not run when the CSV is opened in Excel.
+  await signIn(page)
+  const base = '**/api/admin/scca-migration'
+  await page.route(`${base}/runs`, (route) => route.fulfill({ json: { items: [] } }))
+  await page.route(`${base}/preview`, (route) => route.fulfill({
+    json: {
+      items: [{
+        ...ITEM,
+        application: { ...ITEM.application, application_code: '@SUM(1+1)', application_name: '=HYPERLINK("http://example.com","x")' },
+        message: '-2+3',
+      }],
+    },
+  }))
+
+  await page.goto('/admin/scca-migration')
+  await expect(page.getByRole('heading', { name: 'SCCA migration' })).toBeVisible({ timeout: 60_000 })
+  await page.getByLabel('Choose the SCCA workbooks').setInputFiles([workbook('cc-omni-2024.xlsx')])
+  await expect(page.getByText(/1 ready/)).toBeVisible()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Dry run report' }).click(),
+  ])
+  const stream = await download.createReadStream()
+  const chunks: Buffer[] = []
+  for await (const chunk of stream) chunks.push(chunk as Buffer)
+  const csv = Buffer.concat(chunks).toString('utf8')
+  expect(csv).toContain('"\'@SUM(1+1) =HYPERLINK(""http://example.com"",""x"")"')
+  expect(csv).toContain('"\'-2+3"')
+  expect(csv).not.toMatch(/(^|,)"[=+\-@]/m)
+})
+
+test('a screen reader hears how far the import is, without moving focus', async ({ page }) => {
+  // Modern web guidance (progress): progress and completion go to a polite status element.
+  await signIn(page)
+  const base = '**/api/admin/scca-migration'
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(`${base}/runs`, (route) => route.fulfill({ json: { items: [] } }))
+  await page.route(`${base}/preview`, (route) => route.fulfill({ json: { items: [ITEM] } }))
+  await page.route(`${base}/runs/start`, (route) => route.fulfill({ status: 201, json: { ...RUN, finished: false, imported: 0, items: [] } }))
+  await page.route(`${base}/runs/7/files`, async (route) => {
+    await held
+    return route.fulfill({ json: { items: RUN.items } })
+  })
+  await page.route(`${base}/runs/7/finish`, (route) => route.fulfill({ json: RUN }))
+
+  await page.goto('/admin/scca-migration')
+  await expect(page.getByRole('heading', { name: 'SCCA migration' })).toBeVisible({ timeout: 60_000 })
+  await page.getByLabel('Choose the SCCA workbooks').setInputFiles([workbook('cc-omni-2024.xlsx')])
+  await expect(page.getByText(/1 ready/)).toBeVisible()
+  await page.getByRole('button', { name: 'Import 1 SCCA' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Import' }).click()
+  const status = page.getByRole('status').filter({ hasText: /^Importing/ })
+  await expect(status).toHaveText('Importing 1 SCCA: 0% done')
+  release()
+  await expect(page.getByRole('heading', { name: 'Run 7: 1 imported, 0 failed' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: /^Importing/ })).toHaveCount(0)
+})

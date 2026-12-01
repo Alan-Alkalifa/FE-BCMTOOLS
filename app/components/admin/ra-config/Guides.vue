@@ -19,7 +19,7 @@ const scaleItems = SCALES.map((item) => ({ label: item.label, value: item.key })
 const guides = useRaConfigPart(
   computed(() => props.version),
   (value) => Object.fromEntries(SCALES.map(({ key }) => [key,
-    [...(value.guides[key] ?? [])].sort((a, b) => a.rating - b.rating).map((guide) => ({ ...guide, label: guide.label ?? '' })),
+    (value.guides[key] ?? []).toSorted((a, b) => a.rating - b.rating).map((guide) => ({ ...guide, label: guide.label ?? '' })),
   ])) as Record<RaGuideScale, { rating: number, label: string, guidance: string }[]>,
   (code, value) => raConfigApi.setGuides(code, Object.fromEntries(Object.entries(value).map(([key, rows]) => [key,
     rows.map((row) => ({ ...row, label: row.label.trim() || null }))])) as RaConfigVersion['guides']),

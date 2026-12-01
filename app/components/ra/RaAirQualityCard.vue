@@ -49,7 +49,7 @@ const threshold = computed(() => report.value?.threshold ?? 55.4)
 const measured = computed(() => rows.value.filter((row) => row.latest))
 const barOption = computed<EChartsOption>(() => {
   // The worst on top.
-  const items = [...measured.value].reverse()
+  const items = measured.value.toReversed()
   return {
     aria: { enabled: true },
     grid: { left: 8, right: 24, top: 28, bottom: 8, containLabel: true },

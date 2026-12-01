@@ -10,8 +10,14 @@ import SortHeader from '~/components/SortHeader.vue'
  *
  * A second table on the same page keeps its own sorting with `prefix` (its URL keys become
  * `<prefix>sort` / `<prefix>dir`) and `page`, the URL key of its own page number.
+ *
+ * With `ariaSort` (the SCCA tables), the sort state is on the header cell, as the
+ * modern-web-guidance `sortable-table` guide asks: pass `sorting` and `SERVER_SORTING` to
+ * `UTable` and `enableSorting: isSorted(key)` on each sortable column, and Nuxt UI sets
+ * `aria-sort` on the sorted column's `<th>` only. The button keeps the column name as its name,
+ * with the description "Sortable".
  */
-export function useTableSort(firstDesc: string[] = [], options: { prefix?: string, page?: string } = {}) {
+export function useTableSort(firstDesc: string[] = [], options: { prefix?: string, page?: string, ariaSort?: boolean } = {}) {
   const route = useRoute()
   const router = useRouter()
   const sortKey = `${options.prefix ?? ''}sort`
@@ -33,13 +39,35 @@ export function useTableSort(firstDesc: string[] = [], options: { prefix?: strin
     router.replace({ query: { ...route.query, [sortKey]: key, [dirKey]: next, [pageKey]: undefined } })
   }
 
-  /** A sortable column header (a render function for a TableColumn's `header`). */
+  /**
+   * A sortable column header (a render function for a TableColumn's `header`). The same function
+   * comes back for the same column: the table renders it as a component, so a new function would
+   * replace the header button and lose its focus each time a computed column list re-runs.
+   */
+  const headers = new Map<string, () => ReturnType<typeof h>>()
   function header(label: string, key: string, end = false) {
-    return () => h(SortHeader, { label, direction: sortedBy(key), end, onSort: () => sortBy(key) })
+    const id = `${key}\u0000${label}\u0000${end}`
+    let render = headers.get(id)
+    if (!render) {
+      render = () => h(SortHeader, { label, direction: sortedBy(key), end, stateOnHeader: options.ariaSort, onSort: () => sortBy(key) })
+      headers.set(id, render)
+    }
+    return render
   }
+
+  /** Whether the list is sorted by `key` (a column's `enableSorting`, so only that `<th>` gets `aria-sort`). */
+  function isSorted(key: string) {
+    return sortedBy(key) !== null
+  }
+
+  /** The sort for `UTable`'s `sorting` prop (the rows come sorted from the server). */
+  const sorting = computed(() => (sort.value ? [{ id: sort.value, desc: dir.value === 'desc' }] : []))
 
   /** The query to send with the list request. */
   const query = computed(() => ({ sort: sort.value, dir: sort.value ? dir.value : undefined }))
 
-  return { sort, dir, query, sortedBy, sortBy, header }
+  return { sort, dir, query, sortedBy, sortBy, header, isSorted, sorting }
 }
+
+/** `UTable`'s `sorting-options` for a list the server sorts: the table never re-sorts the rows. */
+export const SERVER_SORTING = { manualSorting: true } as const

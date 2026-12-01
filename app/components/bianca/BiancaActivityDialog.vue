@@ -30,7 +30,7 @@ const TONE: Record<string, string> = {
   rejected: 'text-error',
   submitted: 'text-primary',
 }
-const rows = computed(() => [...props.events].reverse())
+const rows = computed(() => props.events.toReversed())
 </script>
 
 <template>

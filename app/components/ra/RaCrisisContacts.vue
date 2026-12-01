@@ -19,7 +19,7 @@ const contacts = computed(() => RA_CONTACT_KINDS.flatMap((kind) => props.place.c
       : contact.address ?? '',
   }))))
 
-const callTree = computed(() => [...props.place.call_tree].sort((a, b) => a.level - b.level))
+const callTree = computed(() => props.place.call_tree.toSorted((a, b) => a.level - b.level))
 
 function teamLabel(team: string) {
   return RA_RECOVERY_TEAMS.find((item) => item.value === team)?.label ?? team

@@ -19,11 +19,26 @@ const password = ref('')
 const confirm = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
+// Checked on submit, named under each field (aria-invalid through UFormField), focus on the first;
+// cleared as soon as the field changes. The button stays enabled: a disabled button gives no reason.
+const fieldErrors = ref<{ password?: string, confirm?: string }>({})
+const passwordInput = useTemplateRef<{ inputRef: HTMLInputElement | null }>('passwordInput')
+const confirmInput = useTemplateRef<{ inputRef: HTMLInputElement | null }>('confirmInput')
+watch(password, () => {
+  fieldErrors.value.password = undefined
+})
+watch(confirm, () => {
+  fieldErrors.value.confirm = undefined
+})
 
 async function onSubmit() {
   error.value = null
-  if (password.value !== confirm.value) {
-    error.value = 'The two passwords are different.'
+  fieldErrors.value = {
+    password: passwordProblem(password.value),
+    confirm: password.value === confirm.value ? undefined : 'The two passwords are different.',
+  }
+  if (fieldErrors.value.password || fieldErrors.value.confirm) {
+    (fieldErrors.value.password ? passwordInput : confirmInput).value?.inputRef?.focus()
     return
   }
   busy.value = true
@@ -32,7 +47,12 @@ async function onSubmit() {
     await navigateTo({ path: '/login', query: { reset: '1' } }, { replace: true })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
-    error.value = details?.token ?? details?.password ?? 'Couldn\'t set the password. Try again.'
+    if (details?.password && !details.token) {
+      fieldErrors.value = { password: details.password }
+      passwordInput.value?.inputRef?.focus()
+    } else {
+      error.value = details?.token ?? 'Couldn\'t set the password. Try again.'
+    }
   } finally {
     busy.value = false
   }
@@ -70,6 +90,7 @@ async function onSubmit() {
     >
       <UAlert
         v-if="error"
+        role="alert"
         color="error"
         variant="subtle"
         icon="i-lucide-circle-alert"
@@ -78,38 +99,48 @@ async function onSubmit() {
       <UFormField
         label="New password"
         name="password"
+        :error="fieldErrors.password"
       >
         <UInput
+          ref="passwordInput"
           v-model="password"
           type="password"
           autocomplete="new-password"
+          enterkeyhint="next"
+          required
           size="lg"
           class="w-full"
         />
+        <!-- In the help slot, so the input's aria-describedby points at the rules. -->
+        <template #help>
+          <PasswordRules
+            :password="password"
+            :confirm="confirm"
+          />
+        </template>
       </UFormField>
       <UFormField
         label="Repeat the new password"
         name="confirm"
+        :error="fieldErrors.confirm"
       >
         <UInput
+          ref="confirmInput"
           v-model="confirm"
           type="password"
           autocomplete="new-password"
+          enterkeyhint="done"
+          required
           size="lg"
           class="w-full"
         />
       </UFormField>
-      <PasswordRules
-        :password="password"
-        :confirm="confirm"
-      />
       <UButton
         type="submit"
         block
         size="lg"
         label="Set password"
         :loading="busy"
-        :disabled="password.length < 12 || password !== confirm"
         class="justify-center font-semibold"
       />
     </form>

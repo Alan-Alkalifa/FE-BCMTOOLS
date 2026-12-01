@@ -16,15 +16,18 @@ const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 
-const TABS = BCP_CONFIG_TABS.map((item) => item.value)
+const { can } = useAuth()
+// Reminders and escalation are live rules for whoever runs the approval board, as in BIA.
+const shownTabs = computed(() => BCP_CONFIG_TABS.filter((item) => item.value !== 'reminders' || can('bcp.approval.manage')))
+const TABS = computed(() => shownTabs.value.map((item) => item.value) as BcpConfigTab[])
 const tab = computed<BcpConfigTab>({
   get: () => {
     const value = route.query.tab as BcpConfigTab
-    return TABS.includes(value) ? value : 'versions'
+    return TABS.value.includes(value) ? value : 'versions'
   },
   set: (value) => router.replace({ query: { ...route.query, tab: value === 'versions' ? undefined : value } }),
 })
-const tabItems = BCP_CONFIG_TABS.map((item) => ({ label: item.label, value: item.value, icon: item.icon, slot: item.value }))
+const tabItems = computed(() => shownTabs.value.map((item) => ({ label: item.label, value: item.value, icon: item.icon, slot: item.value })))
 
 const versions = useAsyncData('bcp-config-versions', () => bcpConfigApi.versions())
 const draftCode = computed(() => versions.data.value?.items.find((row) => row.status === 'draft')?.code)
@@ -133,7 +136,10 @@ async function discard() {
     description="The standard text, glossary, crisis teams, level of disruption, workaround conditions, contacts and approval template of every BCP, by version."
     :crumbs="[{ label: 'Administration' }, { label: 'BCP configuration' }]"
   >
-    <template #actions>
+    <template
+      v-if="tab !== 'reminders'"
+      #actions
+    >
       <USelect
         v-if="versionItems.length"
         v-model="code"
@@ -212,38 +218,40 @@ async function discard() {
     </UAlert>
 
     <template v-else-if="version">
-      <UAlert
-        v-if="version.status === 'draft' && version.requested_by_id"
-        class="mb-6"
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-hourglass"
-        :title="`${version.requested_by ?? 'Someone'} asked to publish ${version.code} on ${formatDateTime(version.requested_at)}.`"
-        :description="version.can.publish
-          ? 'Check the Changes tab, then publish it. Someone other than the requester approves.'
-          : 'Someone else with the publish permission approves it. Any edit withdraws the request.'"
-      />
-      <UAlert
-        v-else-if="version.status === 'draft' && version.problems.length"
-        class="mb-6"
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-triangle-alert"
-        title="Fix these before requesting the publish"
-        :ui="{ description: 'whitespace-pre-line' }"
-        :description="version.problems.map((line) => `• ${line}`).join('\n')"
-      />
-      <UAlert
-        v-else-if="version.status !== 'draft'"
-        class="mb-6"
-        color="neutral"
-        variant="subtle"
-        icon="i-lucide-lock"
-        :title="`${version.code} is ${bcpVersionStatus[version.status].label.toLowerCase()}, so it is read-only.`"
-        :description="draftCode
-          ? `Edit the draft ${draftCode} instead.`
-          : versions.data.value?.can_start_draft ? 'Start a draft to change the configuration: it starts as a copy of the active version.' : 'Only the draft version can be changed.'"
-      />
+      <template v-if="tab !== 'reminders'">
+        <UAlert
+          v-if="version.status === 'draft' && version.requested_by_id"
+          class="mb-6"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-hourglass"
+          :title="`${version.requested_by ?? 'Someone'} asked to publish ${version.code} on ${formatDateTime(version.requested_at)}.`"
+          :description="version.can.publish
+            ? 'Check the Changes tab, then publish it. Someone other than the requester approves.'
+            : 'Someone else with the publish permission approves it. Any edit withdraws the request.'"
+        />
+        <UAlert
+          v-else-if="version.status === 'draft' && version.problems.length"
+          class="mb-6"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          title="Fix these before requesting the publish"
+          :ui="{ description: 'whitespace-pre-line' }"
+          :description="version.problems.map((line) => `• ${line}`).join('\n')"
+        />
+        <UAlert
+          v-else-if="version.status !== 'draft'"
+          class="mb-6"
+          color="neutral"
+          variant="subtle"
+          icon="i-lucide-lock"
+          :title="`${version.code} is ${bcpVersionStatus[version.status].label.toLowerCase()}, so it is read-only.`"
+          :description="draftCode
+            ? `Edit the draft ${draftCode} instead.`
+            : versions.data.value?.can_start_draft ? 'Start a draft to change the configuration: it starts as a copy of the active version.' : 'Only the draft version can be changed.'"
+        />
+      </template>
 
       <UTabs
         v-model="tab"
@@ -325,6 +333,9 @@ async function discard() {
             :version="version"
             @saved="onSaved"
           />
+        </template>
+        <template #reminders>
+          <AdminBcpConfigReminders class="mt-4" />
         </template>
         <template #changes>
           <AdminBcpConfigChanges

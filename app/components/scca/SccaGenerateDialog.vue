@@ -52,6 +52,7 @@ async function generate() {
       >
         <UAlert
           v-if="errors.form"
+          role="alert"
           color="error"
           variant="subtle"
           icon="i-lucide-circle-alert"

@@ -520,6 +520,9 @@ const FIELD_LABELS: Record<string, string> = {
   justification: 'Justification',
   cim_ref_no: 'CIM / MKK / RA ref. no.',
   signoffs: 'Sign-off',
+  own_signoffs: 'Sign-off',
+  own_fixed_signers: 'Fixed signer',
+  fixed_signers: 'Fixed signer',
 }
 
 /** A readable name for an API field path, e.g. `recovery_values.1.rto` → "Business requirements · RTO". */
@@ -547,9 +550,22 @@ export function apiFieldLabel(path: string): string {
  * The error summary for a form: the general message plus every field message from a 422,
  * so problems on fields that this tab doesn't show are never hidden.
  */
-export function apiErrorText(error: unknown): string {
-  const lines = apiFieldErrors(error).map((item) => `• ${apiFieldLabel(item.name ?? '')}: ${item.message}`)
+export function apiErrorText(error: unknown, errors: FormError[] = apiFieldErrors(error)): string {
+  const lines = errors.map((item) => `• ${apiFieldLabel(item.name ?? '')}: ${item.message}`)
   return [apiErrorMessage(error), ...lines].join('\n')
+}
+
+/**
+ * The API numbers `signoffs.N` by the rows that were sent; a form that leaves rows out (the
+ * fixed steps) renumbers them to the rows on screen: `shown[N]` is the on-screen index of the
+ * N-th row sent.
+ */
+export function renumberSignoffErrors(errors: FormError[], shown: number[]): FormError[] {
+  return errors.map((item) => {
+    const match = item.name?.match(/^signoffs\.(\d+)\.(\w+)$/)
+    const index = match ? shown[Number(match[1])] : undefined
+    return index === undefined ? item : { ...item, name: `signoffs.${index}.${match![2]}` }
+  })
 }
 
 /** Empty strings become null, so cleared inputs clear the saved value. */

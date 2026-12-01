@@ -103,6 +103,7 @@ const { draft, error, busy, dirty, submit } = part
       >
         <UAlert
           v-if="error"
+          role="alert"
           color="error"
           variant="subtle"
           icon="i-lucide-circle-alert"

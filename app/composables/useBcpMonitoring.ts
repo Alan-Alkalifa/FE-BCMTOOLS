@@ -37,6 +37,8 @@ export interface BcpMonitorRow {
   directorate: string | null
   sub_directorate: string | null
   org_group: string | null
+  /** Group ID: the Group's code in Master data > Organization. */
+  group_code: string | null
   bia_id: number | null
   bia_ref_no: string | null
   doc_version: number | null
@@ -63,6 +65,10 @@ export interface BcpMonitorRow {
   renewal_notices: number
   last_renewal_notice_at: string | null
   needs_sync: boolean
+  /** A final BCP whose Group has a newer final BIA: the BCP follows its BIA and needs an update. */
+  bia_renewed: boolean
+  latest_bia_id: number | null
+  latest_bia_ref_no: string | null
   no_longer_required: boolean
   date: string | null
   updated_at: string | null
