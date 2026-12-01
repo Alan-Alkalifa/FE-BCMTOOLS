@@ -14,14 +14,21 @@ on:
 permissions:
   contents: read
 
+# Same group as Deploy PROD: a rollback waits for a running PROD deploy (and the other way round)
+# instead of racing it for the production domains.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
 jobs:
   rollback:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_CLI: vercel@${{ vars.VERCEL_CLI_VERSION || 'latest' }}
+      VERCEL_CLI: vercel@${{ vars.VERCEL_CLI_VERSION || '68.0.0' }}
     steps:
       - name: Only approvers roll back PROD
         env:
@@ -37,5 +44,13 @@ jobs:
         env:
           TARGET: ${{ inputs.deployment }}
         run: |
-          # shellcheck disable=SC2086 # empty TARGET = the previous production deployment
-          npx --yes "$VERCEL_CLI" rollback $TARGET --token="$VERCEL_TOKEN"
+          # One deployment URL or id, or nothing (= the previous production deployment); never
+          # extra CLI options.
+          if [ -z "$TARGET" ]; then
+            npx --yes "$VERCEL_CLI" rollback --token="$VERCEL_TOKEN"
+          elif [[ "$TARGET" =~ ^(https://)?[A-Za-z0-9][A-Za-z0-9._-]*/?$ ]]; then
+            npx --yes "$VERCEL_CLI" rollback "$TARGET" --token="$VERCEL_TOKEN"
+          else
+            echo "::error::Give a deployment URL (https://<name>.vercel.app) or id (dpl_...), or leave it empty."
+            exit 1
+          fi

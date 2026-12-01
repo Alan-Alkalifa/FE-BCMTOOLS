@@ -150,6 +150,7 @@ const missingItems = computed(() => {
   const value = plan.value
   if (!value) return []
   const labels: Record<string, string> = { summary: 'Summary BIA' }
+  for (const item of [...TEMPLATE_BEFORE, ...TEMPLATE_AFTER]) labels[item.value] = item.label
   for (const item of value.conditions) labels[item.code] = shortTitle(item.title)
   return Object.entries(value.missing).flatMap(([code, items]) => items.map((item) => `${labels[code] ?? code}: ${item}`))
 })
@@ -167,6 +168,8 @@ async function submitPlan() {
       color: 'error',
       icon: 'i-lucide-circle-alert',
       duration: 10000,
+      // One line per item: the tab badges show the rest.
+      ui: { description: 'whitespace-pre-line' },
     })
     return
   }

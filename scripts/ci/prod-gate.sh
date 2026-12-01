@@ -26,7 +26,9 @@ hour=$(TZ=Asia/Jakarta date +%H)
 if [ "${day}" -le 5 ] && [ "${hour#0}" -ge 9 ] && [ "${hour#0}" -lt 16 ]; then
   echo "Inside the release window ($(TZ=Asia/Jakarta date '+%a %H:%M') WIB)."
 elif [ -n "${HOTFIX_REASON:-}" ]; then
-  echo "::warning::Outside the release window; hotfix reason: ${HOTFIX_REASON}"
+  # One line: a newline in the reason would start a workflow command of its own.
+  reason="$(printf '%s' "${HOTFIX_REASON}" | tr '\r\n' '  ')"
+  echo "::warning::Outside the release window; hotfix reason: ${reason}"
 else
   fail "Outside the release window (weekdays 09:00-16:00 WIB). For a hotfix, run Deploy PROD by hand and give the reason."
 fi

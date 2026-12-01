@@ -1,9 +1,11 @@
 # One Vercel deployment from GitHub Actions (Vercel's own Git deployments are off for
-
 # DEV-BCMTOOLS and PROD-BCMTOOLS in vercel.json). Called by deploy-dev.yml and deploy-prod.yml.
 #   target preview    = DEV: a Preview deployment, then the fixed DEV domain (DEV_DOMAIN) points at it
 #   target production = PROD
 # Then it waits until the site serves /version.json with this commit and runs the smoke tests.
+#
+# VERCEL_TOKEN can deploy to PROD, so only the Vercel steps get it: `npm ci` runs the install
+# scripts of every dependency, and Playwright runs the smoke tests, without it in their environment.
 name: Vercel deployment
 
 on:
@@ -38,14 +40,13 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_CLI: vercel@${{ vars.VERCEL_CLI_VERSION || 'latest' }}
+      # Pinned: the CLI runs with VERCEL_TOKEN. Raise it on purpose (repository variable
+      # VERCEL_CLI_VERSION, or here) rather than taking whatever `latest` is on the day.
+      VERCEL_CLI: vercel@${{ vars.VERCEL_CLI_VERSION || '68.0.0' }}
       APP_VERSION: ${{ github.sha }}
-      BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      TARGET: ${{ inputs.target }}
       PROD_FLAG: ${{ inputs.target == 'production' && '--prod' || '' }}
     steps:
       - uses: actions/checkout@v4
@@ -55,20 +56,38 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Pull the project settings and ${{ inputs.target }} environment variables
-        run: npx --yes "$VERCEL_CLI" pull --yes --environment="${{ inputs.target }}" --token="$VERCEL_TOKEN"
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes "$VERCEL_CLI" pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
       - name: Build
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: npx --yes "$VERCEL_CLI" build ${PROD_FLAG:+"$PROD_FLAG"} --token="$VERCEL_TOKEN"
       - name: Deploy
         id: deploy
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           url=$(npx --yes "$VERCEL_CLI" deploy --prebuilt ${PROD_FLAG:+"$PROD_FLAG"} --token="$VERCEL_TOKEN")
           echo "Deployed $url"
           echo "url=$url" >> "$GITHUB_OUTPUT"
+      # .vercel/ holds the pulled environment variables (.vercel/.env.*.local) and the build;
+      # nothing after this point needs them.
+      - name: Remove the pulled Vercel settings
+        run: rm -rf .vercel
       - name: Point ${{ inputs.alias }} at it
         if: inputs.alias != ''
         # The REST API, not `vercel alias set`: the CLI looks up the token's user first, which a
         # team-scoped token cannot do ("User not found"). Same token, same team as the deploy.
         env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
           ALIAS: ${{ inputs.alias }}
         run: |
@@ -76,11 +95,15 @@ jobs:
           api=https://api.vercel.com
           auth="Authorization: Bearer $VERCEL_TOKEN"
           id=$(curl --fail-with-body -sS -H "$auth" "$api/v13/deployments/${DEPLOY_URL#https://}?teamId=$VERCEL_ORG_ID" | jq -r .id)
-          curl --fail-with-body -sS -X POST -H "$auth" -H "Content-Type: application/json" \
-            "$api/v2/deployments/$id/aliases?teamId=$VERCEL_ORG_ID" -d "{\"alias\":\"$ALIAS\"}" | jq -r '"Aliased " + .alias'
+          jq -n --arg alias "$ALIAS" '{alias: $alias}' \
+            | curl --fail-with-body -sS -X POST -H "$auth" -H "Content-Type: application/json" \
+              "$api/v2/deployments/$id/aliases?teamId=$VERCEL_ORG_ID" --data-binary @- \
+            | jq -r '"Aliased " + .alias'
       - name: Wait for ${{ inputs.url }}/version.json to show this commit
         env:
           SITE: ${{ inputs.url }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           for _ in $(seq 1 36); do
             if curl -fsS -H "x-vercel-protection-bypass: $BYPASS" "$SITE/version.json" | grep -q "\"$APP_VERSION\""; then
@@ -89,8 +112,16 @@ jobs:
             fi
             sleep 10
           done
-          echo "::error::$SITE doesn't serve $APP_VERSION after 6 minutes. After a Vercel rollback, production domains stay on the old deployment until it is promoted: vercel promote ${{ steps.deploy.outputs.url }}"
+          echo "::error::$SITE doesn't serve $APP_VERSION after 6 minutes. After a Vercel rollback, production domains stay on the old deployment until it is promoted: vercel promote $DEPLOY_URL"
           exit 1
+      # Chromium (~170 MB) is downloaded once per Playwright version, not on every deploy.
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - name: Install Chromium
         # The browser comes from Playwright's CDN. Its system packages come from apt, whose Ubuntu
         # mirrors are sometimes unreachable from the runner ("Temporary failure resolving
@@ -119,6 +150,7 @@ jobs:
           done
           echo "::warning::Couldn't install Chromium's system packages (apt unreachable); using the runner image's."
       - name: Smoke tests (real backend through the middleware)
+        timeout-minutes: 10
         env:
           E2E_BASE_URL: ${{ inputs.url }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}

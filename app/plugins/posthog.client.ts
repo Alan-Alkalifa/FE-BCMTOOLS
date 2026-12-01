@@ -1,5 +1,6 @@
 import posthog from 'posthog-js'
 import type { PostHog } from 'posthog-js'
+import { redactEvent, redactSecrets } from '~/utils/redact'
 
 export default defineNuxtPlugin((nuxtApp) => {
   const { public: publicConfig } = useRuntimeConfig()
@@ -18,6 +19,18 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   const posthogClient = posthog.init(projectToken, {
     api_host: host,
+    // Set-password links carry a one-time token in the URL (#token=, older links ?token=): never
+    // send it, nor keep it in PostHog's cookie/localStorage ($initial_person_info is stored at
+    // init, before any event). Hashes are dropped from every captured URL, the token query
+    // parameter is masked, and before_send redacts whatever is left (utils/redact.ts).
+    disable_capture_url_hashes: true,
+    mask_personal_data_properties: true,
+    custom_personal_data_properties: ['token'],
+    before_send: redactEvent,
+    session_recording: {
+      maskAllInputs: true,
+      maskCapturedNetworkRequestFn: (request) => ({ ...request, name: redactSecrets(request.name) }),
+    },
     logs: {
       serviceName: 'bcm-frontend',
       environment: import.meta.env.MODE,

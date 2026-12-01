@@ -359,7 +359,7 @@ test('the draft\'s name and notes are changed on the Versions tab, its code is g
   await expect(page.getByText('Version saved').first()).toBeVisible()
   const patch = calls.find((call) => call.method === 'PATCH')!
   expect(patch.path).toMatch(/\/versions\/2025-r5$/)
-  expect(patch.body).toEqual({ name: 'RA HO Tools V.5 for CIMB Niaga', notes: null })
+  expect(patch.body).toEqual({ name: 'RA HO Tools V.5 for CIMB Niaga', notes: null, renewal_months: 12 })
 })
 
 test('the access scope says who works on which locations, as SCCA\'s', async ({ page }) => {
@@ -371,7 +371,7 @@ test('the access scope says who works on which locations, as SCCA\'s', async ({ 
   await expect(table.getByText('Own directorate')).toBeVisible()
   await expect(table.getByText('Buildings and branches')).toBeVisible()
   await expect(table.getByText('Annual review, Structural change')).toBeVisible()
-  await expect(table.getByText('Yes · LICOM D-2')).toBeVisible()
+  await expect(table.getByText('Yes · LICOM / NRSOH D-2')).toBeVisible()
   // The only active rule can't be deleted.
   await page.getByRole('button', { name: 'Actions for Directorate heads' }).click()
   await expect(page.getByRole('menuitem', { name: 'Delete (the only active rule)' })).toBeDisabled()
@@ -408,5 +408,5 @@ test('the access scope says who works on which locations, as SCCA\'s', async ({ 
   await page.getByRole('option', { name: /Dewi Lestari/ }).click()
   await expect(page.getByText('OPS · D-2')).toBeVisible()
   await expect(page.getByText('Annual review: 4 · Structural change: 4')).toBeVisible()
-  await expect(page.getByText('Can be the LICOM of a generated annual review')).toBeVisible()
+  await expect(page.getByText('Can be the incident lead of a generated annual review')).toBeVisible()
 })

@@ -21,6 +21,7 @@ export interface BcpWaitingItem {
   submitted_at?: string | null
   waiting_since: string
   working_days_waiting: number
+  level?: BiaWaitLevel
   wait_level?: BiaWaitLevel
   reminders_sent?: number
   last_reminded_at?: string | null
@@ -62,6 +63,7 @@ export interface BcpBoardRow {
   waiting_since: string
   working_days_waiting: number
   working_days_in_signoff?: number
+  level?: BiaWaitLevel
   wait_level?: BiaWaitLevel
   reminders_sent?: number
   last_reminded_at?: string | null
@@ -78,7 +80,9 @@ export function bcpEvidenceUrl(planId: number, signoffId: number): string {
   return `/api/bcp/plans/${planId}/signoffs/${signoffId}/evidence`
 }
 
-export function useBcpInbox(params: MaybeRefOrGetter<{ page: number, per_page: number }>) {
+export function useBcpInbox(
+  params: MaybeRefOrGetter<{ sort?: string, dir?: 'asc' | 'desc', page: number, per_page: number }>,
+) {
   return useFetch<{ items: BcpWaitingItem[], total: number, page: number, per_page: number }>(
     '/api/bcp/approvals/inbox',
     { key: 'bcp-approvals-inbox', query: computed(() => toValue(params)) },
@@ -93,7 +97,7 @@ export function useBcpUpcoming(params: MaybeRefOrGetter<{ page: number, per_page
 }
 
 export function useBcpApprovalHistory(
-  params: MaybeRefOrGetter<{ action?: string, q?: string, page: number, per_page: number }>,
+  params: MaybeRefOrGetter<{ action?: string, q?: string, from?: string, to?: string, page: number, per_page: number }>,
 ) {
   return useFetch<{ items: BcpApprovalHistoryRow[], total: number, page: number, per_page: number }>(
     '/api/bcp/approvals/history',
@@ -106,8 +110,13 @@ export function useBcpApprovalBoard(
     step_group?: string
     directorate?: string
     approver_id?: number | null
+    level?: string
     state?: string
+    from?: string
+    to?: string
     q?: string
+    sort?: string
+    dir?: 'asc' | 'desc'
     page: number
     per_page: number
   }>,
@@ -118,21 +127,31 @@ export function useBcpApprovalBoard(
   )
 }
 
+export function bcpApprovalExportUrl(
+  view: 'inbox' | 'history' | 'board',
+  params: Record<string, string | number | null | undefined> = {},
+) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
+  }
+  const qs = query.toString()
+  return qs ? `/api/bcp/approvals/${view}.xlsx?${qs}` : `/api/bcp/approvals/${view}.xlsx`
+}
+
 export function bcpBoardExportUrl(params: {
   step_group?: string
   directorate?: string
   approver_id?: number | null
+  level?: string
   state?: string
+  from?: string
+  to?: string
   q?: string
+  sort?: string
+  dir?: 'asc' | 'desc'
 }) {
-  const query = new URLSearchParams()
-  if (params.step_group) query.set('step_group', params.step_group)
-  if (params.directorate) query.set('directorate', params.directorate)
-  if (params.approver_id) query.set('approver_id', String(params.approver_id))
-  if (params.state) query.set('state', params.state)
-  if (params.q) query.set('q', params.q)
-  const qs = query.toString()
-  return qs ? `/api/bcp/approvals/board/export.xlsx?${qs}` : '/api/bcp/approvals/board/export.xlsx'
+  return bcpApprovalExportUrl('board', params)
 }
 
 export interface BcpNudgeResult {
@@ -142,6 +161,12 @@ export interface BcpNudgeResult {
   reminders_sent: number
   reason: string | null
   plan: BcpPlan
+}
+
+export interface BcpBulkNudgeResult {
+  sent: Array<{ id: number, ref_no: string | null, signer?: string | null, reminders_sent?: number }>
+  skipped: Array<{ id: number, ref_no: string | null, reason: string }>
+  failed: Array<{ id: number, ref_no: string | null, signer?: string | null, reminders_sent?: number }>
 }
 
 export function refreshBcpApprovalCaches() {
@@ -180,6 +205,12 @@ export const bcpApprovalApi = {
   nudge(id: number) {
     return $fetch<BcpNudgeResult>(`/api/bcp/plans/${id}/nudge`, {
       method: 'POST',
+    })
+  },
+  nudgeMany(planIds: number[]) {
+    return $fetch<BcpBulkNudgeResult>('/api/bcp/approvals/nudge', {
+      method: 'POST',
+      body: { plan_ids: planIds },
     })
   },
 }
