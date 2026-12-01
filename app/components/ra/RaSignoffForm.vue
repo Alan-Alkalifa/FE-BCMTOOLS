@@ -259,7 +259,7 @@ function roleLabel(role: RaSignoffEvent['role']) {
   return role ? raSignoffRoleName(role, roles.value) : ''
 }
 
-const history = computed(() => [...props.assessment.signoff_history].reverse())
+const history = computed(() => props.assessment.signoff_history.toReversed())
 </script>
 
 <template>

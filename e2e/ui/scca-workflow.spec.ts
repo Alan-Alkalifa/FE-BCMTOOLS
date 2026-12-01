@@ -299,14 +299,25 @@ test('Renewals, Register and Bottlenecks are paged by the server, 20 a page', as
 test('table columns sort on the server and keep the sort in the URL', async ({ page }) => {
   await mockScca(page)
   await page.goto('/scca/monitoring?tab=register')
-  const table = page.getByRole('table')
+  const table = page.getByRole('table', { name: 'Application register' })
   await expect(table.getByRole('link', { name: 'HR Portal' })).toBeVisible({ timeout: 60_000 })
+  // Modern web guidance (sortable-table): the button keeps the column's name, the sort state is
+  // aria-sort on the sorted column's header only, and the scrolling table is a named region.
+  const button = table.getByRole('button', { name: 'Application name', exact: true })
+  const header = page.getByRole('columnheader', { name: 'Application name', exact: true })
+  await expect(button).toHaveAccessibleDescription('Sortable')
+  await expect(table.locator('th[aria-sort]')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Application register' })).toHaveAttribute('tabindex', '0')
   const request = page.waitForRequest((req) => req.url().includes('/api/scca/monitoring/register') && req.url().includes('sort=application_name'))
-  await table.getByRole('button', { name: 'Sort by Application name' }).click()
+  await button.click()
   await request
   await expect(page).toHaveURL(/sort=application_name&dir=asc/)
-  await table.getByRole('button', { name: /Application name, sorted ascending/ }).click()
+  await expect(header).toHaveAttribute('aria-sort', 'ascending')
+  await expect(table.locator('th[aria-sort]')).toHaveCount(1)
+  await expect(button).toBeFocused()
+  await button.click()
   await expect(page).toHaveURL(/dir=desc/)
+  await expect(header).toHaveAttribute('aria-sort', 'descending')
 })
 
 test('Renewals: the Act menu and Generate annual review for the selected rows', async ({ page }) => {

@@ -10,9 +10,23 @@ const mode = ref<'email' | 'password'>('email')
 const password = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
+// Checked on submit and named under the field; the button stays enabled (a disabled button gives
+// no reason). The error goes when the password or the choice changes.
+const passwordError = ref<string | undefined>()
+const passwordInput = useTemplateRef<{ inputRef: HTMLInputElement | null }>('passwordInput')
+watch([password, mode], () => {
+  passwordError.value = undefined
+})
 
 async function submit() {
   error.value = null
+  if (mode.value === 'password') {
+    passwordError.value = passwordProblem(password.value)
+    if (passwordError.value) {
+      passwordInput.value?.inputRef?.focus()
+      return
+    }
+  }
   busy.value = true
   try {
     const result = await adminApi.resetPassword(props.user.id, mode.value === 'password' ? password.value : undefined)
@@ -43,6 +57,7 @@ async function submit() {
       >
         <UAlert
           v-if="error"
+          role="alert"
           color="error"
           variant="subtle"
           icon="i-lucide-circle-alert"
@@ -59,10 +74,17 @@ async function submit() {
           v-if="mode === 'password'"
           label="Temporary password"
           name="password"
+          :error="passwordError"
         >
+          <!-- Another person's password, shown so it can be read out: autocomplete off keeps the
+               browser from saving it as the administrator's own; spellcheck off keeps it out of
+               the browser's spelling service. -->
           <UInput
+            ref="passwordInput"
             v-model="password"
             autocomplete="off"
+            spellcheck="false"
+            required
             class="w-full font-mono"
           />
           <PasswordRules
@@ -84,7 +106,6 @@ async function submit() {
           type="submit"
           form="admin-password-form"
           :label="mode === 'email' ? 'Send link' : 'Set password'"
-          :disabled="mode === 'password' && password.length < 12"
           :loading="busy"
         />
       </div>

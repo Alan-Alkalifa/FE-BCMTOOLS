@@ -471,11 +471,11 @@ const monthWindowLabel = computed(() =>
 )
 const monthSummary = computed(() => {
   const total = monthPoints.value.reduce((sum, row) => sum + row.value, 0)
-  const top = [...monthPoints.value].sort((a, b) => b.value - a.value)[0]
+  const top = monthPoints.value.toSorted((a, b) => b.value - a.value)[0]
   return top && total ? `${plural(total, 'BIA')} approved ${monthWindowLabel.value}. The most in ${formatMonth(top.month)} (${formatNumber(top.value, 0)}).` : ''
 })
 const stepSummary = computed(() => {
-  const slowest = [...stepRows.value].sort((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
+  const slowest = stepRows.value.toSorted((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
   const approvals = stepRows.value.reduce((sum, row) => sum + row.approvals, 0)
   return slowest ? `Slowest step: ${slowest.step_title || biaStepTitle(slowest.step)}, ${formatNumber(slowest.average_working_days, 1)} working days on average, over ${plural(approvals, 'approval')}.` : ''
 })
