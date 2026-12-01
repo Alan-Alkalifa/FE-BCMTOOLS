@@ -7,11 +7,17 @@ const username = ref('')
 const busy = ref(false)
 const sent = ref(false)
 const error = ref<string | null>(null)
+const fieldError = ref<string | undefined>()
+const usernameInput = useTemplateRef<{ inputRef: HTMLInputElement | null }>('usernameInput')
+watch(username, () => {
+  fieldError.value = undefined
+})
 
 async function onSubmit() {
   error.value = null
   if (!username.value.trim()) {
-    error.value = 'Enter your ID (your email address).'
+    fieldError.value = 'Enter your ID (your email address).'
+    usernameInput.value?.inputRef?.focus()
     return
   }
   busy.value = true
@@ -33,6 +39,7 @@ async function onSubmit() {
   >
     <template v-if="sent">
       <UAlert
+        role="status"
         color="success"
         variant="subtle"
         icon="i-lucide-mail-check"
@@ -59,6 +66,7 @@ async function onSubmit() {
     >
       <UAlert
         v-if="error"
+        role="alert"
         color="error"
         variant="subtle"
         icon="i-lucide-circle-alert"
@@ -68,11 +76,16 @@ async function onSubmit() {
         label="ID"
         name="username"
         help="Your email address."
+        :error="fieldError"
       >
         <UInput
+          ref="usernameInput"
           v-model="username"
           type="email"
           autocomplete="username"
+          spellcheck="false"
+          enterkeyhint="send"
+          required
           icon="i-lucide-at-sign"
           size="lg"
           class="w-full"

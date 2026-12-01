@@ -102,6 +102,7 @@ async function save() {
       <div class="space-y-6">
         <UAlert
           v-if="errors.form"
+          role="alert"
           color="error"
           variant="subtle"
           icon="i-lucide-circle-alert"

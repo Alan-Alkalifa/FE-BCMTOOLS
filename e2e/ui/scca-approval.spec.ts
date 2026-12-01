@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { EDITOR, allSignoffs, assessment, mockScca, COMPLETE_INTERDEPENDENCY, completeRecovery } from '../fixtures/scca'
+import { sccaConfig } from '../fixtures/scca-config'
 
 test.setTimeout(90_000)
 
@@ -46,9 +47,46 @@ test('sign-off steps are picked from the user directory', async ({ page }) => {
   expect(signoffs.find((row) => row.role === 'bcm_reviewer')).toEqual({ role: 'bcm_reviewer', user_id: 4 })
 })
 
+test('a sign-off error shows under its own step when a fixed step is not sent', async ({ page }) => {
+  // The fixed first step is left out of the request, so the API's `signoffs.1` is the third
+  // step on screen (Reviewed by BCM Reviewer), not the second.
+  const config = sccaConfig()
+  const steps = config.steps as { code: string, signer_mode: string }[]
+  steps[0]!.signer_mode = 'fixed'
+  await mockScca(page, assessment(), config)
+  await page.route('**/api/scca/assessments/1', (route) => route.request().method() === 'PUT'
+    ? route.fulfill({ status: 422, json: { error: 'validation_failed', message: 'Invalid', details: { 'signoffs.1.user_id': 'The assessor or contributor can\'t sign their own SCCA. Pick someone else for this step.' } } })
+    : route.fallback())
+  await page.goto('/scca/1?tab=result')
+  await expect(page.getByRole('heading', { name: 'Sign-off' })).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Save result' }).click()
+  await expect(page.getByText('Sign-off · Reviewed by BCM Reviewer: The assessor or contributor')).toBeVisible()
+  // The save error is announced (modern web guidance, forms: dynamic errors in a live region).
+  await expect(page.getByRole('alert').filter({ hasText: 'Couldn\'t save the result' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reviewed by BCM Reviewer user' })).toHaveAccessibleDescription(/own SCCA/)
+  await expect(page.getByRole('button', { name: 'Assessment by IT Support PIC user' })).not.toHaveAccessibleDescription(/own SCCA/)
+})
+
+// The contributor is nobody on the sign-off steps: nobody signs their own SCCA.
+const OTHER_CONTRIBUTOR = { id: 5, display_name: 'Ika IT Support', email: 'ika@example.com', job_title: 'Engineer', department: 'IT' }
+
+test('a contributor on a sign-off step is listed before submit', async ({ page }) => {
+  // Security review 1 Dec 2026: the API refuses an SCCA its own assessor or contributor signs,
+  // so the checklist says so before Submit (here the contributor, IT Support, signs two steps).
+  await mockScca(page, assessment({
+    signoffs: allSignoffs(),
+    recovery_values: completeRecovery(),
+    interdependencies: [COMPLETE_INTERDEPENDENCY],
+  }))
+  await page.goto('/scca/1?tab=result')
+  await expect(page.getByRole('heading', { name: 'Approval' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText(/Someone other than the assessor or contributor to sign: /)).toBeVisible()
+})
+
 test('submitting locks the assessment', async ({ page }) => {
   await mockScca(page, assessment({
     signoffs: allSignoffs(),
+    contributor: OTHER_CONTRIBUTOR,
     recovery_values: completeRecovery(),
     interdependencies: [COMPLETE_INTERDEPENDENCY],
   }))

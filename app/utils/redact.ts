@@ -3,7 +3,7 @@
  * emailed by the backend) works for up to 72 hours, so its token must never leave the browser in
  * an event's `$current_url`, `$referrer` or any other property sent to PostHog.
  */
-import type { BeforeSendFn, CaptureResult } from 'posthog-js'
+import type { BeforeSendFn, CaptureResult, CapturedNetworkRequest } from 'posthog-js'
 
 /** Query or fragment parameters whose values are secrets. */
 const SECRET_PARAMS = ['token']
@@ -29,6 +29,16 @@ function redactDeep(value: unknown, seen = new WeakMap<object, unknown>()): unkn
   seen.set(value, copy)
   for (const [key, item] of Object.entries(value)) copy[key] = redactDeep(item, seen)
   return copy
+}
+
+/**
+ * Session recording's network entries: the URL with secrets redacted, and never the headers or
+ * bodies, even when payload capture is switched on in PostHog's settings (a second guard behind
+ * `recordHeaders: false` and `recordBody: false` in the plugin).
+ */
+export function redactNetworkRequest(request: CapturedNetworkRequest): CapturedNetworkRequest {
+  const { requestHeaders: _rh, requestBody: _rb, responseHeaders: _sh, responseBody: _sb, ...rest } = request
+  return { ...rest, name: redactSecrets(request.name) }
 }
 
 /** PostHog `before_send`: redacts secrets in every string the event carries. */
