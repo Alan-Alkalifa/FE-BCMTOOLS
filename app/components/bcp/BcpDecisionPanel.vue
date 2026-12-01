@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import type { BcpPlan } from '~/composables/useBcp'
+import type { BcpCommentRow, BcpPlan } from '~/composables/useBcp'
 import BcpOnBehalfDialog from '~/components/bcp/BcpOnBehalfDialog.vue'
 import BcpReassignDialog from '~/components/bcp/BcpReassignDialog.vue'
 
 /**
- * Approval header above the read-only BCP tabs: shows sign-off progress, returned-for-changes
- * banner, Approve / Return for changes buttons for the current signer, and optional Board actions.
+ * Approval header above the read-only BCP tabs: shows config/sync/BIA context, sign-off progress,
+ * review comments, Approve / Return for changes buttons for the current signer, and Board tools.
  */
 const props = defineProps<{ plan: BcpPlan }>()
-const emit = defineEmits<{ decided: [plan: BcpPlan] }>()
+const emit = defineEmits<{ decided: [plan: BcpPlan], commented: [comments: BcpCommentRow[]] }>()
 
+const route = useRoute()
+const router = useRouter()
 const toast = useToast()
+const confirm = useConfirm()
 const { can } = useAuth()
 const reassignDialog = useOverlay().create(BcpReassignDialog)
 const onBehalfDialog = useOverlay().create(BcpOnBehalfDialog)
@@ -20,6 +23,16 @@ const note = ref('')
 const busy = ref(false)
 const nudging = ref(false)
 const failure = ref<string | null>(null)
+
+const BCM_ROLE_LABELS: Record<string, string> = {
+  bcm_head: 'BCM Head',
+  bcm_admin: 'BCM Admin',
+  bcm_coordinator: 'BCM Coordinator',
+}
+function formatRoleLabel(role: string | null | undefined) {
+  if (!role) return null
+  return BCM_ROLE_LABELS[role] ?? role.replaceAll('_', ' ').toUpperCase()
+}
 
 const current = computed(() => props.plan.signoffs.find((step) => step.current) ?? null)
 const currentReminders = computed(() => {
@@ -36,6 +49,86 @@ const submitter = computed(() => {
   const submitted = props.plan.events.find((e) => e.action === 'submitted')
   return submitted?.actor ?? props.plan.coordinator?.name ?? 'the BCM Coordinator'
 })
+
+function workingDaysSince(iso: string | null | undefined): number {
+  if (!iso) return 0
+  const start = new Date(iso)
+  if (Number.isNaN(start.getTime())) return 0
+  const end = new Date()
+  const day = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()))
+  const target = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()))
+  let count = 0
+  while (day < target) {
+    day.setUTCDate(day.getUTCDate() + 1)
+    const dow = day.getUTCDay()
+    if (dow !== 0 && dow !== 6) count += 1
+  }
+  return count
+}
+
+const waitingDays = computed(() => workingDaysSince(current.value?.pending_since ?? props.plan.submitted_at))
+const summaryPdfUrl = computed(() => bcpApprovalSummaryPdfUrl(props.plan.id))
+const reviewPeriodMonths = computed(() => props.plan.config.document?.review_period_months ?? 12)
+const templateLabel = computed(() => props.plan.config.document?.template_label ?? null)
+
+const comments = ref<BcpCommentRow[]>(props.plan.comments ?? [])
+watch(() => props.plan.comments, (next) => {
+  comments.value = next ?? []
+})
+const commentTabOptions = computed(() => [
+  { value: 'summary', label: 'Summary BIA' },
+  { value: 'locations', label: 'Locations' },
+  { value: 'recovery', label: 'Recovery priority' },
+  ...props.plan.conditions.map((c) => ({
+    value: c.code,
+    label: c.title.split(':')[0]?.trim() || c.title,
+  })),
+  { value: 'teams', label: 'Crisis teams' },
+  { value: 'staff', label: 'Staff' },
+  { value: 'contacts', label: 'Contacts' },
+  { value: 'readiness', label: 'Readiness' },
+  { value: 'document', label: 'Document' },
+])
+const commentTab = ref('summary')
+watch(
+  [() => route.query.tab, commentTabOptions],
+  ([activeTab, options]) => {
+    const code = typeof activeTab === 'string' && activeTab ? activeTab : 'summary'
+    if (options.some((opt) => opt.value === code)) commentTab.value = code
+  },
+  { immediate: true },
+)
+const commentBody = ref('')
+const commenting = ref(false)
+const commentError = ref<string | null>(null)
+
+function jumpToTab(tabCode: string) {
+  void router.replace({ query: { ...route.query, tab: tabCode === 'summary' ? undefined : tabCode } })
+}
+
+async function submitComment() {
+  commentError.value = null
+  if (!commentBody.value.trim()) {
+    commentError.value = 'Write your review comment first.'
+    return
+  }
+  commenting.value = true
+  try {
+    const res = await bcpApprovalApi.addComment(props.plan.id, commentTab.value, commentBody.value.trim())
+    comments.value = res.items
+    commentBody.value = ''
+    emit('commented', res.items)
+    toast.add({
+      title: 'Review comment added',
+      color: 'success',
+      icon: 'i-lucide-message-square-plus',
+    })
+  } catch (error) {
+    commentError.value = apiErrorMessage(error)
+  } finally {
+    commenting.value = false
+  }
+}
 
 function openDecision(kind: 'approve' | 'reject') {
   note.value = ''
@@ -100,7 +193,7 @@ async function openReassign() {
       submitted_by: submitter.value,
       submitted_at: props.plan.submitted_at,
       waiting_since: (cur?.pending_since ?? props.plan.submitted_at ?? '').slice(0, 10),
-      working_days_waiting: 0,
+      working_days_waiting: waitingDays.value,
       can_act: props.plan.can_board_act,
       steps: props.plan.signoffs,
     },
@@ -128,7 +221,7 @@ async function openOnBehalf() {
       submitted_by: submitter.value,
       submitted_at: props.plan.submitted_at,
       waiting_since: (cur?.pending_since ?? props.plan.submitted_at ?? '').slice(0, 10),
-      working_days_waiting: 0,
+      working_days_waiting: waitingDays.value,
       can_act: props.plan.can_board_act,
       steps: props.plan.signoffs,
     },
@@ -137,6 +230,13 @@ async function openOnBehalf() {
 }
 
 async function sendReminder() {
+  const cur = current.value
+  const ok = await confirm({
+    title: `Send a reminder for ${props.plan.ref_no}?`,
+    description: `Sends an approval reminder email to ${cur?.name || cur?.title || 'the current signer'}. This counts toward reminders sent on this step.`,
+    confirmLabel: 'Send reminder',
+  })
+  if (!ok) return
   nudging.value = true
   try {
     const res = await bcpApprovalApi.nudge(props.plan.id)
@@ -236,10 +336,34 @@ async function sendReminder() {
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold text-highlighted">
-            Sign-off steps
-          </h2>
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="space-y-0.5">
+            <h2 class="font-semibold text-highlighted">
+              Sign-off steps
+            </h2>
+            <p class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+              <span>Config {{ plan.config.code }}<template v-if="templateLabel"> ({{ templateLabel }})</template></span>
+              <span>· Review cycle {{ reviewPeriodMonths }} months</span>
+              <template v-if="plan.bia.ref_no">
+                <span>·</span>
+                <span>
+                  BIA:
+                  <NuxtLink
+                    v-if="plan.bia.id"
+                    :to="biaPath('monitoring', plan.bia.id)"
+                    class="font-mono text-primary hover:underline"
+                  >
+                    {{ plan.bia.ref_no }}
+                  </NuxtLink>
+                  <span
+                    v-else
+                    class="font-mono"
+                  >{{ plan.bia.ref_no }}</span>
+                </span>
+              </template>
+              <span v-if="plan.last_synced_at">· Last synced {{ formatDateTime(plan.last_synced_at) }}</span>
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
             <span
               v-if="currentReminders.length"
               class="text-xs text-muted"
@@ -252,6 +376,16 @@ async function sendReminder() {
             >
               Finalised on {{ formatDateTime(plan.finalised_at) }}
             </span>
+            <UButton
+              :to="summaryPdfUrl"
+              external
+              download
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-file-down"
+              label="Summary PDF"
+            />
             <UButton
               v-if="can('bcp.monitor')"
               :to="bcpPath('monitoring', plan.id)"
@@ -295,15 +429,30 @@ async function sendReminder() {
                 {{ idx + 1 }}
               </td>
               <td class="px-3 py-2 align-top font-medium">
-                {{ step.title }}
-                <UBadge
-                  v-if="step.current"
-                  class="ms-1"
-                  color="warning"
-                  variant="subtle"
-                  size="sm"
-                  label="Current"
-                />
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span>{{ step.title }}</span>
+                  <UBadge
+                    v-if="step.current"
+                    color="warning"
+                    variant="subtle"
+                    size="sm"
+                    label="Current"
+                  />
+                  <UBadge
+                    v-if="step.bcm_role"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    :label="formatRoleLabel(step.bcm_role)!"
+                  />
+                  <UBadge
+                    v-if="step.min_level"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    :label="`Min ${step.min_level}`"
+                  />
+                </div>
               </td>
               <td class="px-3 py-2 align-top">
                 <p>{{ step.name || '—' }}</p>
@@ -335,6 +484,12 @@ async function sendReminder() {
                   {{ formatDateTime(step.decided_at) }}
                 </p>
                 <p
+                  v-else-if="step.pending_since"
+                  class="text-muted"
+                >
+                  Waiting since {{ formatDateTime(step.pending_since) }}
+                </p>
+                <p
                   v-if="step.note"
                   class="mt-0.5 whitespace-pre-line text-highlighted"
                 >
@@ -364,13 +519,113 @@ async function sendReminder() {
       </div>
     </UCard>
 
+    <UCard v-if="comments.length || plan.can_comment">
+      <template #header>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-highlighted">
+            Review comments ({{ comments.length }})
+          </h2>
+          <span class="text-xs text-muted">
+            Per-tab notes recorded during approval
+          </span>
+        </div>
+      </template>
+      <div class="space-y-4">
+        <ul
+          v-if="comments.length"
+          class="space-y-2.5"
+        >
+          <li
+            v-for="item in comments"
+            :key="item.id"
+            class="rounded-lg border border-default/70 bg-elevated/30 px-3.5 py-2.5 text-sm"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  class="cursor-pointer"
+                  :title="`Open ${item.tab_label} tab`"
+                  @click="jumpToTab(item.tab)"
+                >
+                  <UBadge
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    :label="item.tab_label"
+                  />
+                </button>
+                <span class="font-medium text-highlighted">{{ item.author }}</span>
+                <span
+                  v-if="item.step_title"
+                  class="text-xs text-muted"
+                >· {{ item.step_title }}</span>
+              </div>
+              <span
+                v-if="item.created_at"
+                class="text-xs text-muted"
+              >{{ formatDateTime(item.created_at) }}</span>
+            </div>
+            <p class="mt-1.5 whitespace-pre-line text-xs text-default">
+              {{ item.body }}
+            </p>
+          </li>
+        </ul>
+        <p
+          v-else
+          class="text-xs text-muted"
+        >
+          No review comments added yet.
+        </p>
+
+        <form
+          v-if="plan.can_comment"
+          class="space-y-2.5 border-t border-default pt-3"
+          @submit.prevent="submitComment"
+        >
+          <UAlert
+            v-if="commentError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            :title="commentError"
+          />
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <USelectMenu
+              v-model="commentTab"
+              value-key="value"
+              :items="commentTabOptions"
+              :search-input="false"
+              aria-label="Comment tab"
+              class="sm:w-52 shrink-0"
+            />
+            <UInput
+              v-model="commentBody"
+              placeholder="Add a review comment for this tab (visible to coordinator and reviewers)"
+              aria-label="Review comment"
+              class="flex-1"
+            />
+            <UButton
+              type="submit"
+              size="sm"
+              icon="i-lucide-send"
+              label="Post comment"
+              :loading="commenting"
+              :disabled="commenting"
+            />
+          </div>
+        </form>
+      </div>
+    </UCard>
+
     <UModal
       :open="dialog !== null"
+      :dismissible="!busy"
       :title="dialog === 'approve'
         ? (isLast ? `Approve (final) · ${current?.title ?? ''}` : `Approve · ${current?.title ?? ''}`)
         : `Return for changes · ${current?.title ?? ''}`"
       :description="`${plan.ref_no} · ${plan.group.org_group ?? plan.name}`"
-      @update:open="(open) => { if (!open) dialog = null }"
+      @update:open="(open) => { if (!open && !busy) dialog = null }"
     >
       <template #body>
         <form

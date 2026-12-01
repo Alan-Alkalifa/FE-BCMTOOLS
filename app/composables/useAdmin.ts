@@ -736,6 +736,30 @@ const BIANCA_SECTION_NAMES: Record<string, string> = {
   approval: 'Approval template',
 }
 
+const BIANCA_ROLE_NAMES: Record<string, string> = {
+  bcm_coordinator: 'BCM Coordinator',
+  group_head: 'Group Head',
+  head_of: 'Head Of',
+  bcm_head: 'BCM Head',
+  bcm_admin: 'BCM Admin',
+  prepared_by: 'Prepared By',
+  acknowledged_by_group: 'Acknowledged By Group',
+  approved_by: 'Approved By',
+  received_by_bcm: 'Received By BCM',
+}
+
+const BIANCA_ACRONYMS = new Set(['bcm', 'bia', 'ra', 'it', 'rtf', 'imt', 'mtd', 'rto', 'sla'])
+
+function formatBiancaRole(role: string): string {
+  const key = role.trim().toLowerCase()
+  if (BIANCA_ROLE_NAMES[key]) return BIANCA_ROLE_NAMES[key]
+  return key
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((word) => (BIANCA_ACRONYMS.has(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(' ')
+}
+
 export function biancaActivityRecord(row: AuditEvent): { label: string, ref: string | null, to: string | null } {
   const detail = (row.detail ?? {}) as Record<string, unknown>
   const orgGroup = (detail.org_group as string | undefined) ?? (detail.group as string | undefined) ?? null
@@ -768,19 +792,19 @@ export function biancaActivityDetail(row: AuditEvent): string {
   }
   if (detail.category_from && detail.category_to) parts.push(`Category ${detail.category_from} → ${detail.category_to}`)
   else if (detail.category_to) parts.push(`Category ${detail.category_to}`)
-  if (typeof detail.role === 'string' && detail.role) parts.push(detail.role.replaceAll('_', ' '))
+  if (typeof detail.role === 'string' && detail.role) parts.push(formatBiancaRole(detail.role))
   if (action === 'reassigned' && (detail.from_name || detail.to_name)) {
     parts.push(`${detail.from_name ?? '—'} → ${detail.to_name ?? '—'}`)
   } else if (detail.to_name) {
-    parts.push(`to ${detail.to_name}`)
+    parts.push(`To ${detail.to_name}`)
   }
-  if (detail.approver) parts.push(`for ${detail.approver}`)
-  if (detail.attachment_name) parts.push(`evidence ${detail.attachment_name}`)
+  if (detail.approver) parts.push(`For ${detail.approver}`)
+  if (detail.attachment_name) parts.push(`Evidence: ${detail.attachment_name}`)
   if (detail.filename) parts.push(String(detail.filename))
-  if (detail.section) parts.push(`section: ${detail.section}`)
-  if (detail.tab && (action === 'comment_added' || action === 'monitoring_exported')) parts.push(`tab: ${detail.tab}`)
-  if (detail.renewal_of) parts.push(`renews ${detail.renewal_of}`)
-  if (detail.draft_ref) parts.push(`draft ${detail.draft_ref}`)
+  if (detail.section) parts.push(`Section: ${BIANCA_SECTION_NAMES[String(detail.section)] ?? String(detail.section)}`)
+  if (detail.tab && (action === 'comment_added' || action === 'monitoring_exported')) parts.push(`Tab: ${detail.tab}`)
+  if (detail.renewal_of) parts.push(`Renews ${detail.renewal_of}`)
+  if (detail.draft_ref) parts.push(`Draft ${detail.draft_ref}`)
   if (typeof detail.working_days === 'number') parts.push(`${detail.working_days} working days waiting`)
   if (typeof detail.days_left === 'number') parts.push(`${detail.days_left} days left`)
   if (detail.note) parts.push(`“${detail.note}”`)

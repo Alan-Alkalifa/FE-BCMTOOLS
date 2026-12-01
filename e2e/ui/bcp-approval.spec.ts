@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
 import type { BcpPlan } from '../../app/composables/useBcp'
 import { ALL_PERMISSIONS, signIn } from '../fixtures/auth'
-import { bcpPlan } from '../fixtures/bcp'
+import { BEHIND, bcpPlan } from '../fixtures/bcp'
 
-test.describe.configure({ timeout: 60000 })
+test.describe.configure({ timeout: 90000 })
 
 function submittedBcp(extra: Partial<BcpPlan> = {}): BcpPlan {
   return bcpPlan({
@@ -68,7 +68,6 @@ function submittedBcp(extra: Partial<BcpPlan> = {}): BcpPlan {
 test('BCP approval inbox, approve step, return for changes, history and BCM board', async ({ page }) => {
   await signIn(page, {
     permissions: [...ALL_PERMISSIONS, 'bcp.access', 'bcp.approval.manage'],
-    roles: ['administrator', 'bcm_admin'],
   })
 
   let currentPlan = submittedBcp()
@@ -87,6 +86,7 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
     if (path === '/api/bcp/approvals/inbox') {
       return route.fulfill({
         json: {
+          thresholds: { reminder_days: 3, escalation_days: 7 },
           items: currentPlan.status === 'in_approval' && currentPlan.can_decide
             ? [{
                 id: currentPlan.id,
@@ -96,6 +96,10 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
                 sub_directorate: currentPlan.group.sub_directorate,
                 directorate: currentPlan.group.directorate,
                 critical: 1,
+                config_code: 'V1',
+                bia_id: 11,
+                bia_ref_no: 'BIA-2026-0001',
+                needs_sync: true,
                 step_code: 'rtf_lead',
                 step_title: 'Disiapkan oleh: Ketua RTF',
                 submitted_by: 'Alan Coordinator',
@@ -139,6 +143,8 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
     if (path === '/api/bcp/approvals/board') {
       return route.fulfill({
         json: {
+          thresholds: { reminder_days: 3, escalation_days: 7 },
+          directorates: ['Operations, Technology, Analytics & AI'],
           items: currentPlan.status === 'in_approval'
             ? [{
                 id: currentPlan.id,
@@ -149,6 +155,9 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
                 directorate: currentPlan.group.directorate,
                 critical: 1,
                 config_code: 'V1',
+                bia_id: 11,
+                bia_ref_no: 'BIA-2026-0001',
+                needs_sync: true,
                 step_code: 'head_of',
                 step_group: 'approval',
                 step_title: 'Approval by: Head of terkait',
@@ -159,6 +168,7 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
                 waiting_since: '2026-11-30',
                 working_days_waiting: 1,
                 can_act: true,
+                can_nudge: true,
                 steps: currentPlan.signoffs,
               }]
             : [],
@@ -169,7 +179,36 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
       })
     }
     if (path === '/api/bcp/plans/7' && method === 'GET') {
-      return route.fulfill({ json: currentPlan })
+      return route.fulfill({
+        json: {
+          ...currentPlan,
+          sync: BEHIND,
+          can_comment: true,
+          comments: currentPlan.comments ?? [],
+          config: {
+            ...currentPlan.config,
+            document: { review_period_months: 12, test_period_months: 12, template_label: 'ver.23_2026' },
+          },
+        },
+      })
+    }
+    if (path === '/api/bcp/plans/7/comments' && method === 'POST') {
+      const nextList = [
+        ...(currentPlan.comments ?? []),
+        {
+          id: 100 + (currentPlan.comments?.length ?? 0) + 1,
+          tab: (body as { tab: string }).tab,
+          tab_label: (body as { tab: string }).tab === 'locations' ? 'Locations' : 'Summary BIA',
+          step_title: 'Disiapkan oleh: Ketua RTF',
+          author_id: 1,
+          author: 'Test User',
+          body: (body as { body: string }).body,
+          created_at: '2026-12-01T02:00:00Z',
+        },
+      ]
+      const comment = nextList[nextList.length - 1]
+      currentPlan = { ...currentPlan, comments: nextList }
+      return route.fulfill({ status: 201, json: { comment, items: nextList } })
     }
     if (path === '/api/bcp/plans/7/approve' && method === 'POST') {
       currentPlan = submittedBcp({
@@ -192,10 +231,25 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
 
   await page.goto('/bcp/approval')
   await expect(page.getByRole('heading', { name: /Waiting for me \(1\)/ })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('Nothing is on its way to you.')).toBeVisible()
+  await expect(page.getByText('Sync needed')).toBeVisible()
   await page.getByText('BCP-2026-0001 · Trade Operations').first().click()
 
   await expect(page).toHaveURL(/\/bcp\/approval\/7$/, { timeout: 30000 })
   await expect(page.getByText('Waiting for your sign-off as Disiapkan oleh: Ketua RTF')).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('Approvers can return it to draft so the coordinator syncs it.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Summary PDF' })).toHaveAttribute('href', '/api/bcp/plans/7/approval-summary.pdf')
+
+  await page.getByRole('textbox', { name: 'Review comment' }).fill('Check RTO of Murex')
+  await page.getByRole('button', { name: 'Post comment' }).click()
+  await expect(page.getByText('Check RTO of Murex').first()).toBeVisible()
+
+  // Switch to Locations tab and add a per-tab comment directly inside the tab.
+  await page.getByRole('tab', { name: /Locations/ }).click()
+  await expect(page.getByText('Review comments · Locations (0)')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Comment on Locations' }).fill('Verify backup site floor')
+  await page.getByRole('button', { name: 'Add comment' }).click()
+  await expect(page.getByText('Verify backup site floor').first()).toBeVisible()
 
   // Detail is read-only (no Save summary or Submit for approval).
   await expect(page.getByRole('button', { name: 'Save summary' })).toHaveCount(0)
@@ -213,7 +267,10 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
   await page.goto('/bcp/approval?tab=history')
   await expect(page.getByText('BCP-2026-0001 · Trade Operations').first()).toBeVisible({ timeout: 30000 })
 
-  await page.goto('/bcp/approval?tab=board')
+  await page.getByRole('tab', { name: /BCM board/ }).click()
+  await expect(page).toHaveURL(/tab=board/, { timeout: 15000 })
   await expect(page.getByRole('heading', { name: /Active BCP approvals \(1\)/ })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText(/Administrator view: assign or reassign any pending approval step/)).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: /Escalated on/ })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toBeVisible()
 })

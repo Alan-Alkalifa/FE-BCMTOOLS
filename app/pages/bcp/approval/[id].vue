@@ -15,10 +15,11 @@ function handleDecided(updated: BcpPlan, onSaved: (plan: BcpPlan) => void) {
 
 <template>
   <BcpRecord section="approval">
-    <template #before-tabs="{ plan, onDecided }">
+    <template #before-tabs="{ plan, onDecided, onCommented }">
       <BcpDecisionPanel
         :plan="plan"
         @decided="(updated) => handleDecided(updated, onDecided)"
+        @commented="onCommented"
       />
     </template>
   </BcpRecord>

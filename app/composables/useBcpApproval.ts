@@ -1,8 +1,19 @@
-import type { BcpPlan, BcpSignoff } from '~/composables/useBcp'
+import type { BcpCommentRow, BcpPlan, BcpSignoff } from '~/composables/useBcp'
 import type { BiaWaitLevel } from '~/utils/bia'
 import type { BcpStatus } from '~/utils/bcp-sections'
 
 export type BcpBoardState = BiaWaitLevel | 'unassigned'
+
+export interface BcpApprovalThresholds {
+  reminder_days: number
+  escalation_days: number
+}
+
+export interface BcpStepOption {
+  code: string
+  title: string
+  group: string
+}
 
 export interface BcpWaitingItem {
   id: number
@@ -12,6 +23,18 @@ export interface BcpWaitingItem {
   sub_directorate: string | null
   directorate: string | null
   critical?: number
+  config_code?: string
+  latest_config_code?: string | null
+  config_outdated?: boolean
+  review_period_months?: number
+  template_label?: string | null
+  bia_id?: number | null
+  bia_ref_no?: string | null
+  needs_sync?: boolean
+  sync_reasons?: string[]
+  no_longer_required?: boolean
+  step_bcm_role?: string | null
+  step_min_level?: string | null
   step_code: string | null
   step_title: string | null
   signer?: string | null
@@ -25,9 +48,17 @@ export interface BcpWaitingItem {
   wait_level?: BiaWaitLevel
   reminders_sent?: number
   last_reminded_at?: string | null
+  escalated_at?: string | null
+  comment_count?: number
 }
 
-export type BcpHistoryAction = 'submitted' | 'approved' | 'rejected' | 'approved_on_behalf'
+export type BcpHistoryAction
+  = | 'submitted'
+    | 'approved'
+    | 'rejected'
+    | 'approved_on_behalf'
+    | 'reassigned'
+    | 'comment_added'
 
 export interface BcpApprovalHistoryRow {
   id: number
@@ -37,7 +68,9 @@ export interface BcpApprovalHistoryRow {
   org_group: string | null
   directorate: string | null
   action: BcpHistoryAction | string
+  step_code?: string | null
   step_title: string | null
+  tab_label?: string | null
   note: string | null
   at: string | null
   status_now: BcpStatus
@@ -53,6 +86,17 @@ export interface BcpBoardRow {
   directorate: string | null
   critical: number
   config_code: string
+  latest_config_code?: string | null
+  config_outdated?: boolean
+  review_period_months?: number
+  template_label?: string | null
+  bia_id?: number | null
+  bia_ref_no?: string | null
+  needs_sync?: boolean
+  sync_reasons?: string[]
+  no_longer_required?: boolean
+  step_bcm_role?: string | null
+  step_min_level?: string | null
   step_code: string | null
   step_group: string | null
   step_title: string | null
@@ -67,7 +111,10 @@ export interface BcpBoardRow {
   wait_level?: BiaWaitLevel
   reminders_sent?: number
   last_reminded_at?: string | null
+  escalated_at?: string | null
+  comment_count?: number
   can_act: boolean
+  can_nudge?: boolean
   steps?: BcpSignoff[]
 }
 
@@ -80,26 +127,32 @@ export function bcpEvidenceUrl(planId: number, signoffId: number): string {
   return `/api/bcp/plans/${planId}/signoffs/${signoffId}/evidence`
 }
 
+export function bcpApprovalSummaryPdfUrl(planId: number): string {
+  return `/api/bcp/plans/${planId}/approval-summary.pdf`
+}
+
 export function useBcpInbox(
   params: MaybeRefOrGetter<{ sort?: string, dir?: 'asc' | 'desc', page: number, per_page: number }>,
 ) {
-  return useFetch<{ items: BcpWaitingItem[], total: number, page: number, per_page: number }>(
+  return useFetch<{ items: BcpWaitingItem[], total: number, page: number, per_page: number, thresholds?: BcpApprovalThresholds }>(
     '/api/bcp/approvals/inbox',
     { key: 'bcp-approvals-inbox', query: computed(() => toValue(params)) },
   )
 }
 
-export function useBcpUpcoming(params: MaybeRefOrGetter<{ page: number, per_page: number }>) {
-  return useFetch<{ items: BcpWaitingItem[], total: number, page: number, per_page: number }>(
+export function useBcpUpcoming(
+  params: MaybeRefOrGetter<{ sort?: string, dir?: 'asc' | 'desc', page: number, per_page: number }>,
+) {
+  return useFetch<{ items: BcpWaitingItem[], total: number, page: number, per_page: number, thresholds?: BcpApprovalThresholds }>(
     '/api/bcp/approvals/upcoming',
     { key: 'bcp-approvals-upcoming', query: computed(() => toValue(params)) },
   )
 }
 
 export function useBcpApprovalHistory(
-  params: MaybeRefOrGetter<{ action?: string, q?: string, from?: string, to?: string, page: number, per_page: number }>,
+  params: MaybeRefOrGetter<{ action?: string, step?: string, q?: string, from?: string, to?: string, page: number, per_page: number }>,
 ) {
-  return useFetch<{ items: BcpApprovalHistoryRow[], total: number, page: number, per_page: number }>(
+  return useFetch<{ items: BcpApprovalHistoryRow[], total: number, page: number, per_page: number, steps?: BcpStepOption[] }>(
     '/api/bcp/approvals/history',
     { key: 'bcp-approvals-history', query: computed(() => toValue(params)) },
   )
@@ -108,6 +161,7 @@ export function useBcpApprovalHistory(
 export function useBcpApprovalBoard(
   params: MaybeRefOrGetter<{
     step_group?: string
+    step?: string
     directorate?: string
     approver_id?: number | null
     level?: string
@@ -121,7 +175,7 @@ export function useBcpApprovalBoard(
     per_page: number
   }>,
 ) {
-  return useFetch<{ items: BcpBoardRow[], total: number, page: number, per_page: number }>(
+  return useFetch<{ items: BcpBoardRow[], total: number, page: number, per_page: number, directorates?: string[], steps?: BcpStepOption[], thresholds?: BcpApprovalThresholds }>(
     '/api/bcp/approvals/board',
     { key: 'bcp-approvals-board', query: computed(() => toValue(params)) },
   )
@@ -141,6 +195,7 @@ export function bcpApprovalExportUrl(
 
 export function bcpBoardExportUrl(params: {
   step_group?: string
+  step?: string
   directorate?: string
   approver_id?: number | null
   level?: string
@@ -211,6 +266,12 @@ export const bcpApprovalApi = {
     return $fetch<BcpBulkNudgeResult>('/api/bcp/approvals/nudge', {
       method: 'POST',
       body: { plan_ids: planIds },
+    })
+  },
+  addComment(id: number, tab: string, body: string) {
+    return $fetch<{ comment: BcpCommentRow, items: BcpCommentRow[] }>(`/api/bcp/plans/${id}/comments`, {
+      method: 'POST',
+      body: { tab, body },
     })
   },
 }
