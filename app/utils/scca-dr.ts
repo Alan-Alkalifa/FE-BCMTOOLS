@@ -117,7 +117,7 @@ export function sccaCategoryMtd(
 export function sccaDrBand(dr: SccaDrConfig, mtd: number | null): SccaDrBand | null {
   if (mtd == null) return null
   const inclusive = dr.settings.band_upper_inclusive !== false
-  const bands = [...dr.catalogue].sort((a, b) => (a.mtd_from_h ?? 0) - (b.mtd_from_h ?? 0))
+  const bands = dr.catalogue.toSorted((a, b) => (a.mtd_from_h ?? 0) - (b.mtd_from_h ?? 0))
   return bands.find((band) => {
     const low = band.mtd_from_h ?? 0
     const high = band.mtd_to_h

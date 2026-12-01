@@ -301,14 +301,14 @@ const monthPoints = computed(() => (overview.data.value?.finalised_per_month ?? 
 const monthWindow = computed(() => (filters.value.from || filters.value.to ? 'in the selected period' : 'in the last 12 months'))
 const monthSummary = computed(() => {
   const total = monthPoints.value.reduce((sum, row) => sum + row.value, 0)
-  const top = [...monthPoints.value].sort((a, b) => b.value - a.value)[0]
+  const top = monthPoints.value.toSorted((a, b) => b.value - a.value)[0]
   return top && total ? `${plural(total, 'BCP')} became final ${monthWindow.value}. The most in ${formatMonth(top.month)} (${formatNumber(top.value, 0)}).` : ''
 })
 
 const stepRows = computed(() => (stepAverages.data.value?.items ?? []).filter((row) => row.approvals > 0 && row.average_working_days !== null))
 const stepBars = computed(() => stepRows.value.map((row) => ({ label: row.step_title, value: row.average_working_days ?? 0 })))
 const stepSummary = computed(() => {
-  const slowest = [...stepRows.value].sort((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
+  const slowest = stepRows.value.toSorted((a, b) => (b.average_working_days ?? 0) - (a.average_working_days ?? 0))[0]
   return slowest ? `Slowest step: ${slowest.step_title}, ${formatNumber(slowest.average_working_days, 1)} working days on average.` : ''
 })
 

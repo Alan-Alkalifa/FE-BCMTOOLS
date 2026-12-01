@@ -10,6 +10,11 @@ const props = defineProps<{
   direction: 'asc' | 'desc' | null
   /** Right-align the button (number columns). */
   end?: boolean
+  /**
+   * The table puts the sort state on the header cell (`aria-sort`, see useTableSort's
+   * `ariaSort`): the button is then named by the column alone and described as "Sortable".
+   */
+  stateOnHeader?: boolean
 }>()
 const emit = defineEmits<{ sort: [] }>()
 
@@ -19,6 +24,7 @@ const icon = computed(() => {
   return 'i-lucide-arrow-up-down'
 })
 const ariaLabel = computed(() => {
+  if (props.stateOnHeader) return undefined
   if (props.direction === 'asc') return `${props.label}, sorted ascending. Sort descending`
   if (props.direction === 'desc') return `${props.label}, sorted descending. Sort ascending`
   return `Sort by ${props.label}`
@@ -33,6 +39,7 @@ const ariaLabel = computed(() => {
     :label="label"
     :trailing-icon="icon"
     :aria-label="ariaLabel"
+    :aria-description="stateOnHeader ? 'Sortable' : undefined"
     :class="[
       // The table's header type (app.config.ts: table th), which a button doesn't inherit.
       'text-xs font-semibold uppercase tracking-wide',
@@ -40,6 +47,7 @@ const ariaLabel = computed(() => {
       direction ? 'text-highlighted' : 'text-muted',
     ]"
     :ui="{ trailingIcon: direction ? 'size-4' : 'size-4 opacity-50' }"
+    type="button"
     @click="emit('sort')"
   />
 </template>
