@@ -141,8 +141,9 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 /** An OpenStreetMap element was saved as "node/123" before it was "osm:node/123". */
 const element = (ref: string) => ref.replace(/^osm:/, '')
 function isAdded(place: RaNearbyPlace) {
+  const refs = [place.osm_ref, ...place.also_refs ?? []].map(element)
   return rows.value.some((row) => row.kind === listed.value
-    && ((row.osm_ref && element(row.osm_ref) === element(place.osm_ref)) || sameName(row.name, place.name)))
+    && ((row.osm_ref && refs.includes(element(row.osm_ref))) || sameName(row.name, place.name)))
 }
 
 /** "Use": the kind's empty row, or a new one. */

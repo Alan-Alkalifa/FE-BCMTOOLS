@@ -609,6 +609,21 @@ test('contacts saved with the older or Geoapify reference are marked as already 
   await expect(list.getByRole('button', { name: /^Use / })).toHaveCount(0)
 })
 
+test('a contact saved from a record merged into a place marks that place as added', async ({ page }) => {
+  await mocks(page)
+  // The hospital's building (a way) was saved before it was merged into the point shown now.
+  await page.route(/nearby-emergency/, (route) => route.fulfill({ json: {
+    ...NEARBY,
+    kinds: { ...NEARBY.kinds, hospital: [{ ...NEARBY.kinds.hospital[0]!, also_refs: ['osm:way/99'] }, NEARBY.kinds.hospital[1]!] },
+  } }))
+  await building(page, { ...PIN, contacts: [{ kind: 'hospital', seq: 1, name: 'Old name', phone: '1', group_name: null, floor: null, address: 'Jl. A', osm_ref: 'way/99' }] })
+  await page.goto('/admin/buildings/1?tab=contacts')
+  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click({ timeout: 60_000 })
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await expect(list.getByRole('listitem', { name: 'RS Pondok Indah' }).getByText('Already added')).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Use RS Premier Bintaro' })).toBeVisible()
+})
+
 test('without a pin the contacts say how to get nearby places', async ({ page }) => {
   const { lookups } = await mocks(page)
   await building(page, { contacts: [] })

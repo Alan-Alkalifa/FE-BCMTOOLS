@@ -52,6 +52,8 @@ export interface RaNearbyPlace {
   distance_km: number
   /** What a contact keeps: "osm:node/123", "geoapify:<id>", or "node/123" (an older backend). */
   osm_ref: string
+  /** Other records of the same place merged into it: a contact saved with one is this place. */
+  also_refs?: string[]
   /** The place on openstreetmap.org; null when its OpenStreetMap element isn't known. */
   url: string | null
 }
