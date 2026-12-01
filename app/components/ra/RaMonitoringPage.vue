@@ -121,7 +121,7 @@ const reasonItems = [
   ...RA_REASONS.map((reason) => ({ label: reason.label, value: reason.value as string })),
 ]
 const stateItems = [
-  { label: 'Any state', value: 'any' },
+  { label: 'Any status', value: 'any' },
   { label: 'Has a final RA', value: 'approved' },
   { label: 'Draft open', value: 'draft' },
   { label: 'Need revision', value: 'need_revision' },
