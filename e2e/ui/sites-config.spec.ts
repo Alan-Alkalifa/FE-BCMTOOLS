@@ -438,7 +438,7 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   for (const name of ['Indonesia - National', 'Indonesia - State & Local', 'Indonesia Election Study']) {
     await card.getByRole('button', { name: 'Select Media Cloud collections' }).click()
     await page.getByRole('combobox').last().fill('Indonesia')
-    await page.getByRole('option', { name: new RegExp(`^${name.replace(/[&]/g, '\\$&')}`) }).click()
+    await page.getByRole('option', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click()
   }
   const picked = page.getByTestId('mediacloud-collections')
   await expect(picked.getByRole('link')).toHaveText(['Indonesia - National', 'Indonesia - State & Local', 'Indonesia Election Study'])
