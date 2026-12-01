@@ -59,8 +59,14 @@ const breadcrumbItems = computed(() =>
         :title="title"
         :icon="icon"
         class="bg-default print:hidden"
-        :ui="{ right: 'gap-2', title: 'text-base' }"
+        :ui="{ root: 'gap-4', left: 'min-w-0 flex-1', right: 'gap-2 shrink-0', title: 'block min-w-0 flex-1 truncate text-base' }"
       >
+        <template #title>
+          <span
+            class="block truncate"
+            :title="title"
+          >{{ title }}</span>
+        </template>
         <template #leading>
           <UDashboardSidebarCollapse
             class="hidden lg:inline-flex"
