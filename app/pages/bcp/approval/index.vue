@@ -927,9 +927,9 @@ const tabs = computed(() => [
               Reminder and escalation thresholds ({{ thresholds.reminder_days }}d reminder / {{ thresholds.escalation_days }}d escalation) follow
               <NuxtLink
                 v-if="can('bcp.config.view')"
-                to="/admin/bcp-config"
+                to="/admin/bcp-config?tab=reminders"
                 class="text-primary hover:underline"
-              >BCP configuration</NuxtLink><span v-else>the BCP approval rules</span>.
+              >BCP configuration &gt; Reminders and escalation</NuxtLink><span v-else>the BCP reminder rules</span>.
             </p>
           </div>
           <UTable
