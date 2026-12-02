@@ -1,4 +1,6 @@
 export const organizationEndpoint = '/api/masterdata/organization'
+/** Administration › Organization structure (Master data until 2026-12-02; the old address redirects). */
+export const ORGANIZATION_PATH = '/admin/organization'
 
 export const organizationLevels = [
   { label: 'Directorate', value: 'directorate' },

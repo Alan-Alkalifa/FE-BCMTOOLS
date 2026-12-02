@@ -62,10 +62,10 @@ async function run(dryRun: boolean) {
     if (result.detected) {
       toast.add({
         title: `${result.detected} organization change${result.detected === 1 ? '' : 's'} to check`,
-        description: 'The new HR data seems to move, rename, add or close units. Confirm or dismiss each in Master data › Organization structure.',
+        description: 'The new HR data seems to move, rename, add or close units. Confirm or dismiss each in Administration › Organization structure.',
         color: 'info',
         icon: 'i-lucide-scan-search',
-        actions: [{ label: 'Open detected changes', color: 'neutral', variant: 'outline', onClick: () => { navigateTo('/masterdata/organization?tab=detected') } }],
+        actions: [{ label: 'Open detected changes', color: 'neutral', variant: 'outline', onClick: () => { navigateTo(`${ORGANIZATION_PATH}?tab=detected`) } }],
       })
     }
     emit('close', true)

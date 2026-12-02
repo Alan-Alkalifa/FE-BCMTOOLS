@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { ALL_PERMISSIONS, signIn } from '../fixtures/auth'
 
+// Administration › Organization structure (Master data until 2026-12-02).
+const ORGANIZATION_PATH = '/admin/organization'
+
 test('BIA organization edit preserves HR identity and saves mapping details', async ({ page }) => {
   test.setTimeout(60000)
   await signIn(page, { permissions: [...ALL_PERMISSIONS, 'masterdata.access', 'masterdata.organization.manage'] })
@@ -23,7 +26,7 @@ test('BIA organization edit preserves HR identity and saves mapping details', as
     }
     return route.fulfill({ json: { items: [row] } })
   })
-  await page.goto('/masterdata/organization')
+  await page.goto(ORGANIZATION_PATH)
   await expect(page.getByRole('button', { name: 'Operations', exact: true })).toBeVisible({ timeout: 45000 })
   await page.getByRole('button', { name: 'Operations', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit directorate' })
@@ -78,7 +81,7 @@ test('the structure reads as a tree, filters, and confirms a detected change int
       : { total: 0, items: [] },
   }))
 
-  await page.goto('/masterdata/organization')
+  await page.goto(ORGANIZATION_PATH)
   await expect(page.getByRole('button', { name: 'Expand Bank' })).toBeVisible({ timeout: 45000 })
   await expect(page.getByRole('button', { name: 'Net', exact: true })).toBeHidden()
   await page.getByRole('button', { name: 'Expand Bank' }).click()
@@ -117,4 +120,15 @@ test('the structure reads as a tree, filters, and confirms a detected change int
   await expect(page.getByRole('columnheader', { name: 'Current sub directorate' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'Infra', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /changes\/export\.xlsx/)
+})
+
+test('the old Master data address opens Administration › Organization structure', async ({ page }) => {
+  await signIn(page, { permissions: PERMS })
+  await page.route('**/api/masterdata/organization/changes*', (route) => route.fulfill({ json: { items: [], total: 0 } }))
+  await page.route('**/api/masterdata/organization/detected*', (route) => route.fulfill({ json: { items: [] } }))
+  await page.route(/\/api\/masterdata\/organization(?:\?.*)?$/, (route) => route.fulfill({ json: { items: [unit('directorate', 'Operations')] } }))
+  await page.goto('/masterdata/organization?tab=history')
+  await expect(page).toHaveURL(/\/admin\/organization\?tab=history$/)
+  await expect(page.getByRole('heading', { name: 'Organization structure' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Master data' })).toHaveCount(0)
 })
