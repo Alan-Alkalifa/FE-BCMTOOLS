@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { signIn } from '../fixtures/auth'
-import { ORGANIZATION_MANAGE, ORGANIZATION_PATH, ORGANIZATION_READ, PAY, PAYROLL, STALE, TAX, organizationImport, routeOrganization } from '../fixtures/organization'
+import { ORGANIZATION_MANAGE, ORGANIZATION_PATH, ORGANIZATION_READ, PAY, PAYROLL, STALE, TAX, organizationImport, previewRow, routeOrganization } from '../fixtures/organization'
 
 // Administration › Organization structure › Import from HR: upload, preview, confirm.
 
@@ -10,11 +10,20 @@ test('an HR file opens its preview and confirming sends the unchecked rows and p
   await routeOrganization(page)
   let uploaded = ''
   let confirmed: unknown = null
+  let previewed: unknown = null
+  const pair = { closed: PAY.key, new: PAYROLL.key }
+  // With the pair, the backend compares again: one rename, and what it closes under Pay.
+  const renamed = previewRow('rename', 'org_group', PAY.previous, PAYROLL.current, { pair, bia_impact: 2 })
+  const under = previewRow('closed', 'org_group', { directorate: 'Bank', sub_directorate: 'Ops', org_group: 'Pay Desk' }, { directorate: '', sub_directorate: '', org_group: '' })
   await page.route(/\/api\/masterdata\/organization\/imports$/, (route) => {
     uploaded = route.request().postData() ?? ''
     return route.fulfill({ status: 201, json: organizationImport() })
   })
   await page.route('**/api/masterdata/organization/imports/9', (route) => route.fulfill({ json: organizationImport() }))
+  await page.route('**/api/masterdata/organization/imports/9/preview', (route) => {
+    previewed = route.request().postDataJSON()
+    return route.fulfill({ json: organizationImport({ rows: [renamed, TAX, under] }) })
+  })
   await page.route('**/api/masterdata/organization/imports/9/confirm', (route) => {
     confirmed = route.request().postDataJSON()
     return route.fulfill({ json: organizationImport({ status: 'confirmed', rows: [], confirmed_by: { id: 1, name: 'Test User' } }) })
@@ -38,10 +47,13 @@ test('an HR file opens its preview and confirming sends the unchecked rows and p
   await page.getByRole('button', { name: 'Pair Bank › Ops › Pay as a rename' }).click()
   await page.getByRole('menuitem', { name: /Bank › Ops › Payroll/ }).click()
   await expect(page.getByText('Renamed to Bank › Ops › Payroll')).toBeVisible()
+  expect(previewed).toEqual({ pairs: [pair] })
+  // What the pair brings shows before confirming, and can be unchecked like any row.
+  await expect(page.getByRole('checkbox', { name: 'Apply: Closed Bank › Ops › Pay Desk' })).toBeChecked()
   await page.getByRole('checkbox', { name: 'Apply: Closed Bank › Ops › Tax' }).click()
   await page.getByRole('button', { name: 'Confirm import' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
-  await expect.poll(() => confirmed).toEqual({ skip: [TAX.key], pairs: [{ closed: PAY.key, new: PAYROLL.key }] })
+  await expect.poll(() => confirmed).toEqual({ skip: [TAX.key], pairs: [pair] })
   await expect(page.getByText('Confirmed by Test User')).toBeVisible()
 })
 

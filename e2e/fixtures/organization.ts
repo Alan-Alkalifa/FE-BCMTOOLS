@@ -21,7 +21,7 @@ export function previewRow(kind: string, level: string, previous: ReturnType<typ
   const parts = (value: ReturnType<typeof path>) => [value.directorate, value.sub_directorate, value.org_group].filter(Boolean).map((part) => part.toLowerCase()).join('/')
   return {
     key: `${kind}|${parts(previous)}|${parts(current)}`,
-    kind, level, previous, current, code: null, previous_code: null, stale: null, suggested_pair: null,
+    kind, level, previous, current, code: null, previous_code: null, stale: null, suggested_pair: null, pair: null,
     bia_impact: ['rename', 'move', 'closed'].includes(kind) ? 0 : null,
     ...extra,
   }

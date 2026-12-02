@@ -164,6 +164,8 @@ export interface OrganizationPreviewRow {
   stale: { kind: string, effective_date: string, reference: string | null, system: OrganizationPath | null } | null
   /** The new row this closed one may be (one closed and one new unit under the same parent). */
   suggested_pair: string | null
+  /** The closed and new rows a person joined into this rename or move. */
+  pair?: { closed: string, new: string } | null
   /** Running BIAs a rename, move or closing reaches; null for the others. */
   bia_impact: number | null
 }

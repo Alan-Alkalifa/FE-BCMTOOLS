@@ -2,7 +2,7 @@
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import type { OrganizationImportPreview, OrganizationPath, OrganizationPreviewKind, OrganizationPreviewRow } from '~/utils/bianca-organization'
 import OrganizationPathCell from '~/components/bianca/OrganizationPathCell.vue'
-import { ORGANIZATION_PATH, organizationEndpoint, organizationImportSources, organizationImportStatuses, organizationLevels, organizationPathColumns, organizationPathLabel, organizationPreviewKinds } from '~/utils/bianca-organization'
+import { ORGANIZATION_PATH, organizationEndpoint, organizationImportSources, organizationImportStatuses, organizationPathColumns, organizationPathLabel, organizationPreviewKinds } from '~/utils/bianca-organization'
 
 /**
  * Administration › Organization structure › an HR (later LDAP) import: what the unit list would
@@ -30,17 +30,19 @@ const title = computed(() => (imp.value ? `${organizationImportSources[imp.value
 const unchecked = ref(new Set<string>())
 /** closed row key → new row key */
 const pairs = ref(new Map<string, string>())
+/** The rows as the backend compares them with the pairs (null: no pair asked yet). A pair
+ * changes more than its two rows: the units under it are compared under the new name. */
+const paired = ref<OrganizationPreviewRow[] | null>(null)
+const busy = ref(false)
+const failure = ref('')
 watch(() => imp.value?.id, () => {
   unchecked.value = new Set()
   pairs.value = new Map()
+  paired.value = null
 })
 
-const rows = computed(() => imp.value?.rows ?? [])
-const byKey = computed(() => new Map(rows.value.map((row) => [row.key, row])))
-const pairedNew = computed(() => new Set(pairs.value.values()))
-/** The new rows a pair took in are not listed on their own. */
-const shown = computed(() => rows.value.filter((row) => !pairedNew.value.has(row.key)))
-const applicable = computed(() => shown.value.filter((row) => row.kind !== 'stale'))
+const rows = computed(() => paired.value ?? imp.value?.rows ?? [])
+const applicable = computed(() => rows.value.filter((row) => row.kind !== 'stale'))
 const checked = (row: OrganizationPreviewRow) => row.kind !== 'stale' && !unchecked.value.has(row.key)
 const checkedCount = computed(() => applicable.value.filter(checked).length)
 const allState = computed<boolean | 'indeterminate'>(() => (checkedCount.value === 0 ? false : checkedCount.value === applicable.value.length ? true : 'indeterminate'))
@@ -64,16 +66,12 @@ function kindLabel(kind: OrganizationPreviewKind) {
 function rowName(row: OrganizationPreviewRow) {
   return `${kindLabel(row.kind)} ${organizationPathLabel(unitOf(row))}`
 }
-function parentKey(path: OrganizationPath, level: OrganizationPreviewRow['level']) {
-  const size = organizationLevels.findIndex((item) => item.value === level)
-  return [path.directorate, path.sub_directorate, path.org_group].slice(0, size).map((part) => part.trim().toLowerCase()).join('\u0000')
-}
 
-/** The new rows a closed one can be joined with: same level, not taken by another pair. The
- * backend's suggestion comes first. */
+/** The new rows a closed one can be joined with: same level. The backend's suggestion comes
+ * first. */
 function candidates(row: OrganizationPreviewRow) {
   return rows.value
-    .filter((other) => other.kind === 'new' && other.level === row.level && (!pairedNew.value.has(other.key) || pairs.value.get(row.key) === other.key))
+    .filter((other) => other.kind === 'new' && other.level === row.level)
     .sort((a, b) => Number(b.key === row.suggested_pair) - Number(a.key === row.suggested_pair))
 }
 function pairItems(row: OrganizationPreviewRow): DropdownMenuItem[] {
@@ -81,29 +79,37 @@ function pairItems(row: OrganizationPreviewRow): DropdownMenuItem[] {
     label: organizationPathLabel(other.current),
     description: other.key === row.suggested_pair ? 'Suggested' : undefined,
     icon: 'i-lucide-link',
-    onSelect: () => pair(row, other),
+    onSelect: () => repair(new Map(pairs.value).set(row.key, other.key)),
   }))
 }
-function pair(row: OrganizationPreviewRow, other: OrganizationPreviewRow) {
-  const next = new Map(pairs.value)
-  next.set(row.key, other.key)
-  pairs.value = next
-  toggle(row, true)
-}
 function unpair(row: OrganizationPreviewRow) {
+  if (!row.pair) return
   const next = new Map(pairs.value)
-  next.delete(row.key)
-  pairs.value = next
+  next.delete(row.pair.closed)
+  void repair(next)
 }
-function partner(row: OrganizationPreviewRow) {
-  const key = pairs.value.get(row.key)
-  return key ? byKey.value.get(key) : undefined
+function pairBody(value: Map<string, string>) {
+  return [...value].map(([closed, other]) => ({ closed, new: other }))
+}
+/** Ask the backend what the file changes with these pairs, and show that. */
+async function repair(next: Map<string, string>) {
+  if (!imp.value || busy.value) return
+  busy.value = true
+  failure.value = ''
+  try {
+    const result = await $fetch<OrganizationImportPreview>(`${url.value}/preview`, { method: 'POST', body: { pairs: pairBody(next) } })
+    pairs.value = next
+    paired.value = result.rows ?? []
+    const keys = new Set(paired.value.map((row) => row.key))
+    unchecked.value = new Set([...unchecked.value].filter((key) => keys.has(key)))
+  } catch (problem) {
+    failure.value = adminErrorText(problem)
+  } finally {
+    busy.value = false
+  }
 }
 function pairedText(row: OrganizationPreviewRow) {
-  const other = partner(row)
-  if (!other) return ''
-  const verb = parentKey(row.previous, row.level) === parentKey(other.current, other.level) ? 'Renamed' : 'Moved'
-  return `${verb} to ${organizationPathLabel(other.current)}`
+  return `${row.kind === 'move' ? 'Moved' : 'Renamed'} to ${organizationPathLabel(row.current)}`
 }
 const PAST: Record<string, string> = { rename: 'renamed', move: 'moved', closed: 'closed' }
 function staleText(row: OrganizationPreviewRow) {
@@ -124,8 +130,8 @@ const columns: TableColumn<OrganizationPreviewRow>[] = [
   { id: 'actions', header: '', meta: { class: { td: 'w-44 text-end' } } },
 ]
 const perPage = useRowsPerPage()
-const page = computed(() => Math.min(Math.max(1, Math.floor(Number(route.query.page)) || 1), Math.max(1, Math.ceil(shown.value.length / perPage.value))))
-const pageRows = computed(() => shown.value.slice((page.value - 1) * perPage.value, page.value * perPage.value))
+const page = computed(() => Math.min(Math.max(1, Math.floor(Number(route.query.page)) || 1), Math.max(1, Math.ceil(rows.value.length / perPage.value))))
+const pageRows = computed(() => rows.value.slice((page.value - 1) * perPage.value, page.value * perPage.value))
 function pageTo(next: number) {
   return { query: { ...route.query, page: next > 1 ? next : undefined } }
 }
@@ -138,8 +144,6 @@ const cards = computed(() => [
 
 // --- actions ---------------------------------------------------------------------------------
 
-const busy = ref(false)
-const failure = ref('')
 async function act(action: 'confirm' | 'discard') {
   if (!imp.value || busy.value) return
   const ok = action === 'confirm'
@@ -161,7 +165,7 @@ async function act(action: 'confirm' | 'discard') {
     const body = action === 'confirm'
       ? {
           skip: applicable.value.filter((row) => !checked(row)).map((row) => row.key),
-          pairs: [...pairs.value].map(([closed, other]) => ({ closed, new: other })),
+          pairs: pairBody(pairs.value),
         }
       : undefined
     data.value = await $fetch<OrganizationImportPreview>(`${url.value}/${action}`, { method: 'POST', body })
@@ -333,11 +337,11 @@ async function act(action: 'confirm' | 'discard') {
           <template #kind-cell="{ row }">
             <StatusBadge
               :scale="organizationPreviewKinds"
-              :value="partner(row.original) ? (pairedText(row.original).startsWith('Renamed') ? 'rename' : 'move') : row.original.kind"
+              :value="row.original.kind"
               size="sm"
             />
             <p
-              v-if="partner(row.original)"
+              v-if="row.original.pair"
               class="mt-1 max-w-56 whitespace-normal text-xs text-muted"
             >
               {{ pairedText(row.original) }}
@@ -361,7 +365,7 @@ async function act(action: 'confirm' | 'discard') {
             #[`${column.id}-cell`]="{ row }"
           >
             <OrganizationPathCell
-              :change="partner(row.original) ? { ...row.original, current: partner(row.original)!.current } : row.original"
+              :change="row.original"
               :field="column.field"
               :side="column.side"
             />
@@ -387,19 +391,20 @@ async function act(action: 'confirm' | 'discard') {
             >None</span>
           </template>
           <template #actions-cell="{ row }">
-            <template v-if="editable && row.original.kind === 'closed'">
+            <template v-if="editable">
               <UButton
-                v-if="partner(row.original)"
+                v-if="row.original.pair"
                 color="neutral"
                 variant="ghost"
                 size="sm"
                 icon="i-lucide-unlink"
                 label="Unpair"
                 :aria-label="`Unpair ${organizationPathLabel(row.original.previous)}`"
+                :disabled="busy"
                 @click="unpair(row.original)"
               />
               <UDropdownMenu
-                v-else-if="candidates(row.original).length"
+                v-else-if="row.original.kind === 'closed' && candidates(row.original).length"
                 :items="pairItems(row.original)"
                 :content="{ align: 'end' }"
               >
@@ -410,6 +415,7 @@ async function act(action: 'confirm' | 'discard') {
                   icon="i-lucide-link"
                   trailing-icon="i-lucide-chevron-down"
                   label="Pair as rename"
+                  :disabled="busy"
                   :aria-label="`Pair ${organizationPathLabel(row.original.previous)} as a rename`"
                 />
               </UDropdownMenu>
@@ -425,7 +431,7 @@ async function act(action: 'confirm' | 'discard') {
           v-model:per-page="perPage"
           :page="page"
           page-sizes
-          :total="shown.length"
+          :total="rows.length"
           :to="pageTo"
           label="Import changes"
         />
