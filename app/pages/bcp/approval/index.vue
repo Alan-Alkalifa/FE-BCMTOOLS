@@ -56,12 +56,18 @@ const comingTo = (page: number) => ({ query: { ...route.query, coming: page > 1 
 // --- My inbox ---------------------------------------------------------------------------------
 
 const { header: sortHeader, query: sortQuery } = useTableSort([
+  'submitted_at',
   'waiting_since',
   'working_days_waiting',
   'working_days_in_signoff',
   'reminders_sent',
+  'escalated_at',
   'critical',
 ])
+const { header: comingSortHeader, query: comingSortQuery } = useTableSort(
+  ['waiting_since', 'working_days_waiting', 'submitted_at'],
+  { prefix: 'coming_', page: 'coming' },
+)
 
 const inboxPage = computed(() => (tab.value === 'inbox' ? number('page') : 1))
 const comingPage = computed(() => (tab.value === 'inbox' ? number('coming') : 1))
@@ -70,23 +76,30 @@ const inbox = useBcpInbox(computed(() => ({
   per_page: perPage.value,
   ...(tab.value === 'inbox' ? sortQuery.value : {}),
 })))
-const upcoming = useBcpUpcoming(computed(() => ({ page: comingPage.value, per_page: COMING_PER_PAGE })))
+const upcoming = useBcpUpcoming(computed(() => ({
+  page: comingPage.value,
+  per_page: COMING_PER_PAGE,
+  ...(tab.value === 'inbox' ? comingSortQuery.value : {}),
+})))
 
 const inboxExportUrl = computed(() => bcpApprovalExportUrl('inbox', sortQuery.value))
 
 const waitingColumns: TableColumn<BcpWaitingItem>[] = [
   { id: 'bcp', header: sortHeader('BCP', 'ref_no') },
-  { accessorKey: 'critical', header: sortHeader('Critical functions', 'critical', true) },
+  { accessorKey: 'critical', header: sortHeader('Critical', 'critical', true), meta: { class: { th: 'w-20 text-center', td: 'w-20 text-center' } } },
   { accessorKey: 'step_title', header: sortHeader('My step', 'step_title') },
-  { accessorKey: 'submitted_by', header: sortHeader('Submitted by', 'submitted_by') },
+  { accessorKey: 'submitted_at', header: sortHeader('Submitted', 'submitted_at') },
+  { id: 'level', header: sortHeader('Status', 'level') },
   { accessorKey: 'working_days_waiting', header: sortHeader('Waiting', 'working_days_waiting', true) },
+  { accessorKey: 'reminders_sent', header: sortHeader('Reminders', 'reminders_sent', true), meta: { class: { th: 'w-24 text-right', td: 'w-24 text-right' } } },
 ]
 const comingColumns: TableColumn<BcpWaitingItem>[] = [
-  { id: 'bcp', header: 'BCP' },
-  { accessorKey: 'step_title', header: 'Now at' },
-  { accessorKey: 'signer', header: 'With' },
+  { id: 'bcp', header: comingSortHeader('BCP', 'ref_no') },
+  { accessorKey: 'step_title', header: comingSortHeader('Now at', 'step_title') },
+  { accessorKey: 'signer', header: comingSortHeader('With', 'approver') },
   { accessorKey: 'my_step_title', header: 'My step' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
+  { id: 'level', header: comingSortHeader('Status', 'level') },
+  { accessorKey: 'working_days_waiting', header: comingSortHeader('Waiting', 'working_days_waiting', true) },
 ]
 
 function openReview(_event: Event, row: { original: { id: number } }) {
@@ -104,7 +117,7 @@ const toDate = computed<CalendarDate | undefined>({
   set: (value) => setQuery({ to: value?.toString(), page: undefined }),
 })
 
-const ACTIONS = ['submitted', 'approved', 'rejected', 'approved_on_behalf'] as const
+const ACTIONS = ['submitted', 'approved', 'rejected', 'approved_on_behalf', 'reassigned', 'comment_added'] as const
 const action = computed<BcpHistoryAction | 'all'>({
   get: () => (ACTIONS.includes(route.query.action as BcpHistoryAction) ? route.query.action as BcpHistoryAction : 'all'),
   set: (value) => setQuery({ action: value === 'all' ? undefined : value, page: undefined }),
@@ -114,8 +127,14 @@ const actionItems = [
   { label: 'Approved', value: 'approved' as const },
   { label: 'Returned for changes', value: 'rejected' as const },
   { label: 'Approved on behalf', value: 'approved_on_behalf' as const },
+  { label: 'Reassigned', value: 'reassigned' as const },
+  { label: 'My comments', value: 'comment_added' as const },
   { label: 'Submitted', value: 'submitted' as const },
 ]
+const historyStep = computed<string>({
+  get: () => text('step') ?? 'all',
+  set: (value) => setQuery({ step: value === 'all' ? undefined : value, page: undefined }),
+})
 
 const search = ref(text('q') ?? '')
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -130,25 +149,37 @@ watch(() => route.query.tab, () => {
   clearTimeout(searchTimer)
   search.value = text('q') ?? ''
 })
-const filtered = computed(() => Boolean(
-  text('q') || text('action') || text('step_group') || text('directorate') || text('approver') || text('level') || text('state') || text('from') || text('to'),
-))
+const HISTORY_FILTER_KEYS = ['q', 'action', 'step', 'from', 'to'] as const
+const BOARD_FILTER_KEYS = ['q', 'step_group', 'step', 'directorate', 'approver', 'level', 'state', 'from', 'to'] as const
+const historyFiltered = computed(() => HISTORY_FILTER_KEYS.some((key) => !!route.query[key]))
+const boardFiltered = computed(() => BOARD_FILTER_KEYS.some((key) => !!route.query[key]))
 function clearFilters() {
   search.value = ''
-  router.replace({ query: { tab: route.query.tab } })
+  const { tab: shown, sort, dir, coming_sort, coming_dir } = route.query
+  router.replace({ query: { tab: shown, sort, dir, coming_sort, coming_dir } })
 }
 
 const historyPage = computed(() => (tab.value === 'history' ? number('page') : 1))
 const history = useBcpApprovalHistory(computed(() => ({
   action: action.value === 'all' ? undefined : action.value,
+  step: tab.value === 'history' && historyStep.value !== 'all' ? historyStep.value : undefined,
   q: tab.value === 'history' ? text('q') : undefined,
   from: tab.value === 'history' ? text('from') : undefined,
   to: tab.value === 'history' ? text('to') : undefined,
   page: historyPage.value,
   per_page: perPage.value,
 })))
+const historyStepItems = computed(() => {
+  const list = history.data.value?.steps ?? []
+  const items = list.map((s) => ({ label: s.title, value: s.code }))
+  if (historyStep.value !== 'all' && !items.some((s) => s.value === historyStep.value)) {
+    items.push({ label: historyStep.value, value: historyStep.value })
+  }
+  return [{ label: 'All steps', value: 'all' }, ...items]
+})
 const historyExportUrl = computed(() => bcpApprovalExportUrl('history', {
   action: action.value === 'all' ? undefined : action.value,
+  step: historyStep.value === 'all' ? undefined : historyStep.value,
   q: text('q'),
   from: text('from'),
   to: text('to'),
@@ -166,6 +197,8 @@ const HISTORY_BADGES: Record<string, { label: string, color: 'primary' | 'succes
   approved: { label: 'Approved', color: 'success' },
   rejected: { label: 'Returned for changes', color: 'warning' },
   approved_on_behalf: { label: 'Approved on behalf', color: 'success' },
+  reassigned: { label: 'Reassigned', color: 'warning' },
+  comment_added: { label: 'Comment', color: 'neutral' },
 }
 
 function openHistoryRow(_event: Event, row: { original: BcpApprovalHistoryRow }) {
@@ -179,6 +212,10 @@ const stepGroup = computed<string>({
   get: () => text('step_group') ?? 'all',
   set: (value) => setQuery({ step_group: value === 'all' ? undefined : value, page: undefined }),
 })
+const boardStep = computed<string>({
+  get: () => text('step') ?? 'all',
+  set: (value) => setQuery({ step: value === 'all' ? undefined : value, page: undefined }),
+})
 const directorate = computed<string>({
   get: () => text('directorate') ?? 'all',
   set: (value) => setQuery({ directorate: value === 'all' ? undefined : value, page: undefined }),
@@ -190,17 +227,18 @@ const approverId = computed<number | null>({
   },
   set: (value) => setQuery({ approver: value ? String(value) : undefined, page: undefined }),
 })
+const thresholds = computed(() => board.data.value?.thresholds ?? inbox.data.value?.thresholds ?? { reminder_days: 3, escalation_days: 7 })
 const boardLevel = computed<string>({
   get: () => text('level') ?? text('state') ?? 'all',
   set: (value) => setQuery({ level: value === 'all' ? undefined : value, state: undefined, page: undefined }),
 })
-const boardLevelItems = [
+const boardLevelItems = computed(() => [
   { label: 'All waiting times', value: 'all' },
-  { label: 'Escalated (≥ 7d)', value: 'escalated' },
-  { label: 'Reminder due (≥ 3d)', value: 'reminder' },
-  { label: 'On track (< 3d)', value: 'ok' },
+  { label: `Escalated (≥ ${thresholds.value.escalation_days}d)`, value: 'escalated' },
+  { label: `Reminder due (≥ ${thresholds.value.reminder_days}d)`, value: 'reminder' },
+  { label: `On track (< ${thresholds.value.reminder_days}d)`, value: 'ok' },
   { label: 'Unassigned signer', value: 'unassigned' },
-]
+])
 const stepGroupItems = [
   { label: 'All step groups', value: 'all' },
   { label: 'Prepared by', value: 'prepared' },
@@ -212,6 +250,7 @@ const stepGroupItems = [
 
 const board = useBcpApprovalBoard(computed(() => ({
   step_group: stepGroup.value === 'all' ? undefined : stepGroup.value,
+  step: boardStep.value === 'all' ? undefined : boardStep.value,
   directorate: directorate.value === 'all' ? undefined : directorate.value,
   approver_id: approverId.value,
   level: boardLevel.value === 'all' ? undefined : boardLevel.value,
@@ -223,14 +262,28 @@ const board = useBcpApprovalBoard(computed(() => ({
   ...(tab.value === 'board' ? sortQuery.value : {}),
 })))
 
+const boardStepItems = computed(() => {
+  const list = board.data.value?.steps ?? []
+  const items = list.map((s) => ({ label: s.title, value: s.code }))
+  if (boardStep.value !== 'all' && !items.some((s) => s.value === boardStep.value)) {
+    items.push({ label: boardStep.value, value: boardStep.value })
+  }
+  return [{ label: 'Every step', value: 'all' }, ...items]
+})
+
 const directorateItems = computed(() => {
-  const names = new Set((board.data.value?.items ?? []).map((row) => row.directorate).filter((v): v is string => !!v))
+  const names = new Set(
+    board.data.value?.directorates?.length
+      ? board.data.value.directorates
+      : (board.data.value?.items ?? []).map((row) => row.directorate).filter((v): v is string => !!v),
+  )
   if (directorate.value !== 'all') names.add(directorate.value)
   return [{ label: 'All directorates', value: 'all' }, ...[...names].sort().map((n) => ({ label: n, value: n }))]
 })
 
 const exportUrl = computed(() => bcpBoardExportUrl({
   step_group: stepGroup.value === 'all' ? undefined : stepGroup.value,
+  step: boardStep.value === 'all' ? undefined : boardStep.value,
   directorate: directorate.value === 'all' ? undefined : directorate.value,
   approver_id: approverId.value,
   level: boardLevel.value === 'all' ? undefined : boardLevel.value,
@@ -243,12 +296,15 @@ const exportUrl = computed(() => bcpBoardExportUrl({
 const boardColumns: TableColumn<BcpBoardRow>[] = [
   { id: 'select', header: '', meta: { class: { th: 'w-10', td: 'w-10' } } },
   { id: 'bcp', header: sortHeader('BCP', 'ref_no'), meta: { class: { th: 'min-w-48 max-w-64', td: 'min-w-48 max-w-64' } } },
-  { accessorKey: 'critical', header: sortHeader('Critical', 'critical', true), meta: { class: { th: 'w-24 text-center', td: 'w-24 text-center' } } },
+  { accessorKey: 'critical', header: sortHeader('Critical', 'critical', true), meta: { class: { th: 'w-20 text-center', td: 'w-20 text-center' } } },
   { accessorKey: 'step_title', header: sortHeader('Current step', 'step_title') },
   { accessorKey: 'approver', header: sortHeader('Approver', 'approver') },
-  { accessorKey: 'submitted_by', header: sortHeader('Submitted by', 'submitted_by') },
+  { id: 'level', header: sortHeader('Status', 'level') },
+  { accessorKey: 'waiting_since', header: sortHeader('Assess since', 'waiting_since') },
   { accessorKey: 'working_days_waiting', header: sortHeader('Waiting', 'working_days_waiting', true) },
-  { id: 'actions', header: '', meta: { class: { th: 'w-24', td: 'w-24' } } },
+  { accessorKey: 'reminders_sent', header: sortHeader('Reminders', 'reminders_sent', true), meta: { class: { th: 'w-24 text-right', td: 'w-24 text-right' } } },
+  { accessorKey: 'escalated_at', header: sortHeader('Escalated on', 'escalated_at') },
+  { id: 'actions', header: '', meta: { class: { th: 'w-20', td: 'w-20' } } },
 ]
 
 const boardRows = computed(() => board.data.value?.items ?? [])
@@ -256,7 +312,9 @@ const picked = ref<Set<number>>(new Set())
 watch(boardRows, () => {
   picked.value = new Set()
 })
-const actionableBoardRows = computed(() => boardRows.value.filter((row) => isAdmin.value || row.can_act))
+const actionableBoardRows = computed(() =>
+  boardRows.value.filter((row) => isAdmin.value || row.can_nudge || row.can_act),
+)
 const pickedRows = computed(() => actionableBoardRows.value.filter((row) => picked.value.has(row.id)))
 const allPicked = computed<boolean | 'indeterminate'>({
   get: () => {
@@ -318,6 +376,12 @@ function refreshAfterBoard(updated?: BcpPlan) {
 }
 
 async function nudgeRow(row: BcpBoardRow) {
+  const ok = await confirm({
+    title: `Send a reminder for ${row.ref_no}?`,
+    description: `Sends an approval reminder email to ${row.approver || row.step_title || 'the current signer'}. This counts toward reminders sent on this step.`,
+    confirmLabel: 'Send reminder',
+  })
+  if (!ok) return
   nudgingId.value = row.id
   try {
     const res = await bcpApprovalApi.nudge(row.id)
@@ -346,6 +410,7 @@ async function nudgeRow(row: BcpBoardRow) {
 
 function boardActions(row: BcpBoardRow): DropdownMenuItem[] {
   const actAllowed = isAdmin.value || row.can_act
+  const nudgeAllowed = isAdmin.value || row.can_nudge || row.can_act
   return [
     { label: 'Open', icon: 'i-lucide-folder-open', onSelect: () => navigateTo(bcpPath('approval', row.id)) },
     ...(can('bcp.monitor')
@@ -354,7 +419,7 @@ function boardActions(row: BcpBoardRow): DropdownMenuItem[] {
     {
       label: 'Send reminder',
       icon: 'i-lucide-bell-ring',
-      disabled: !actAllowed || nudgingId.value === row.id,
+      disabled: !nudgeAllowed || nudgingId.value === row.id,
       onSelect: () => nudgeRow(row),
     },
     {
@@ -397,9 +462,14 @@ const tabs = computed(() => [
           <UCard :ui="{ body: 'p-0 sm:p-0' }">
             <template #header>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="font-semibold text-highlighted">
-                  Waiting for me ({{ inbox.data.value?.total ?? 0 }})
-                </h2>
+                <div>
+                  <h2 class="font-semibold text-highlighted">
+                    Waiting for me ({{ inbox.data.value?.total ?? 0 }})
+                  </h2>
+                  <p class="text-xs text-muted">
+                    Longest-waiting first · Open a BCP to approve it or return it for changes.
+                  </p>
+                </div>
                 <UButton
                   :to="inboxExportUrl"
                   external
@@ -430,26 +500,72 @@ const tabs = computed(() => [
                 <p class="text-xs text-muted">
                   {{ [row.original.org_group, row.original.directorate].filter(Boolean).join(' · ') || '—' }}
                 </p>
+                <div
+                  v-if="row.original.config_code || row.original.bia_ref_no || row.original.needs_sync || row.original.no_longer_required || row.original.comment_count"
+                  class="mt-1 flex flex-wrap items-center gap-1"
+                >
+                  <UBadge
+                    v-if="row.original.config_code"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    :label="row.original.config_code"
+                  />
+                  <UBadge
+                    v-if="row.original.bia_ref_no"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    :label="`BIA ${row.original.bia_ref_no}`"
+                  />
+                  <UBadge
+                    v-if="row.original.needs_sync"
+                    color="warning"
+                    variant="subtle"
+                    size="xs"
+                    label="Sync needed"
+                  />
+                  <UBadge
+                    v-if="row.original.no_longer_required"
+                    color="warning"
+                    variant="subtle"
+                    size="xs"
+                    label="No longer required"
+                  />
+                  <UBadge
+                    v-if="row.original.comment_count"
+                    color="info"
+                    variant="subtle"
+                    size="xs"
+                    icon="i-lucide-message-square-text"
+                    :label="`${row.original.comment_count}`"
+                  />
+                </div>
               </template>
               <template #critical-cell="{ row }">
                 <span class="tabular-nums">{{ row.original.critical ?? 0 }}</span>
               </template>
-              <template #working_days_waiting-cell="{ row }">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
-                  <StatusBadge
-                    v-if="(row.original.level ?? row.original.wait_level) && (row.original.level ?? row.original.wait_level) !== 'ok'"
-                    :scale="biaWaitLevel"
-                    :value="(row.original.level ?? row.original.wait_level)!"
-                    size="sm"
-                  />
-                </div>
+              <template #submitted_at-cell="{ row }">
+                <p>{{ formatDate(row.original.submitted_at) || '—' }}</p>
                 <p
-                  v-if="row.original.reminders_sent"
+                  v-if="row.original.submitted_by"
                   class="text-xs text-muted"
                 >
-                  {{ row.original.reminders_sent }} reminder{{ row.original.reminders_sent === 1 ? '' : 's' }} sent
+                  {{ row.original.submitted_by }}
                 </p>
+              </template>
+              <template #level-cell="{ row }">
+                <StatusBadge
+                  :scale="biaWaitLevel"
+                  :value="(row.original.level ?? row.original.wait_level ?? 'ok')!"
+                  size="sm"
+                />
+              </template>
+              <template #working_days_waiting-cell="{ row }">
+                <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
+              </template>
+              <template #reminders_sent-cell="{ row }">
+                <span class="block text-right tabular-nums">{{ row.original.reminders_sent ?? 0 }}</span>
               </template>
               <template #empty>
                 <p class="py-8 text-center text-sm text-muted">
@@ -467,14 +583,16 @@ const tabs = computed(() => [
             />
           </UCard>
 
-          <UCard
-            v-if="(upcoming.data.value?.total ?? 0) > 0"
-            :ui="{ body: 'p-0 sm:p-0' }"
-          >
+          <UCard :ui="{ body: 'p-0 sm:p-0' }">
             <template #header>
-              <h2 class="font-semibold text-highlighted">
-                Coming to me ({{ upcoming.data.value?.total ?? 0 }})
-              </h2>
+              <div>
+                <h2 class="font-semibold text-highlighted">
+                  Coming to me ({{ upcoming.data.value?.total ?? 0 }})
+                </h2>
+                <p class="text-xs text-muted">
+                  BCPs in approval where your sign-off step comes later.
+                </p>
+              </div>
             </template>
             <UTable
               :data="upcoming.data.value?.items ?? []"
@@ -494,20 +612,65 @@ const tabs = computed(() => [
                 <p class="text-xs text-muted">
                   {{ [row.original.org_group, row.original.directorate].filter(Boolean).join(' · ') || '—' }}
                 </p>
+                <div
+                  v-if="row.original.config_code || row.original.bia_ref_no || row.original.needs_sync || row.original.no_longer_required || row.original.comment_count"
+                  class="mt-1 flex flex-wrap items-center gap-1"
+                >
+                  <UBadge
+                    v-if="row.original.config_code"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    :label="row.original.config_code"
+                  />
+                  <UBadge
+                    v-if="row.original.bia_ref_no"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    :label="`BIA ${row.original.bia_ref_no}`"
+                  />
+                  <UBadge
+                    v-if="row.original.needs_sync"
+                    color="warning"
+                    variant="subtle"
+                    size="xs"
+                    label="Sync needed"
+                  />
+                  <UBadge
+                    v-if="row.original.no_longer_required"
+                    color="warning"
+                    variant="subtle"
+                    size="xs"
+                    label="No longer required"
+                  />
+                  <UBadge
+                    v-if="row.original.comment_count"
+                    color="info"
+                    variant="subtle"
+                    size="xs"
+                    icon="i-lucide-message-square-text"
+                    :label="`${row.original.comment_count}`"
+                  />
+                </div>
               </template>
               <template #signer-cell="{ row }">
                 {{ row.original.signer || '—' }}
               </template>
+              <template #level-cell="{ row }">
+                <StatusBadge
+                  :scale="biaWaitLevel"
+                  :value="(row.original.level ?? row.original.wait_level ?? 'ok')!"
+                  size="sm"
+                />
+              </template>
               <template #working_days_waiting-cell="{ row }">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
-                  <StatusBadge
-                    v-if="(row.original.level ?? row.original.wait_level) && (row.original.level ?? row.original.wait_level) !== 'ok'"
-                    :scale="biaWaitLevel"
-                    :value="(row.original.level ?? row.original.wait_level)!"
-                    size="sm"
-                  />
-                </div>
+                <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
+              </template>
+              <template #empty>
+                <p class="py-6 text-center text-sm text-muted">
+                  Nothing is on its way to you.
+                </p>
               </template>
             </UTable>
             <TablePagination
@@ -544,7 +707,7 @@ const tabs = computed(() => [
             </div>
           </template>
           <ListFilterBar
-            :filtered="filtered"
+            :filtered="historyFiltered"
             @clear="clearFilters"
           >
             <template #search>
@@ -563,6 +726,14 @@ const tabs = computed(() => [
               :search-input="false"
               aria-label="Action"
               class="w-48"
+            />
+            <USelectMenu
+              v-model="historyStep"
+              value-key="value"
+              :items="historyStepItems"
+              :search-input="false"
+              aria-label="Step"
+              class="w-52"
             />
             <DatePicker
               v-model="fromDate"
@@ -625,7 +796,7 @@ const tabs = computed(() => [
             </template>
             <template #empty>
               <p class="py-8 text-center text-sm text-muted">
-                No approval history matches these filters.
+                {{ historyFiltered ? 'No approval history matches these filters.' : 'You haven\'t submitted, approved or returned a BCP yet.' }}
               </p>
             </template>
           </UTable>
@@ -685,7 +856,7 @@ const tabs = computed(() => [
             </div>
           </template>
           <ListFilterBar
-            :filtered="filtered"
+            :filtered="boardFiltered"
             @clear="clearFilters"
           >
             <template #search>
@@ -711,7 +882,15 @@ const tabs = computed(() => [
               :items="stepGroupItems"
               :search-input="false"
               aria-label="Step group"
-              class="w-48"
+              class="w-44"
+            />
+            <USelectMenu
+              v-model="boardStep"
+              value-key="value"
+              :items="boardStepItems"
+              :search-input="false"
+              aria-label="Step"
+              class="w-52"
             />
             <USelectMenu
               v-model="directorate"
@@ -740,6 +919,19 @@ const tabs = computed(() => [
               aria-label="To"
             />
           </ListFilterBar>
+          <div class="border-b border-default px-4 py-2 text-xs text-muted">
+            <p v-if="isAdmin">
+              Administrator view: assign or reassign any pending approval step and approve on behalf without participant restrictions.
+            </p>
+            <p v-else>
+              Reminder and escalation thresholds ({{ thresholds.reminder_days }}d reminder / {{ thresholds.escalation_days }}d escalation) follow
+              <NuxtLink
+                v-if="can('bcp.config.view')"
+                to="/admin/bcp-config?tab=reminders"
+                class="text-primary hover:underline"
+              >BCP configuration &gt; Reminders and escalation</NuxtLink><span v-else>the BCP reminder rules</span>.
+            </p>
+          </div>
           <UTable
             :data="boardRows"
             :columns="boardColumns"
@@ -759,7 +951,7 @@ const tabs = computed(() => [
               <div @click.stop>
                 <UCheckbox
                   :model-value="picked.has(row.original.id)"
-                  :disabled="!isAdmin && !row.original.can_act"
+                  :disabled="!isAdmin && !row.original.can_nudge && !row.original.can_act"
                   :aria-label="`Select ${row.original.ref_no}`"
                   @update:model-value="pick(row.original, $event)"
                 />
@@ -776,6 +968,44 @@ const tabs = computed(() => [
               <p class="truncate text-xs text-muted">
                 {{ [row.original.org_group, row.original.directorate].filter(Boolean).join(' · ') || '—' }}
               </p>
+              <div class="mt-1 flex flex-wrap items-center gap-1">
+                <UBadge
+                  v-if="row.original.config_code"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  :label="row.original.config_code"
+                />
+                <UBadge
+                  v-if="row.original.bia_ref_no"
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  :label="`BIA ${row.original.bia_ref_no}`"
+                />
+                <UBadge
+                  v-if="row.original.needs_sync"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                  label="Sync needed"
+                />
+                <UBadge
+                  v-if="row.original.no_longer_required"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                  label="No longer required"
+                />
+                <UBadge
+                  v-if="row.original.comment_count"
+                  color="info"
+                  variant="subtle"
+                  size="xs"
+                  icon="i-lucide-message-square-text"
+                  :label="`${row.original.comment_count}`"
+                />
+              </div>
             </template>
             <template #critical-cell="{ row }">
               <span class="tabular-nums">{{ row.original.critical }}</span>
@@ -784,6 +1014,25 @@ const tabs = computed(() => [
               <p class="text-highlighted">
                 {{ row.original.step_title || row.original.step_code || '—' }}
               </p>
+              <div
+                v-if="row.original.step_bcm_role || row.original.step_min_level"
+                class="mt-0.5 flex flex-wrap items-center gap-1"
+              >
+                <UBadge
+                  v-if="row.original.step_bcm_role"
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  :label="row.original.step_bcm_role.replaceAll('_', ' ').toUpperCase()"
+                />
+                <UBadge
+                  v-if="row.original.step_min_level"
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  :label="`Min ${row.original.step_min_level}`"
+                />
+              </div>
               <div
                 v-if="stepProgress(row.original.steps).items.length"
                 class="mt-1 flex items-center gap-1"
@@ -812,40 +1061,51 @@ const tabs = computed(() => [
                 label="Unassigned"
               />
               <p
+                v-if="row.original.submitted_by"
+                class="text-xs text-muted"
+              >
+                Submitted by {{ row.original.submitted_by }}
+              </p>
+              <p
                 v-if="!isAdmin && !row.original.can_act"
                 class="text-xs text-muted"
               >
-                Your own BCP: view only
+                {{ row.original.can_nudge ? 'Your own BCP: reminders only' : 'Your own BCP: view only' }}
               </p>
             </template>
-            <template #submitted_by-cell="{ row }">
-              {{ row.original.submitted_by || '—' }}
+            <template #level-cell="{ row }">
+              <StatusBadge
+                :scale="biaWaitLevel"
+                :value="(row.original.level ?? row.original.wait_level ?? 'ok')!"
+                size="sm"
+              />
+            </template>
+            <template #waiting_since-cell="{ row }">
+              <span class="whitespace-nowrap">{{ formatDate(row.original.waiting_since) || '—' }}</span>
             </template>
             <template #working_days_waiting-cell="{ row }">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="tabular-nums">{{ bcpWaiting(row.original.working_days_waiting) }}</span>
-                <StatusBadge
-                  v-if="(row.original.level ?? row.original.wait_level) && (row.original.level ?? row.original.wait_level) !== 'ok'"
-                  :scale="biaWaitLevel"
-                  :value="(row.original.level ?? row.original.wait_level)!"
-                  size="sm"
-                />
-              </div>
-              <p
-                v-if="row.original.waiting_since"
-                class="text-xs text-muted"
-              >
-                Since {{ formatDate(row.original.waiting_since) }}
-                <template v-if="row.original.working_days_in_signoff !== undefined && row.original.working_days_in_signoff !== row.original.working_days_waiting">
-                  · {{ row.original.working_days_in_signoff }}d total
-                </template>
+              <p class="whitespace-nowrap tabular-nums">
+                {{ bcpWaiting(row.original.working_days_waiting) }}
               </p>
               <p
-                v-if="row.original.reminders_sent"
-                class="text-xs text-muted"
+                v-if="row.original.working_days_in_signoff !== undefined && row.original.working_days_in_signoff !== row.original.working_days_waiting"
+                class="text-xs text-muted tabular-nums"
               >
-                {{ row.original.reminders_sent }} reminder{{ row.original.reminders_sent === 1 ? '' : 's' }} sent
+                {{ row.original.working_days_in_signoff }}d total
               </p>
+            </template>
+            <template #reminders_sent-cell="{ row }">
+              <span class="block text-right tabular-nums">{{ row.original.reminders_sent ?? 0 }}</span>
+            </template>
+            <template #escalated_at-cell="{ row }">
+              <span
+                v-if="row.original.escalated_at"
+                class="whitespace-nowrap text-error"
+              >{{ formatDate(row.original.escalated_at) }}</span>
+              <span
+                v-else
+                class="text-muted"
+              >—</span>
             </template>
             <template #actions-cell="{ row }">
               <div
@@ -869,7 +1129,7 @@ const tabs = computed(() => [
             </template>
             <template #empty>
               <p class="py-8 text-center text-sm text-muted">
-                No BCP is currently in approval.
+                {{ boardFiltered ? 'No active approvals match these filters.' : 'No BCP is currently in approval.' }}
               </p>
             </template>
           </UTable>

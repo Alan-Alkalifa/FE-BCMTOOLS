@@ -7,7 +7,6 @@ definePageMeta({ permission: 'bianca.access' })
 
 const route = useRoute()
 const router = useRouter()
-const { can } = useAuth()
 const id = computed(() => Number(route.params.id) || 1)
 const { data: detail, status, error, refresh } = useBiaAssessmentDetail(id)
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !detail.value)
@@ -259,6 +258,13 @@ const functionPart = computed<FunctionPartTab>({
 function openFunctionPart(part: FunctionPartTab) {
   functionPart.value = part
 }
+
+const signPart = ref<'details' | 'history'>('details')
+const signActivityCount = ref<number | null>(null)
+watch(id, () => {
+  signPart.value = 'details'
+  signActivityCount.value = null
+})
 
 const DEFAULT_IMPACT_PERIODS = ['4 Hours', 'Day 1', 'Day 2', 'Day 3', 'Week 1', 'Week 2', 'Week 3', 'Week 4']
 const impactPeriods = computed(() =>
@@ -725,6 +731,7 @@ const highestCategoryTooltip = computed(() => {
         :to="`/bianca/report/${detail.id}`"
         color="neutral"
         variant="outline"
+        size="xs"
         icon="i-lucide-file-text"
         label="View report / PDF"
       />
@@ -733,6 +740,7 @@ const highestCategoryTooltip = computed(() => {
         :to="biaPath('manage', detail.id)"
         color="neutral"
         variant="outline"
+        size="xs"
         icon="i-lucide-file-pen"
         label="Edit draft in Manage"
       />
@@ -740,6 +748,7 @@ const highestCategoryTooltip = computed(() => {
         :to="backNavigation.to"
         color="neutral"
         variant="outline"
+        size="xs"
         icon="i-lucide-arrow-left"
         :label="backNavigation.label"
       />
@@ -819,15 +828,6 @@ const highestCategoryTooltip = computed(() => {
           </UTooltip>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <UButton
-            v-if="can('admin.audit.view')"
-            :to="`/admin/audit?tab=bianca&assessment=${detail.id}`"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            icon="i-lucide-scroll-text"
-            label="Audit log"
-          />
           <UButton
             color="neutral"
             variant="outline"
@@ -928,262 +928,317 @@ const highestCategoryTooltip = computed(() => {
       }"
     >
       <template #sign>
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <p class="text-sm text-muted">
-            Section A: general information of the Group, work locations, recovery strategy, BCM Coordinators, and business function criticality.
-          </p>
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="xs"
-            icon="i-lucide-file-spreadsheet"
-            label="Export to Excel"
-            :loading="sectionExporter.busy.value && activeExportSection === 'details'"
-            :disabled="sectionExporter.busy.value"
-            @click="exportDetailSection('details')"
-          />
-        </div>
-        <div class="mt-3 space-y-6">
-          <UCard>
-            <template #header>
-              <h2 class="text-sm font-semibold text-highlighted">
-                Section A · General information of the Group
-              </h2>
-              <p class="text-xs text-muted">
-                Informasi umum unit kerja / Group
-              </p>
-            </template>
-            <dl class="divide-y divide-default text-sm">
-              <div class="grid grid-cols-3 gap-4 py-2.5">
-                <dt class="text-muted">
-                  Directorate
-                </dt>
-                <dd class="col-span-2">
-                  {{ detail.group.directorate }}
-                </dd>
-              </div>
-              <div class="grid grid-cols-3 gap-4 py-2.5">
-                <dt class="text-muted">
-                  Sub directorate
-                </dt>
-                <dd class="col-span-2">
-                  {{ detail.group.sub_directorate }}
-                </dd>
-              </div>
-              <div class="grid grid-cols-3 gap-4 py-2.5">
-                <dt class="text-muted">
-                  Group
-                </dt>
-                <dd class="col-span-2 font-medium text-highlighted">
-                  {{ detail.group.name }} ({{ detail.group.code }})
-                </dd>
-              </div>
-              <div class="grid grid-cols-3 gap-4 py-2.5">
-                <dt class="text-muted">
-                  Group description
-                </dt>
-                <dd class="col-span-2 whitespace-pre-line text-muted">
-                  {{ detail.group.description }}
-                </dd>
-              </div>
-            </dl>
-          </UCard>
-
-          <UCard>
-            <template #header>
-              <h2 class="text-sm font-semibold text-highlighted">
-                Work locations
-              </h2>
-              <p class="text-xs text-muted">
-                Lokasi kerja utama dan alternatif: building and floor
-              </p>
-            </template>
-            <div class="grid gap-4 sm:grid-cols-2 text-sm">
-              <div class="rounded-md border border-default p-3 space-y-1">
-                <p class="text-xs font-medium text-muted">
-                  Main location
-                </p>
-                <p class="font-medium text-highlighted">
-                  {{ detail.group.main_building }}
-                </p>
-                <p class="text-xs text-muted">
-                  {{ detail.group.main_address }}
-                </p>
-              </div>
-              <div class="rounded-md border border-default p-3 space-y-1">
-                <p class="text-xs font-medium text-muted">
-                  Alternate location
-                </p>
-                <p class="font-medium text-highlighted">
-                  {{ detail.group.alt_building }}
-                </p>
-                <p class="text-xs text-muted">
-                  {{ detail.group.alt_address }}
-                </p>
-              </div>
-            </div>
-          </UCard>
-
-          <UCard>
-            <template #header>
-              <h2 class="text-sm font-semibold text-highlighted">
-                Group recovery strategy
-              </h2>
-              <p class="text-xs text-muted">
-                Strategi pemulihan dari Group
-              </p>
-            </template>
-            <dl class="text-sm">
-              <div class="grid grid-cols-3 gap-4">
-                <dt class="text-muted">
-                  High-level recovery strategy
-                </dt>
-                <dd class="col-span-2 whitespace-pre-line text-highlighted">
-                  {{ detail.group.recovery_strategy }}
-                </dd>
-              </div>
-            </dl>
-          </UCard>
-
-          <UCard>
-            <template #header>
-              <h2 class="text-sm font-semibold text-highlighted">
-                BCM Coordinator and Alternate BCM Coordinator
-              </h2>
-              <p class="text-xs text-muted">
-                Two different people, picked from the user directory. Their NIK, phone and email come from it.
-              </p>
-            </template>
-            <div class="grid gap-6 sm:grid-cols-2">
-              <section
-                v-for="person in [
-                  { key: 'coord', title: 'BCM Coordinator', icon: 'i-lucide-user-round-check', data: detail.coordinator },
-                  { key: 'alt', title: 'Alternate BCM Coordinator', icon: 'i-lucide-user-round', data: detail.alt_coordinator },
-                ]"
-                :key="person.key"
-                class="space-y-3"
+        <div class="mt-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div
+              class="inline-flex flex-wrap gap-1.5 rounded-lg border border-default bg-elevated/40 p-1"
+              role="tablist"
+              aria-label="Sign off page view"
+            >
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="signPart === 'details'"
+                class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition"
+                :class="signPart === 'details' ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                @click="signPart = 'details'"
               >
-                <h3 class="flex items-center gap-2 text-sm font-medium text-highlighted">
-                  <UIcon
-                    :name="person.icon"
-                    class="size-4 text-muted"
-                  />
-                  {{ person.title }}
-                </h3>
-                <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span class="text-muted">Name</span>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="font-medium text-highlighted">{{ person.data.name }}</span>
-                    <UBadge
-                      v-if="person.data.id"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      icon="i-lucide-user-check"
-                      label="Directory"
-                    />
-                  </div>
-                </div>
-                <dl class="divide-y divide-default rounded-md border border-default bg-elevated/30 text-sm">
-                  <div class="flex items-start justify-between gap-3 px-3 py-2">
-                    <dt class="text-muted">
-                      NIK
-                    </dt>
-                    <dd class="min-w-0 text-right break-all">
-                      {{ person.data.nik || '—' }}
-                    </dd>
-                  </div>
-                  <div class="flex items-start justify-between gap-3 px-3 py-2">
-                    <dt class="text-muted">
-                      Phone
-                    </dt>
-                    <dd class="min-w-0 text-right break-all">
-                      {{ person.data.phone || '—' }}
-                    </dd>
-                  </div>
-                  <div class="flex items-start justify-between gap-3 px-3 py-2">
-                    <dt class="text-muted">
-                      Email
-                    </dt>
-                    <dd class="min-w-0 text-right break-all">
-                      {{ person.data.email || '—' }}
-                    </dd>
-                  </div>
-                </dl>
-                <div class="flex items-start justify-between gap-3 text-sm">
-                  <span class="text-muted">Additional phone number</span>
-                  <span class="font-medium text-highlighted">{{ person.data.phone_2 || '—' }}</span>
-                </div>
-              </section>
+                <UIcon
+                  name="i-lucide-file-text"
+                  class="size-3.5 shrink-0"
+                />
+                <span>Sign-off details</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="signPart === 'history'"
+                class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition"
+                :class="signPart === 'history' ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                @click="signPart = 'history'"
+              >
+                <UIcon
+                  name="i-lucide-history"
+                  class="size-3.5 shrink-0"
+                />
+                <span>Activity history</span>
+                <UBadge
+                  v-if="signActivityCount"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  :label="String(signActivityCount)"
+                />
+              </button>
             </div>
-          </UCard>
+            <UButton
+              v-if="signPart === 'details'"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-file-spreadsheet"
+              label="Export to Excel"
+              :loading="sectionExporter.busy.value && activeExportSection === 'details'"
+              :disabled="sectionExporter.busy.value"
+              @click="exportDetailSection('details')"
+            />
+          </div>
 
-          <UCard :ui="{ body: 'p-0 sm:p-0' }">
-            <template #header>
-              <h2 class="text-sm font-semibold text-highlighted">
-                Business function criticality
-              </h2>
-              <p class="text-xs text-muted">
-                Filled in automatically from Part 1 and Part 2a (read only).
-              </p>
-            </template>
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-sm">
-                <thead class="bg-elevated/60 text-xs text-muted">
-                  <tr>
-                    <th class="w-12 px-4 py-2 font-medium">
-                      No.
-                    </th>
-                    <th class="px-4 py-2 font-medium">
-                      Business function
-                    </th>
-                    <th class="px-4 py-2 font-medium">
-                      Business function category
-                    </th>
-                    <th class="px-4 py-2 font-medium">
-                      MTD
-                    </th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-default">
-                  <tr
-                    v-for="fn in detail.functions"
-                    :key="fn.seq_no"
-                  >
-                    <td class="px-4 py-2 tabular-nums text-muted">
-                      {{ fn.seq_no }}
-                    </td>
-                    <td class="px-4 py-2 font-medium text-highlighted">
-                      {{ fn.name }}
-                    </td>
-                    <td class="px-4 py-2">
-                      <StatusBadge
-                        v-if="fn.category"
-                        :scale="biaCategory"
-                        :value="fn.category"
-                        size="sm"
+          <div
+            v-show="signPart === 'details'"
+            class="space-y-6"
+          >
+            <p class="text-sm text-muted">
+              Section A: general information of the Group, work locations, recovery strategy, BCM Coordinators, and business function criticality.
+            </p>
+            <UCard>
+              <template #header>
+                <h2 class="text-sm font-semibold text-highlighted">
+                  Section A · General information of the Group
+                </h2>
+                <p class="text-xs text-muted">
+                  Informasi umum unit kerja / Group
+                </p>
+              </template>
+              <dl class="divide-y divide-default text-sm">
+                <div class="grid grid-cols-3 gap-4 py-2.5">
+                  <dt class="text-muted">
+                    Directorate
+                  </dt>
+                  <dd class="col-span-2">
+                    {{ detail.group.directorate }}
+                  </dd>
+                </div>
+                <div class="grid grid-cols-3 gap-4 py-2.5">
+                  <dt class="text-muted">
+                    Sub directorate
+                  </dt>
+                  <dd class="col-span-2">
+                    {{ detail.group.sub_directorate }}
+                  </dd>
+                </div>
+                <div class="grid grid-cols-3 gap-4 py-2.5">
+                  <dt class="text-muted">
+                    Group
+                  </dt>
+                  <dd class="col-span-2 font-medium text-highlighted">
+                    {{ detail.group.name }} ({{ detail.group.code }})
+                  </dd>
+                </div>
+                <div class="grid grid-cols-3 gap-4 py-2.5">
+                  <dt class="text-muted">
+                    Group description
+                  </dt>
+                  <dd class="col-span-2 whitespace-pre-line text-muted">
+                    {{ detail.group.description }}
+                  </dd>
+                </div>
+              </dl>
+            </UCard>
+
+            <UCard>
+              <template #header>
+                <h2 class="text-sm font-semibold text-highlighted">
+                  Work locations
+                </h2>
+                <p class="text-xs text-muted">
+                  Lokasi kerja utama dan alternatif: building and floor
+                </p>
+              </template>
+              <div class="grid gap-4 sm:grid-cols-2 text-sm">
+                <div class="rounded-md border border-default p-3 space-y-1">
+                  <p class="text-xs font-medium text-muted">
+                    Main location
+                  </p>
+                  <p class="font-medium text-highlighted">
+                    {{ detail.group.main_building }}
+                  </p>
+                  <p class="text-xs text-muted">
+                    {{ detail.group.main_address }}
+                  </p>
+                </div>
+                <div class="rounded-md border border-default p-3 space-y-1">
+                  <p class="text-xs font-medium text-muted">
+                    Alternate location
+                  </p>
+                  <p class="font-medium text-highlighted">
+                    {{ detail.group.alt_building }}
+                  </p>
+                  <p class="text-xs text-muted">
+                    {{ detail.group.alt_address }}
+                  </p>
+                </div>
+              </div>
+            </UCard>
+
+            <UCard>
+              <template #header>
+                <h2 class="text-sm font-semibold text-highlighted">
+                  Group recovery strategy
+                </h2>
+                <p class="text-xs text-muted">
+                  Strategi pemulihan dari Group
+                </p>
+              </template>
+              <dl class="text-sm">
+                <div class="grid grid-cols-3 gap-4">
+                  <dt class="text-muted">
+                    High-level recovery strategy
+                  </dt>
+                  <dd class="col-span-2 whitespace-pre-line text-highlighted">
+                    {{ detail.group.recovery_strategy }}
+                  </dd>
+                </div>
+              </dl>
+            </UCard>
+
+            <UCard>
+              <template #header>
+                <h2 class="text-sm font-semibold text-highlighted">
+                  BCM Coordinator and Alternate BCM Coordinator
+                </h2>
+                <p class="text-xs text-muted">
+                  Two different people, picked from the user directory. Their NIK, phone and email come from it.
+                </p>
+              </template>
+              <div class="grid gap-6 sm:grid-cols-2">
+                <section
+                  v-for="person in [
+                    { key: 'coord', title: 'BCM Coordinator', icon: 'i-lucide-user-round-check', data: detail.coordinator },
+                    { key: 'alt', title: 'Alternate BCM Coordinator', icon: 'i-lucide-user-round', data: detail.alt_coordinator },
+                  ]"
+                  :key="person.key"
+                  class="space-y-3"
+                >
+                  <h3 class="flex items-center gap-2 text-sm font-medium text-highlighted">
+                    <UIcon
+                      :name="person.icon"
+                      class="size-4 text-muted"
+                    />
+                    {{ person.title }}
+                  </h3>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span class="text-muted">Name</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-medium text-highlighted">{{ person.data.name }}</span>
+                      <UBadge
+                        v-if="person.data.id"
+                        color="neutral"
+                        variant="subtle"
+                        size="xs"
+                        icon="i-lucide-user-check"
+                        label="Directory"
                       />
-                      <span
-                        v-else
-                        class="text-muted"
-                      >—</span>
-                    </td>
-                    <td class="px-4 py-2">
-                      {{ fn.expected_mtd || '—' }}
-                    </td>
-                  </tr>
-                  <tr v-if="!detail.functions.length">
-                    <td
-                      colspan="4"
-                      class="px-4 py-3 text-muted"
+                    </div>
+                  </div>
+                  <dl class="divide-y divide-default rounded-md border border-default bg-elevated/30 text-sm">
+                    <div class="flex items-start justify-between gap-3 px-3 py-2">
+                      <dt class="text-muted">
+                        NIK
+                      </dt>
+                      <dd class="min-w-0 text-right break-all">
+                        {{ person.data.nik || '—' }}
+                      </dd>
+                    </div>
+                    <div class="flex items-start justify-between gap-3 px-3 py-2">
+                      <dt class="text-muted">
+                        Phone
+                      </dt>
+                      <dd class="min-w-0 text-right break-all">
+                        {{ person.data.phone || '—' }}
+                      </dd>
+                    </div>
+                    <div class="flex items-start justify-between gap-3 px-3 py-2">
+                      <dt class="text-muted">
+                        Email
+                      </dt>
+                      <dd class="min-w-0 text-right break-all">
+                        {{ person.data.email || '—' }}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div class="flex items-start justify-between gap-3 text-sm">
+                    <span class="text-muted">Additional phone number</span>
+                    <span class="font-medium text-highlighted">{{ person.data.phone_2 || '—' }}</span>
+                  </div>
+                </section>
+              </div>
+            </UCard>
+
+            <UCard :ui="{ body: 'p-0 sm:p-0' }">
+              <template #header>
+                <h2 class="text-sm font-semibold text-highlighted">
+                  Business function criticality
+                </h2>
+                <p class="text-xs text-muted">
+                  Filled in automatically from Part 1 and Part 2a (read only).
+                </p>
+              </template>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm">
+                  <thead class="bg-elevated/60 text-xs text-muted">
+                    <tr>
+                      <th class="w-12 px-4 py-2 font-medium">
+                        No.
+                      </th>
+                      <th class="px-4 py-2 font-medium">
+                        Business function
+                      </th>
+                      <th class="px-4 py-2 font-medium">
+                        Business function category
+                      </th>
+                      <th class="px-4 py-2 font-medium">
+                        MTD
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-default">
+                    <tr
+                      v-for="fn in detail.functions"
+                      :key="fn.seq_no"
                     >
-                      No business function recorded.
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </UCard>
+                      <td class="px-4 py-2 tabular-nums text-muted">
+                        {{ fn.seq_no }}
+                      </td>
+                      <td class="px-4 py-2 font-medium text-highlighted">
+                        {{ fn.name }}
+                      </td>
+                      <td class="px-4 py-2">
+                        <StatusBadge
+                          v-if="fn.category"
+                          :scale="biaCategory"
+                          :value="fn.category"
+                          size="sm"
+                        />
+                        <span
+                          v-else
+                          class="text-muted"
+                        >—</span>
+                      </td>
+                      <td class="px-4 py-2">
+                        {{ fn.expected_mtd || '—' }}
+                      </td>
+                    </tr>
+                    <tr v-if="!detail.functions.length">
+                      <td
+                        colspan="4"
+                        class="px-4 py-3 text-muted"
+                      >
+                        No business function recorded.
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </UCard>
+          </div>
+
+          <BiancaAssessmentHistory
+            v-if="signPart === 'history'"
+            :assessment-id="detail.id"
+            :ref-no="detail.ref_no"
+            @total="(n) => (signActivityCount = n)"
+          />
         </div>
       </template>
 

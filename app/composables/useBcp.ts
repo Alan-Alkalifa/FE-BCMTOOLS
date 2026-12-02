@@ -110,7 +110,9 @@ export interface BcpSignoff {
   group: string
   title: string
   signer_mode: string
+  plan_role?: string | null
   bcm_role: 'bcm_head' | 'bcm_admin' | 'bcm_coordinator' | null
+  min_level?: string | null
   user_id: number | null
   name: string | null
   position: string | null
@@ -125,6 +127,16 @@ export interface BcpSignoff {
   evidence_filename: string | null
 }
 export interface BcpEventRow { id: number, action: string, actor: string | null, detail: Record<string, string>, at: string | null }
+export interface BcpCommentRow {
+  id: number
+  tab: string
+  tab_label: string
+  step_title: string | null
+  author_id: number | null
+  author: string
+  body: string
+  created_at: string | null
+}
 export interface BcpAttachmentInfo { filename: string, content_type: string, size: number, uploaded_by: string | null, uploaded_at: string | null }
 
 export interface BcpPlan {
@@ -137,9 +149,17 @@ export interface BcpPlan {
   group: { directorate: string | null, sub_directorate: string | null, org_group: string | null, description: string | null }
   bia: { id: number | null, ref_no: string | null, finalised_at: string | null, version: number | null }
   /** can_move: a draft on an older configuration version than the active one (Move to V{n}). */
-  config: { version_id: number | null, code: string, latest_code: string | null, latest_id: number | null, can_move: boolean }
+  config: {
+    version_id: number | null
+    code: string
+    latest_code: string | null
+    latest_id: number | null
+    can_move: boolean
+    document?: { review_period_months: number, test_period_months: number, template_label: string | null }
+  }
   /** Why the BCP is behind its Group's BIA (a draft or one in approval); null when it isn't (D64). */
   sync: BcpSyncStatus | null
+  last_synced_at?: string | null
   coordinator: BcpPerson | null
   alternate: BcpPerson | null
   functions: BcpFunction[]
@@ -152,6 +172,9 @@ export interface BcpPlan {
   can_submit: boolean
   can_decide: boolean
   can_board_act: boolean
+  can_comment?: boolean
+  comments?: BcpCommentRow[]
+  thresholds?: { reminder_days: number, escalation_days: number }
   in_revision: boolean
   last_rejection: { step_code: string, title: string, by: string | null, note: string | null, at: string | null } | null
   signoffs: BcpSignoff[]
