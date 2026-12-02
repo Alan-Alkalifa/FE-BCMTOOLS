@@ -900,10 +900,16 @@ export const LOCATION_IMPORT_PATH = '/locations/import'
 
 export const LOCATION_MAP_PATH = '/sites/map'
 
-/** Administration > Sites configuration and its tabs (old RA configuration links to them open it). */
+/** Administration > Sites configuration and its tabs. It is closed: it keeps only Disaster or
+ *  incident and Earthquakes. Don't add tabs or settings to it; new live settings go to RA
+ *  configuration as a live tab, or to the page they belong to. */
 export const SITES_CONFIG_PATH = '/admin/sites-config'
-export const SITES_CONFIG_TABS = ['hazard-types', 'earthquakes', 'past-disasters', 'emergency-places'] as const
+export const SITES_CONFIG_TABS = ['hazard-types', 'earthquakes'] as const
 export type SitesConfigTab = (typeof SITES_CONFIG_TABS)[number]
+/** Administration > RA configuration, and the two tabs that moved to it from Sites configuration
+ *  (an old Sites configuration link to one of them opens it there). */
+export const RA_CONFIG_PATH = '/admin/ra-config'
+export const SITES_CONFIG_MOVED_TABS = ['past-disasters', 'emergency-places'] as const
 
 /** The Disaster and Incident menus (a crisis is one or the other by its hazard): their names,
  *  pages and icon. Manage is at `path`, Monitoring, Approval and Guidebook under it. */

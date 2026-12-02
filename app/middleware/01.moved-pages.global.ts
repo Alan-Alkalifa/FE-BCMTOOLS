@@ -1,0 +1,20 @@
+/**
+ * Old links to settings that changed pages:
+ * - Sites configuration's Past disasters and Emergency places moved to RA configuration: the old
+ *   link opens the tab there, with the rest of the query.
+ * - RA configuration's Disaster or incident and Earthquakes tabs (their first home, before Sites
+ *   configuration) open Sites configuration.
+ * It runs before the sign-in and permission check (auth.global.ts), so someone who holds only
+ * the RA configuration permission isn't sent to Forbidden by the old page's permission. The
+ * targets are fixed here: nothing in the link decides where it goes.
+ */
+export default defineNuxtRouteMiddleware((to) => {
+  const tab = typeof to.query.tab === 'string' ? to.query.tab : ''
+  const path = to.path.replace(/\/+$/, '')
+  if (path === SITES_CONFIG_PATH && (SITES_CONFIG_MOVED_TABS as readonly string[]).includes(tab)) {
+    return navigateTo({ path: RA_CONFIG_PATH, query: to.query, hash: to.hash }, { replace: true })
+  }
+  if (path === RA_CONFIG_PATH && (SITES_CONFIG_TABS as readonly string[]).includes(tab)) {
+    return navigateTo({ path: SITES_CONFIG_PATH, query: { tab } }, { replace: true })
+  }
+})

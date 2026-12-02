@@ -1,16 +1,16 @@
 <script setup lang="ts">
 /**
- * Sites configuration > Emergency places. The nearby hospitals, police and fire stations a
+ * RA configuration > Emergency places. The nearby hospitals, police and fire stations a
  * building's emergency contacts start with (OpenStreetMap data): on or off, how far from the
  * building's pin and how many of each. Shows who gives them (Geoapify, or the public
  * OpenStreetMap server without a key) and today's calls against the server's daily limit.
  */
-import type { RaNearbyEmergencySettingsInput } from '~/composables/useSitesConfigAdmin'
+import type { RaNearbyEmergencySettingsInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
-const editable = computed(() => can('sites.config.manage'))
-const { data, error, refresh } = useAsyncData('sites-config-nearby-emergency', () => sitesConfigApi.nearbyEmergency())
+const editable = computed(() => can('ra.config.manage'))
+const { data, error, refresh } = useAsyncData('ra-config-nearby-emergency', () => raLiveSourcesApi.nearbyEmergency())
 
 const form = reactive<RaNearbyEmergencySettingsInput>({ enabled: true, radius_km: 5, per_kind: 3 })
 watch(data, (value) => {
@@ -24,7 +24,7 @@ async function save() {
   errors.value = {}
   busy.value = true
   try {
-    data.value = await sitesConfigApi.saveNearbyEmergency({ ...form })
+    data.value = await raLiveSourcesApi.saveNearbyEmergency({ ...form })
     toast.add({ title: 'Nearby emergency places saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details

@@ -62,7 +62,7 @@ export interface RaNearbyPlace {
 export type RaNearbySource = 'geoapify' | 'overpass'
 
 export interface RaNearbyEmergency {
-  /** False: switched off in Sites configuration. */
+  /** False: switched off in RA configuration. */
   enabled: boolean
   /** Optional: a backend before Geoapify answers from Overpass. */
   source?: RaNearbySource

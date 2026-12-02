@@ -636,7 +636,7 @@ test('without a pin the contacts say how to get nearby places', async ({ page })
 for (const [nearby, note] of [
   ['down', 'Nearby places can\'t be looked up right now. Add the contacts by hand.'],
   ['limit', 'Nearby places can\'t be looked up again today. Add the contacts by hand.'],
-  ['off', 'Nearby places are switched off in Sites configuration.'],
+  ['off', 'Nearby places are switched off in RA configuration.'],
 ] as const) {
   test(`the contacts work as before when the nearby lookup is ${nearby}`, async ({ page }) => {
     const { log } = await mocks(page, { nearby })

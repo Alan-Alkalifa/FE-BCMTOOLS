@@ -64,7 +64,7 @@ function dates(alert: RaGdacsAlert) {
         variant="subtle"
         icon="i-lucide-power-off"
         title="Disaster alerts from GDACS are switched off"
-        description="BCM switches them on in Administration › Sites configuration › Past disasters."
+        description="BCM switches them on in Administration › RA configuration › Past disasters."
       />
       <UAlert
         v-else-if="report?.stale"

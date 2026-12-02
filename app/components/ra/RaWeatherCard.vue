@@ -121,7 +121,7 @@ function when(warning: RaWeatherWarning) {
         variant="subtle"
         icon="i-lucide-power-off"
         title="Weather warnings from BMKG are switched off"
-        description="BCM switches them on in Administration › Sites configuration › Past disasters."
+        description="BCM switches them on in Administration › RA configuration › Past disasters."
       />
       <UAlert
         v-else-if="active?.stale"

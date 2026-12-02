@@ -26,8 +26,8 @@ const PERMISSIONS = [
   { code: 'sites.incident.declare', module: 'sites', description: 'Declare incidents' },
   { code: 'sites.incident.update', module: 'sites', description: 'Update, close and reopen incidents' },
   { code: 'sites.approve', module: 'sites', description: 'Approve or reject new buildings, building deactivations and declared disasters and incidents requested by someone else' },
-  { code: 'sites.config.view', module: 'sites', description: 'Read the Sites configuration: disaster or incident per hazard, earthquakes, past disasters' },
-  { code: 'sites.config.manage', module: 'sites', description: 'Change the Sites configuration: disaster or incident per hazard, earthquakes, past disasters' },
+  { code: 'sites.config.view', module: 'sites', description: 'Read the Sites configuration: disaster or incident per hazard and earthquakes' },
+  { code: 'sites.config.manage', module: 'sites', description: 'Change the Sites configuration: disaster or incident per hazard and earthquakes' },
   { code: 'scca.access', module: 'scca', description: 'See the SCCA menu and open the SCCAs you take part in' },
   { code: 'scca.create', module: 'scca', description: 'Create a new assessment' },
   { code: 'scca.view_all', module: 'scca', description: 'Open and list every SCCA' },
@@ -481,6 +481,23 @@ test('administrators see who did what on each SCCA', async ({ page }) => {
   await page.getByRole('option', { name: 'Rejected' }).click()
   await expect(table.getByText('Report downloaded')).toHaveCount(0)
   await expect(table.getByText('Rejected', { exact: true })).toBeVisible()
+})
+
+test('the activity of the past disaster and emergency place settings links to RA configuration', async ({ page }) => {
+  await mockAdmin(page)
+  const events = ['dibi_settings_updated', 'dibi_imported', 'gdacs_settings_updated', 'nearby_emergency_settings_updated', 'bmkg_settings_updated']
+  const items = events.map((event, index) => ({
+    id: 70 + index, event: `ra.${event}`, username: 'rina@example.com', actor: 'Rina Kartika', target_type: 'ra_settings', target_id: 1,
+    detail: { changed: ['enabled'] }, ip: null, created_at: '2026-10-30T03:00:00Z',
+  }))
+  await page.route(/\/api\/admin\/audit\/events\?.*kind=ra/, (route) => route.fulfill({ json: { items, page: 1, per_page: 25, total: items.length, pages: 1 } }))
+  await page.goto('/admin/audit?tab=ra')
+  await expect(page.getByRole('table').getByText('Nearby emergency places settings saved')).toBeVisible({ timeout: 30_000 })
+  const hrefs = await page.getByRole('table').getByRole('row').evaluateAll((rows) => rows.map((row) => row.querySelector('a[href^="/admin/"]')?.getAttribute('href')).filter(Boolean))
+  expect(hrefs).toEqual([
+    '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters',
+    '/admin/ra-config?tab=emergency-places', '/admin/sites-config?tab=earthquakes',
+  ])
 })
 
 test('RA activity shows every edit of a building, its profile, its RAs and disasters', async ({ page }) => {

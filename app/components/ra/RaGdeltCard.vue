@@ -90,7 +90,7 @@ watch(() => props.selectedKey, (key) => {
         variant="subtle"
         icon="i-lucide-power-off"
         title="Incident news from GDELT is switched off"
-        description="BCM switches it on in Administration › Sites configuration › Past disasters."
+        description="BCM switches it on in Administration › RA configuration › Past disasters."
       />
       <UAlert
         v-else-if="report?.stale"

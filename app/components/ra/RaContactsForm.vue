@@ -269,7 +269,7 @@ async function save() {
           Pin the building on the Map tab to see nearby hospitals, police and fire stations.
         </template>
         <template v-else-if="nearby.state.value === 'off'">
-          Nearby places are switched off in Sites configuration.
+          Nearby places are switched off in RA configuration.
         </template>
         <template v-else>
           {{ nearby.message.value }} Add the contacts by hand.

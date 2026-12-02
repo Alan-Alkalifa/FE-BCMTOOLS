@@ -50,6 +50,10 @@ incidents, crises), `tasks`, `admin`.
 8. **Ask first, act second, for anything hard to undo.** Commit, push, open pull requests or run
    workflows only when asked. Never push to `DEV-BCMTOOLS` or `PROD-BCMTOOLS`, never start a PROD
    deploy or rollback, never skip hooks (`--no-verify`).
+9. **Sites configuration is closed.** Administration > Sites configuration keeps only Disaster or
+   incident and Earthquakes (`app/pages/admin/sites-config.vue`; e2e/ui/sites-config.spec.ts fails
+   on a third tab). Don't add tabs or settings to it. New live settings go to RA configuration as
+   a live tab (`app/pages/admin/ra-config.vue`, `LIVE`), or to the page they belong to.
 
 ## Commands (PowerShell, from the repo root)
 
@@ -93,3 +97,8 @@ in comments or docs, where they go stale.
 | `modern-web-guidance` | Before writing HTML, CSS or client-side behaviour: search the current best practice, then apply it **through Nuxt UI, Tailwind and `docs/design-system.md`**. The design system wins a disagreement. |
 | `security-review` | Before a pull request that touches auth, sessions, permissions, route guards, `middleware.ts`, `nginx/`, `vercel.json`, `v-html`, redirects, uploads, imports, exports, env variables, PostHog or new dependencies. Report only confirmed findings. |
 | `ci-cd-and-automation` | Any change to `.github/`, `scripts/`, `Dockerfile`, `nginx/`, `vercel.json`, `playwright.config.ts`. |
+
+**On every task:** graphify before changing code (`graphify update .`, then query/explain/path);
+modern-web-guidance before any HTML, CSS or client-side change, applied through Nuxt UI, Tailwind and
+`docs/design-system.md`; security-review on the diff before every commit, fixing confirmed findings.
+These are a standing step of every task, not only of a pull request.

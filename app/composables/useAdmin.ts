@@ -563,6 +563,7 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   mediacloud_settings_updated: { label: 'Media Cloud settings saved', icon: 'i-lucide-archive', tone: 'neutral' },
   firms_settings_updated: { label: 'NASA FIRMS settings saved', icon: 'i-lucide-flame', tone: 'neutral' },
   gdacs_settings_updated: { label: 'GDACS settings saved', icon: 'i-lucide-triangle-alert', tone: 'neutral' },
+  nearby_emergency_settings_updated: { label: 'Nearby emergency places settings saved', icon: 'i-lucide-hospital', tone: 'neutral' },
   config_draft_started: { label: 'Configuration draft started', icon: 'i-lucide-file-plus', tone: 'primary' },
   config_changed: { label: 'Configuration changed', icon: 'i-lucide-file-cog', tone: 'neutral' },
   config_publish_requested: { label: 'Configuration publish requested', icon: 'i-lucide-send', tone: 'info' },
@@ -635,21 +636,32 @@ export function raActivityRecord(row: AuditEvent): { label: string, ref: string 
     const kind = detail.kind === 'branch' ? 'branch' : undefined
     return { label: 'RA configuration', ref: null, to: `/admin/ra-config?tab=diagrams${kind ? `&kind=${kind}` : ''}` }
   }
-  const sitesTab = SITES_CONFIG_EVENTS[row.event.replace(/^ra\./, '')]
+  const action = row.event.replace(/^ra\./, '')
+  const sitesTab = SITES_CONFIG_EVENTS[action]
   if (sitesTab) return { label: 'Sites configuration', ref: null, to: `${SITES_CONFIG_PATH}?tab=${sitesTab}` }
-  return { label: 'RA configuration', ref: null, to: null }
+  const raTab = RA_CONFIG_LIVE_EVENTS[action]
+  return { label: 'RA configuration', ref: null, to: raTab ? `${RA_CONFIG_PATH}?tab=${raTab}` : null }
 }
 
 /** RA activity events about Sites configuration, with the tab they changed. */
 const SITES_CONFIG_EVENTS: Record<string, SitesConfigTab> = {
   hazard_types_updated: 'hazard-types',
   bmkg_settings_updated: 'earthquakes',
+}
+
+/** RA activity events about the live settings that moved to RA configuration, with their tab. */
+const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places'> = {
   dibi_settings_updated: 'past-disasters',
   dibi_imported: 'past-disasters',
   outbreak_settings_updated: 'past-disasters',
   air_quality_settings_updated: 'past-disasters',
   weather_settings_updated: 'past-disasters',
   waqi_settings_updated: 'past-disasters',
+  gdelt_settings_updated: 'past-disasters',
+  mediacloud_settings_updated: 'past-disasters',
+  firms_settings_updated: 'past-disasters',
+  gdacs_settings_updated: 'past-disasters',
+  nearby_emergency_settings_updated: 'emergency-places',
 }
 
 /** One line on what an RA action did, e.g. "Changed address, postal code" or "4 → 5 rows". */
