@@ -88,6 +88,11 @@ const SCCA_ACTIVITY_ROWS = [
   scca(1, 'created', 'Test User', { reason: 'new_application', category_to: 'Critical', backfilled: true }),
 ]
 
+const BCP_ACTIVITY_ROWS = [
+  { id: 52, event: 'bcp.submitted', username: 'alan@example.com', actor: 'Alan Coordinator', target_type: 'bcp_plans', target_id: 7, detail: { ref_no: 'BCP-2026-0001', org_group: 'Trade Operations' }, ip: '10.0.0.2', created_at: '2026-11-30T03:00:00Z' },
+  { id: 51, event: 'bcp.approval_escalated', username: null, actor: null, target_type: 'bcp_plans', target_id: 8, detail: { ref_no: 'BCP-2026-0002', org_group: 'Treasury Ops', step: 'group_head', working_days: 7 }, ip: null, created_at: '2026-11-29T04:00:00Z' },
+]
+
 async function mockAdmin(page: Page) {
   await signIn(page)
   const users = [
@@ -224,6 +229,14 @@ async function mockAdmin(page: Page) {
     if (path === '/api/admin/audit/events' && url.searchParams.get('kind') === 'bianca') {
       // As the backend: the BIANCA tab only lists bianca.* events, not the sign-ins below.
       return route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } })
+    }
+    if (path === '/api/admin/audit/events' && url.searchParams.get('kind') === 'bcp') {
+      const group = url.searchParams.get('group')
+      const planId = Number(url.searchParams.get('plan_id')) || null
+      const items = BCP_ACTIVITY_ROWS
+        .filter((row) => !group || (group === 'signoff' ? row.event === 'bcp.submitted' : row.event === 'bcp.approval_escalated'))
+        .filter((row) => !planId || row.target_id === planId)
+      return route.fulfill({ json: { items, page: 1, per_page: 20, total: items.length, pages: 1 } })
     }
     if (path === '/api/admin/audit/events') {
       return route.fulfill({
@@ -519,4 +532,27 @@ test('an assessment\'s activity opens filtered to it', async ({ page }) => {
   await page.getByRole('button', { name: 'Show every assessment' }).click()
   await expect(page).not.toHaveURL(/assessment=/)
   await expect(page.getByRole('table').getByText('Rejected', { exact: true })).toBeVisible()
+})
+
+test('administrators see BCP activity, filter by plan or group, and export Excel or PDF', async ({ page }) => {
+  await mockAdmin(page)
+  await page.goto('/admin/audit?tab=bcp')
+  const table = page.getByRole('table', { name: 'BCP audit log activity' })
+  await expect(table.getByText('Submitted for approval')).toBeVisible({ timeout: 30_000 })
+  await expect(table.getByText('Approval escalated')).toBeVisible()
+  await expect(table.getByText('7 working days waiting')).toBeVisible()
+  await expect(table.getByText('BCM Tools', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Export Excel' })).toHaveAttribute('href', '/api/admin/audit/events.xlsx?kind=bcp')
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toHaveAttribute('href', '/api/admin/audit/events.pdf?kind=bcp')
+
+  await page.getByLabel('BCP activity group').click()
+  await page.getByRole('option', { name: 'Sign-off & approvals' }).click()
+  await expect(table.getByText('Approval escalated')).toHaveCount(0)
+  await expect(table.getByText('Submitted for approval')).toBeVisible()
+
+  await page.goto('/admin/audit?tab=bcp&plan=7')
+  await expect(table.getByText('Submitted for approval')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('BCP-2026-0001 · Trade Operations').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Show every BCP' }).click()
+  await expect(page).not.toHaveURL(/plan=/)
 })

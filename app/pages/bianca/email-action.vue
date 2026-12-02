@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { RadioGroupItem } from '@nuxt/ui'
 import type {
   BiancaEmailActionPreview,
   BiancaEmailActionResult,
@@ -20,9 +21,31 @@ const preview = ref<BiancaEmailActionPreview | null>(null)
 
 const chosenAction = ref<'approve' | 'reject'>('approve')
 const note = ref('')
+const noteError = ref<string | undefined>()
 const submitError = ref<string | null>(null)
 const submitting = ref(false)
 const result = ref<BiancaEmailActionResult | null>(null)
+const noteInput = useTemplateRef<{ textareaRef: HTMLTextAreaElement | null }>('noteInput')
+
+const decisionOptions = computed<RadioGroupItem[]>(() => [
+  {
+    value: 'approve',
+    label: preview.value?.is_last_step ? 'Approve (final)' : 'Approve',
+    description: preview.value?.is_last_step
+      ? 'Finalise this BIA and notify the BCM Coordinator.'
+      : 'Approve your step and forward to the next signer.',
+  },
+  {
+    value: 'reject',
+    label: 'Return for changes',
+    description: 'Send back to the BCM Coordinator for revision.',
+  },
+])
+
+watch([note, chosenAction], () => {
+  noteError.value = undefined
+  submitError.value = null
+})
 
 async function loadPreview() {
   loading.value = true
@@ -48,18 +71,15 @@ onMounted(() => {
   void loadPreview()
 })
 
-function switchAction(next: 'approve' | 'reject') {
-  chosenAction.value = next
-  submitError.value = null
-}
-
 async function confirmDecision() {
   if (!preview.value || submitting.value) return
   if (chosenAction.value === 'reject' && !note.value.trim()) {
-    submitError.value = 'Say what has to change before returning the BIA.'
+    noteError.value = 'Say what has to change before returning the BIA.'
+    noteInput.value?.textareaRef?.focus()
     return
   }
   submitting.value = true
+  noteError.value = undefined
   submitError.value = null
   try {
     result.value = await biancaEmailActionApi.execute(
@@ -321,37 +341,23 @@ const year = new Date().getFullYear()
 
         <UCard>
           <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="text-base font-semibold">
-                Confirm decision
-              </h2>
-              <div class="flex items-center gap-2">
-                <UButton
-                  size="sm"
-                  :color="chosenAction === 'approve' ? 'success' : 'neutral'"
-                  :variant="chosenAction === 'approve' ? 'solid' : 'outline'"
-                  icon="i-lucide-badge-check"
-                  label="Approve"
-                  @click="switchAction('approve')"
-                />
-                <UButton
-                  size="sm"
-                  :color="chosenAction === 'reject' ? 'error' : 'neutral'"
-                  :variant="chosenAction === 'reject' ? 'solid' : 'outline'"
-                  icon="i-lucide-undo-2"
-                  label="Return for changes"
-                  @click="switchAction('reject')"
-                />
-              </div>
-            </div>
+            <h2
+              id="confirm-decision-heading"
+              class="text-base font-semibold"
+            >
+              Confirm decision
+            </h2>
           </template>
 
           <form
             class="space-y-4"
+            aria-labelledby="confirm-decision-heading"
+            novalidate
             @submit.prevent="confirmDecision"
           >
             <UAlert
               v-if="submitError"
+              role="alert"
               color="error"
               variant="subtle"
               icon="i-lucide-circle-alert"
@@ -359,16 +365,33 @@ const year = new Date().getFullYear()
             />
 
             <UFormField
+              label="Decision"
+              name="decision"
+            >
+              <URadioGroup
+                v-model="chosenAction"
+                :items="decisionOptions"
+                variant="card"
+                orientation="horizontal"
+                :color="chosenAction === 'approve' ? 'success' : 'error'"
+                :ui="{ fieldset: 'grid grid-cols-1 gap-2 sm:grid-cols-2', item: 'w-full' }"
+              />
+            </UFormField>
+
+            <UFormField
               :label="chosenAction === 'approve' ? 'Note (optional)' : 'Reason for return'"
               :required="chosenAction === 'reject'"
               name="note"
+              :error="noteError"
               :help="chosenAction === 'approve'
                 ? 'Recorded in the sign-off log.'
                 : 'Required. Sent to the BCM Coordinator so they know what to revise.'"
             >
               <UTextarea
+                ref="noteInput"
                 v-model="note"
                 :rows="3"
+                :maxlength="2000"
                 class="w-full"
                 :placeholder="chosenAction === 'approve'
                   ? 'Optional note for the record'

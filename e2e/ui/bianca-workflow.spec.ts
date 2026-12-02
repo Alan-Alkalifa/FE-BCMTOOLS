@@ -1232,12 +1232,14 @@ test('Email approval confirmation page works without login and submits decision'
   await expect(page.getByText('OCTO Mobile Onboarding')).toBeVisible()
 
   // Switching to Return for changes enforces reason client-side before sending POST
-  await page.getByRole('button', { name: 'Return for changes' }).click()
+  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+  await page.getByRole('radio', { name: /Return for changes/i }).click()
   await page.getByRole('button', { name: 'Confirm Return for Changes' }).click()
   await expect(page.getByText('Say what has to change before returning the BIA.')).toBeVisible()
+  await expect(page.getByRole('textbox')).toBeFocused()
 
   // Switch back to Approve and confirm
-  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('radio', { name: /^Approve/i }).click()
   await page.getByRole('textbox').fill('Approved via email E2E')
   await page.getByRole('button', { name: 'Confirm Approve' }).click()
 
@@ -1290,34 +1292,59 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
     route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } }),
   )
 
-  await page.route('/api/bianca/monitoring/assessments/4/activity*', async (route) =>
-    route.fulfill({
+  await page.route('/api/bianca/monitoring/assessments/4/activity*', async (route) => {
+    const url = new URL(route.request().url())
+    const statusParam = url.searchParams.get('status')
+    const allItems = [
+      {
+        id: 901,
+        event: 'bianca.email_approved',
+        username: 'gh@cimbniaga.co.id',
+        actor: 'Gina Group Head',
+        target_type: 'bianca_assessments',
+        target_id: 4,
+        detail: {
+          ref_no: 'BIA-2026-0002',
+          org_group: 'Digital Channels Group',
+          status: 'in_approval',
+          role: 'group_head',
+          note: 'Verified from email',
+        },
+        ip: '127.0.0.1',
+        created_at: '2026-11-27T04:00:00Z',
+      },
+      {
+        id: 900,
+        event: 'bianca.submitted',
+        username: 'alan@cimbniaga.co.id',
+        actor: 'Alan Coordinator',
+        target_type: 'bianca_assessments',
+        target_id: 4,
+        detail: {
+          ref_no: 'BIA-2026-0002',
+          org_group: 'Digital Channels Group',
+          status: 'in_approval',
+          status_from: 'draft',
+          status_to: 'in_approval',
+          role: 'group_head',
+        },
+        ip: '127.0.0.1',
+        created_at: '2026-11-27T02:00:00Z',
+      },
+    ]
+    const items = statusParam === 'changed'
+      ? allItems.filter((row) => 'status_to' in row.detail)
+      : allItems
+    return route.fulfill({
       json: {
-        items: [
-          {
-            id: 901,
-            event: 'bianca.email_approved',
-            username: 'gh@cimbniaga.co.id',
-            actor: 'Gina Group Head',
-            target_type: 'bianca_assessments',
-            target_id: 4,
-            detail: {
-              ref_no: 'BIA-2026-0002',
-              org_group: 'Digital Channels Group',
-              role: 'group_head',
-              note: 'Verified from email',
-            },
-            ip: '127.0.0.1',
-            created_at: '2026-11-27T04:00:00Z',
-          },
-        ],
+        items,
         page: 1,
         per_page: 20,
-        total: 1,
+        total: items.length,
         pages: 1,
       },
-    }),
-  )
+    })
+  })
 
   await page.goto('/bianca/monitoring/4')
   await expect(page.getByRole('button', { name: 'Export all sections' })).toBeVisible({ timeout: 45_000 })
@@ -1326,17 +1353,32 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
   await page.getByRole('tab', { name: /Activity history/ }).click()
   await expect(page.getByText('Approved (via email)')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('Group Head · “Verified from email”')).toBeVisible()
+  await expect(page.getByText('Status Draft → In approval · Group Head')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
     'href',
     '/api/bianca/monitoring/assessments/4/activity.xlsx',
   )
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
+    'href',
+    '/api/bianca/monitoring/assessments/4/activity.pdf',
+  )
   await page.getByRole('button', { name: 'Table', exact: true }).click()
   await expect(page.locator('table').getByText('Approved (via email)')).toBeVisible()
+
+  await page.getByLabel('Activity status').click()
+  await page.getByRole('option', { name: 'Status changes' }).click()
+  await expect(page.locator('table').getByText('Submitted for approval')).toBeVisible()
+  await expect(page.locator('table').getByText('Approved (via email)')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
+    'href',
+    '/api/bianca/monitoring/assessments/4/activity.pdf?status=changed',
+  )
 
   await page.goto('/admin/audit?tab=bianca&assessment=4')
   const biancaPanel = page.getByRole('tabpanel', { name: 'BIANCA activity' })
   await expect(biancaPanel.getByText('BIA-2026-0002 · Digital Channels Group')).toBeVisible({ timeout: 30_000 })
   await expect(biancaPanel.getByText('Approved (via email)')).toBeVisible()
+  await expect(biancaPanel.getByLabel('BIANCA activity status')).toBeVisible()
   await expect(biancaPanel.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
     'href',
     '/api/admin/audit/events.xlsx?kind=bianca&assessment_id=4',

@@ -712,6 +712,8 @@ export function biaDetailSectionExportUrl(
 
 export interface BiaActivityQuery {
   group?: string
+  status?: string
+  event?: string
   q?: string
   from?: string
   to?: string
@@ -735,6 +737,7 @@ export function useBiaAssessmentActivity(
 export function biaAssessmentActivityExportUrl(
   id: number,
   params: Omit<BiaActivityQuery, 'page' | 'per_page'> = {},
+  format: 'xlsx' | 'pdf' = 'xlsx',
 ) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
@@ -742,8 +745,8 @@ export function biaAssessmentActivityExportUrl(
   }
   const qs = query.toString()
   return qs
-    ? `/api/bianca/monitoring/assessments/${id}/activity.xlsx?${qs}`
-    : `/api/bianca/monitoring/assessments/${id}/activity.xlsx`
+    ? `/api/bianca/monitoring/assessments/${id}/activity.${format}?${qs}`
+    : `/api/bianca/monitoring/assessments/${id}/activity.${format}`
 }
 
 export interface BiancaSettings {
