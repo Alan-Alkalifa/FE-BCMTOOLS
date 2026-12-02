@@ -26,6 +26,29 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
       { category: 'Kebakaran hutan dan lahan', rows: 5200, hazard_code: null as string | null },
     ],
   }
+  // RA configuration > Past disasters, the stored DIBI records by area.
+  const areas = [
+    { area_key: 'cianjur', area: 'Cianjur, Jawa Barat', times: 731, affected_buildings: 0 },
+    { area_key: 'jaksel', area: 'Kota Adm. Jakarta Selatan, DKI Jakarta', times: 169, affected_buildings: 2 },
+  ]
+  const happened = {
+    cianjur: {
+      records: [
+        { event_type: '', hazard_type: 'Kekeringan', hazard: 'Kekeringan', year: 2026, times: 4 },
+      ],
+      buildings: [],
+    },
+    jaksel: {
+      records: [
+        { event_type: 'disaster', hazard_type: 'Banjir', hazard: 'Banjir', year: 2026, times: 12 },
+        { event_type: '', hazard_type: 'Kebakaran permukiman', hazard: 'Kebakaran Gedung dan Permukiman', year: 2025, times: 3 },
+      ],
+      buildings: [
+        { id: 7, code: 'HO-0007', name: 'Griya CIMB Niaga 2', kind: 'head_office' },
+        { id: 9, code: 'BR-0009', name: 'KC Fatmawati', kind: 'branch' },
+      ],
+    },
+  }
   // RA configuration > Past disasters, WHO's outbreak news and OpenAQ's air quality.
   let outbreaks = {
     enabled: true, hazard_code: 'H11', country: 'Indonesia', synced_at: '2026-11-17T03:00:00Z' as string | null, tried_at: '2026-11-17T03:00:00Z',
@@ -178,6 +201,28 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
       return route.fulfill({ json: air })
     }
     if (path.endsWith('/air-quality')) return route.fulfill({ json: air })
+    if (path.endsWith('/dibi/records/filters')) {
+      return route.fulfill({ json: { event_types: ['disaster', 'incident'], hazard_types: ['Banjir', 'Kebakaran permukiman', 'Kekeringan'], hazards: ['Banjir', 'Kekeringan'], years: [2026, 2025, 2024] } })
+    }
+    if (path.endsWith('/dibi/records/export')) {
+      calls.push({ method: 'GET', path: `${path}${new URL(request.url()).search}`, body: null })
+      return route.fulfill({ body: 'xlsx', headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': 'attachment; filename=dibi-records-2026-11-30.xlsx' } })
+    }
+    if (path.endsWith('/dibi/records/area')) {
+      const query = new URL(request.url()).searchParams
+      calls.push({ method: 'GET', path: `${path}?${query}`, body: null })
+      const found = areas.find((row) => row.area_key === query.get('area_key'))!
+      const detail = happened[found.area_key as keyof typeof happened]
+      return route.fulfill({ json: { area_key: found.area_key, area: found.area, times: found.times, ...detail } })
+    }
+    if (path.endsWith('/dibi/records')) {
+      const query = new URL(request.url()).searchParams
+      calls.push({ method: 'GET', path: `${path}?${query}`, body: null })
+      const found = areas.filter((row) => (!query.get('q') || row.area.toLowerCase().includes(query.get('q')!.toLowerCase()))
+        && (!query.get('affected') || (query.get('affected') === 'with') === (row.affected_buildings > 0)))
+      const all = found.length === areas.length
+      return route.fulfill({ json: { items: found, total_areas: all ? 511 : found.length, total_events: all ? 47878 : found.reduce((sum, row) => sum + row.times, 0), page: Number(query.get('page')), page_size: Number(query.get('page_size')), pages: all ? 26 : Math.min(1, found.length) } })
+    }
     if (path.endsWith('/dibi/import')) {
       dibi = { ...dibi, rows: 50000 }
       return route.fulfill({ json: { read: 50000, kept: 49998, skipped: 2, years: [2012, 2026], status: dibi } })
@@ -236,6 +281,117 @@ test('without ra.config.manage the nearby places are read-only', async ({ page }
   const card = page.getByTestId('nearby-emergency-source')
   await expect(card.getByRole('switch', { name: 'Suggest nearby places' })).toBeDisabled({ timeout: 60_000 })
   await expect(card.getByRole('button', { name: 'Save nearby places' })).toHaveCount(0)
+})
+
+test('past disasters: one row per area, opened to what happened there and to its buildings', async ({ page }) => {
+  const calls = await mockLiveSources(page)
+  await page.goto('/admin/ra-config?tab=past-disasters')
+  const card = page.getByTestId('dibi-records')
+  await expect(page.getByTestId('dibi-records-total')).toHaveText('511 areas, 47.878 events', { timeout: 60_000 })
+  const table = card.getByRole('table').first()
+  await expect(table.locator('thead th')).toHaveText(['', 'Area', 'Times happened', 'Affected buildings'])
+  const rows = table.locator('tbody tr')
+  await expect(rows.nth(0).locator('td')).toHaveText(['', 'Cianjur, Jawa Barat', '731', ''])
+  await expect(rows.nth(1).locator('td')).toHaveText(['', 'Kota Adm. Jakarta Selatan, DKI Jakarta', '169', '2'])
+  expect(calls.find((call) => call.path.includes('/dibi/records?'))!.path).toContain('sort=times&order=desc&page=1&page_size=20')
+  // Nothing is read for an area until it is opened.
+  expect(calls.filter((call) => call.path.includes('/dibi/records/area?'))).toHaveLength(0)
+
+  const open = card.getByRole('button', { name: 'What happened in Kota Adm. Jakarta Selatan, DKI Jakarta' })
+  await expect(open).toHaveAttribute('aria-expanded', 'false')
+  await open.click()
+  await expect(open).toHaveAttribute('aria-expanded', 'true')
+  const records = card.getByRole('table', { name: 'What happened in Kota Adm. Jakarta Selatan, DKI Jakarta' })
+  await expect(records.locator('thead th')).toHaveText(['Type of Event', 'Type of Hazard', 'Name of Hazard', 'Year', 'Times'])
+  await expect(records.locator('tbody tr').nth(0).locator('td')).toHaveText(['Disaster', 'Banjir', 'Banjir', '2026', '12'])
+  await expect(records.locator('tbody tr').nth(1).locator('td')).toHaveText(['', 'Kebakaran permukiman', 'Kebakaran Gedung dan Permukiman', '2025', '3'])
+  await expect(page).toHaveURL(/open=jaksel/)
+  expect(calls.filter((call) => call.path.includes('/dibi/records/area?'))).toHaveLength(1)
+
+  // The number opens the buildings, each linking to Master building.
+  await card.getByRole('button', { name: '2 affected buildings in Kota Adm. Jakarta Selatan, DKI Jakarta' }).click()
+  await expect(page.getByRole('link', { name: 'HO-0007 Griya CIMB Niaga 2' })).toHaveAttribute('href', '/masterdata/masterbuilding/7')
+  await expect(page.getByRole('link', { name: 'BR-0009 KC Fatmawati' })).toHaveAttribute('href', '/masterdata/masterbuilding/9')
+  await page.keyboard.press('Escape')
+
+  // A reload keeps the area open; the chevron closes it.
+  await page.reload()
+  await expect(records).toBeVisible({ timeout: 60_000 })
+  await open.click()
+  await expect(records).toHaveCount(0)
+  await expect(page).not.toHaveURL(/open=/)
+})
+
+test('past disasters: without sites.master the affected buildings are a plain number', async ({ page }) => {
+  await mockLiveSources(page, ['ra.access', 'ra.config.view'])
+  await page.goto('/admin/ra-config?tab=past-disasters')
+  const card = page.getByTestId('dibi-records')
+  const row = card.getByRole('table').first().locator('tbody tr').nth(1)
+  await expect(row.locator('td').nth(3)).toHaveText('2', { timeout: 60_000 })
+  await expect(row.locator('td').nth(3).getByRole('button')).toHaveCount(0)
+  // Reading the records needs only ra.config.view.
+  await expect(card.getByRole('button', { name: 'Download' })).toBeEnabled()
+})
+
+test('past disasters: searched, filtered, sorted and downloaded, kept in the URL', async ({ page }) => {
+  const calls = await mockLiveSources(page)
+  await page.goto('/admin/ra-config?tab=past-disasters')
+  const card = page.getByTestId('dibi-records')
+  const total = page.getByTestId('dibi-records-total')
+  await expect(total).toHaveText('511 areas, 47.878 events', { timeout: 60_000 })
+  await expect(card.getByRole('button', { name: 'Area', exact: true })).toHaveCount(0)
+
+  await card.getByRole('textbox', { name: 'Search by area, name of hazard or type of hazard' }).fill('jakarta')
+  await expect(page).toHaveURL(/q=jakarta/)
+  await expect(total).toHaveText('1 area, 169 events')
+  await card.getByRole('button', { name: 'Type of Hazard', exact: true }).click()
+  await page.getByRole('option', { name: 'Banjir', exact: true }).click()
+  await expect(page).toHaveURL(/hazard_type=Banjir/)
+  await card.getByRole('button', { name: 'Affected buildings', exact: true }).click()
+  await page.getByRole('option', { name: 'With affected buildings' }).click()
+  await expect(page).toHaveURL(/affected=with/)
+  await card.getByRole('button', { name: 'Year', exact: true }).click()
+  await page.getByRole('option', { name: '2024', exact: true }).click()
+  await card.getByRole('button', { name: 'Up to year' }).click()
+  await page.getByRole('option', { name: 'To 2026' }).click()
+  await expect(page).toHaveURL(/year=2024-2026/)
+  await card.getByRole('button', { name: 'Sort by Affected buildings' }).click()
+  await expect(page).toHaveURL(/sort=affected_buildings/)
+
+  // An opened area is read under the same search and filters.
+  await card.getByRole('button', { name: /^What happened in Kota/ }).click()
+  await expect.poll(() => calls.filter((call) => call.path.includes('/dibi/records/area?')).length).toBe(1)
+  const opened = new URL(calls.find((call) => call.path.includes('/dibi/records/area?'))!.path, 'http://x').searchParams
+  expect(Object.fromEntries(opened)).toEqual({ area_key: 'jaksel', q: 'jakarta', hazard_type: 'Banjir', year: '2024-2026', affected: 'with' })
+
+  const download = page.waitForEvent('download')
+  await card.getByRole('button', { name: 'Download' }).click()
+  expect((await download).suggestedFilename()).toBe('dibi-records-2026-11-30.xlsx')
+  const asked = new URL(calls.find((call) => call.path.includes('/dibi/records/export?'))!.path, 'http://x').searchParams
+  expect(Object.fromEntries(asked)).toEqual({ q: 'jakarta', hazard_type: 'Banjir', year: '2024-2026', affected: 'with', sort: 'affected_buildings', order: 'desc' })
+
+  // A reload keeps everything; each chip removes its filter.
+  await page.reload()
+  const chips = card.getByRole('list', { name: 'Active filters' }).getByRole('button')
+  await expect(chips).toHaveText(['Search: jakarta', 'Type of Hazard: Banjir', 'Year: 2024–2026', 'Affected buildings: With affected buildings'], { timeout: 60_000 })
+  await card.getByRole('button', { name: 'Remove the filter Search: jakarta' }).click()
+  await expect(page).not.toHaveURL(/q=jakarta/)
+  await expect(chips).toHaveCount(3)
+  await card.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(chips).toHaveCount(0)
+  await expect(page).toHaveURL(/sort=affected_buildings/)
+
+  await card.getByRole('textbox', { name: /Search by area/ }).fill('nothing at all')
+  await expect(card.getByText('No areas match this search and these filters.')).toBeVisible()
+  await expect(total).toHaveText('0 areas, 0 events')
+})
+
+test('a download that is too large says why', async ({ page }) => {
+  await mockLiveSources(page)
+  await page.route(/\/api\/admin\/ra-config\/dibi\/records\/export/, (route) => route.fulfill({ status: 422, json: { error: 'validation_failed', details: { export: '120,000 records match, and one download holds at most 100,000.' } } }))
+  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.getByTestId('dibi-records').getByRole('button', { name: 'Download' }).click()
+  await expect(page.getByText('120,000 records match').first()).toBeVisible({ timeout: 60_000 })
 })
 
 test('past disasters from BNPB\'s DIBI say when they were read, and map each category to a hazard', async ({ page }) => {

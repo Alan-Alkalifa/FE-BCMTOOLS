@@ -1076,7 +1076,7 @@ export function raReportUrl(id: number, format: RaReportFormat) {
 }
 
 /** Download a file named by the server (else `fallback`); throws when the server refuses. */
-async function downloadNamed(path: string, fallback: string) {
+export async function downloadNamed(path: string, fallback: string) {
   const response = await $fetch.raw<Blob>(path, { responseType: 'blob' })
   const disposition = response.headers.get('content-disposition') ?? ''
   const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1]

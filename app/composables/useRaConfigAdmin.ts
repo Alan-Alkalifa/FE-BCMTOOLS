@@ -1,4 +1,4 @@
-import type { RaDivision, RaDivisionInput, RaFormula, RaSignoffStep } from '~/composables/useRa'
+import type { RaCrisisType, RaDivision, RaDivisionInput, RaFormula, RaSignoffStep } from '~/composables/useRa'
 
 /**
  * Administration > RA configuration, like the SCCA one: versions per kind (RA and RA Branch)
@@ -290,6 +290,84 @@ export interface RaDibiInput {
   hazards: Record<string, string | null>
 }
 
+/** An area of the stored DIBI records: a regency and province as stored from BNPB. */
+export interface RaDibiArea {
+  /** The area in `dibi/records/area`. */
+  area_key: string
+  area: string
+  /** Its records that match the search and filters. */
+  times: number
+  /** The buildings and branches in service there. */
+  affected_buildings: number
+}
+
+export type RaDibiSort = 'area' | 'times' | 'affected_buildings'
+
+/** The area table's search, filters (stored values) and order. */
+export interface RaDibiRecordFilters {
+  q?: string
+  event_type?: RaCrisisType
+  hazard_type?: string
+  hazard?: string
+  /** "2025", or "2020-2025". */
+  year?: string
+  /** Only areas with, or without, affected buildings. */
+  affected?: 'with' | 'without'
+  sort?: RaDibiSort
+  order?: 'asc' | 'desc'
+}
+
+export interface RaDibiAreaPage {
+  items: RaDibiArea[]
+  total_areas: number
+  /** The sum of `times` over every matching area. */
+  total_events: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+/** One area opened: what happened there, grouped, and its buildings. */
+export interface RaDibiAreaDetail {
+  area_key: string
+  area: string
+  times: number
+  records: {
+    /** The Disaster or incident setting of the hazard the category is mapped to, '' when mapped to none. */
+    event_type: RaCrisisType | ''
+    /** DIBI's "Jenis Bencana". */
+    hazard_type: string
+    /** DIBI's "Nama Kejadian". */
+    hazard: string
+    year: number
+    times: number
+  }[]
+  buildings: { id: number, code: string | null, name: string, kind: RaKind }[]
+}
+
+/** What the table's filters offer. */
+export interface RaDibiRecordOptions {
+  event_types: RaCrisisType[]
+  hazard_types: string[]
+  hazards: string[]
+  years: number[]
+}
+
+/** The message of a refused download, whose answer arrives as a file's bytes. */
+export async function downloadErrorText(error: unknown) {
+  const body = (error as { data?: unknown } | undefined)?.data
+  if (body instanceof Blob) {
+    try {
+      const { details, message } = JSON.parse(await body.text()) as { details?: Record<string, string>, message?: string }
+      const found = Object.values(details ?? {}).join(' ') || message
+      if (found) return found
+    } catch {
+      // Not the API's answer (a gateway's page): say the general message.
+    }
+  }
+  return adminErrorText(error)
+}
+
 /** RA configuration > Past disasters: WHO's Disease Outbreak News, read daily by the backend. */
 export interface RaOutbreakStatus {
   enabled: boolean
@@ -560,6 +638,17 @@ export const raLiveSourcesApi = {
   dibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi`),
   saveDibi: (body: RaDibiInput) => $fetch<RaDibiStatus>(`${BASE}/dibi`, { method: 'PUT', body }),
   readDibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi/read`, { method: 'POST' }),
+  dibiRecords: (query: RaDibiRecordFilters & { page: number, page_size: number }) =>
+    $fetch<RaDibiAreaPage>(`${BASE}/dibi/records`, { query }),
+  dibiArea: (areaKey: string, filters: RaDibiRecordFilters) =>
+    $fetch<RaDibiAreaDetail>(`${BASE}/dibi/records/area`, { query: { area_key: areaKey, ...filters } }),
+  dibiRecordFilters: () => $fetch<RaDibiRecordOptions>(`${BASE}/dibi/records/filters`),
+  /** Every area the search and filters match, and its records, as Excel; throws when the
+   *  server refuses. */
+  downloadDibiRecords: (filters: RaDibiRecordFilters) => {
+    const query = new URLSearchParams(Object.entries(filters).filter((entry): entry is [string, string] => !!entry[1]))
+    return downloadNamed(`${BASE}/dibi/records/export?${query}`, 'dibi-records.xlsx')
+  },
   /** A DIBI download (Excel or CSV), kept by record id. */
   importDibi: (file: File) => {
     const body = new FormData()

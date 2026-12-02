@@ -4,7 +4,7 @@
  * backend on schedule, shows each hazard the disasters recorded in the building's regency over
  * its review years. BCM switches the read on or off, sets how often and how many years (also the
  * review years when none are picked), and which RA hazard each DIBI category counts for (or
- * none).
+ * none). Under the settings, the stored records (AdminRaConfigDibiRecords).
  */
 import type { RaDibiInput } from '~/composables/useRaConfigAdmin'
 
@@ -38,11 +38,17 @@ function setHazard(category: string, value: string) {
   form.hazards[category] = value === NONE ? null : value
 }
 
+/** The records under the settings follow what was saved or imported. */
+function refreshRecords() {
+  refreshNuxtData(['ra-config-dibi-records', 'ra-config-dibi-filters'])
+}
+
 async function save() {
   errors.value = {}
   busy.value = true
   try {
     data.value = await raLiveSourcesApi.saveDibi({ ...form, hazards: { ...form.hazards } })
+    refreshRecords()
     toast.add({ title: 'Past disaster settings saved', description: 'The suggestions follow them right away.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
@@ -64,6 +70,7 @@ async function importFile(event: Event) {
   try {
     const result = await raLiveSourcesApi.importDibi(file)
     data.value = result.status
+    refreshRecords()
     const years = result.years.length ? ` from ${result.years[0]} to ${result.years[result.years.length - 1]}` : ''
     toast.add({
       title: `Kept ${formatNumber(result.kept, 0)} records${years}`,
@@ -311,5 +318,7 @@ async function readNow() {
         </div>
       </UCard>
     </form>
+
+    <AdminRaConfigDibiRecords class="mt-6" />
   </div>
 </template>
