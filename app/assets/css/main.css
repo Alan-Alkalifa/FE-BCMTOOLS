@@ -52,6 +52,19 @@ body {
   font-feature-settings: "cv11";
 }
 
+/* The signed-in app (layouts/default.vue) is a fixed, full-window shell that scrolls inside its
+   panels, so the page itself never has a scrollbar. Without this, anything outside the app that is
+   taller than the window adds one, and opening a dropdown (its scroll lock removes the page
+   scrollbar) moves everything sideways. This is not the scroll lock modern-web-guidance warns
+   against (overflow: hidden on <html> when a dialog opens, which removes a scrollbar that was
+   there): here the document has nothing to scroll and never has the scrollbar, so there is
+   nothing to remove. Sign-in and error pages still scroll; printing keeps its pages. */
+@media screen {
+  html:has([data-app-shell]) {
+    overflow: hidden;
+  }
+}
+
 /* A decorative placeholder bar. Wrap groups of them in <SkeletonGroup> (or use the Skeleton* components),
    which announce "Loading" once; USkeleton announces every bar separately. */
 @utility skeleton {
