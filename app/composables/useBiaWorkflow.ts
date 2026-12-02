@@ -1,3 +1,4 @@
+import type { AuditEvent, Page } from '~/composables/useAdmin'
 import type {
   BiaCategory,
   BiaGroupStatusKey,
@@ -707,6 +708,42 @@ export function biaDetailSectionExportUrl(
     query.set('issues_only', '1')
   }
   return `/api/bianca/monitoring/assessments/${id}/export?${query.toString()}`
+}
+
+export interface BiaActivityQuery {
+  group?: string
+  q?: string
+  from?: string
+  to?: string
+  page?: number
+  per_page?: number
+}
+
+export function useBiaAssessmentActivity(
+  id: MaybeRefOrGetter<number>,
+  query: MaybeRefOrGetter<BiaActivityQuery>,
+) {
+  return useFetch<Page<AuditEvent>>(
+    () => `/api/bianca/monitoring/assessments/${toValue(id)}/activity`,
+    {
+      key: computed(() => `bianca-monitoring-activity-${toValue(id)}`),
+      query: computed(() => toValue(query)),
+    },
+  )
+}
+
+export function biaAssessmentActivityExportUrl(
+  id: number,
+  params: Omit<BiaActivityQuery, 'page' | 'per_page'> = {},
+) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') query.set(key, String(value))
+  }
+  const qs = query.toString()
+  return qs
+    ? `/api/bianca/monitoring/assessments/${id}/activity.xlsx?${qs}`
+    : `/api/bianca/monitoring/assessments/${id}/activity.xlsx`
 }
 
 export interface BiancaSettings {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BcpPlan } from '~/composables/useBcp'
+import type { BcpCommentRow, BcpPlan } from '~/composables/useBcp'
 
 /**
  * One BCP, laid out as SCCA's record (SccaRecord.vue): status, Activity and the open tab's Save
@@ -38,10 +38,19 @@ provide(bcpDirtyKey, dirty)
 provide(bcpSavingKey, saving)
 
 const shortTitle = (title: string) => title.split(':')[0]?.trim() || title
-/** The number of things a tab misses before Submit, as a badge (SCCA's `missing`). */
-function missingBadge(code: string) {
-  const count = plan.value?.status === 'draft' ? plan.value.missing[code]?.length ?? 0 : 0
-  return count ? { label: String(count), color: 'error' as const, variant: 'subtle' as const } : undefined
+/** The number of things a tab misses before Submit, or review comments count in Approval / revision. */
+function tabBadge(code: string) {
+  const missingCount = plan.value?.status === 'draft' ? plan.value.missing[code]?.length ?? 0 : 0
+  if (missingCount) {
+    return { label: String(missingCount), color: 'error' as const, variant: 'subtle' as const }
+  }
+  if (props.section === 'approval' || plan.value?.in_revision) {
+    const commentCount = (plan.value?.comments ?? []).filter((row) => row.tab === code).length
+    if (commentCount) {
+      return { label: String(commentCount), color: 'info' as const, variant: 'subtle' as const }
+    }
+  }
+  return undefined
 }
 // Template ver.23 tabs (Rencana 5, D78): before and after the conditions.
 const TEMPLATE_BEFORE = [
@@ -65,16 +74,16 @@ const SAVE_LABELS: Record<string, string> = {
   readiness: 'Save readiness',
   document: 'Save document',
 }
-const templateTab = (item: { label: string, value: string, icon: string }) => ({ ...item, slot: item.value, badge: missingBadge(item.value) })
+const templateTab = (item: { label: string, value: string, icon: string }) => ({ ...item, slot: item.value, badge: tabBadge(item.value) })
 const tabs = computed(() => [
-  { label: 'Summary BIA', value: 'summary', icon: 'i-lucide-file-text', slot: 'summary', badge: missingBadge('summary') },
+  { label: 'Summary BIA', value: 'summary', icon: 'i-lucide-file-text', slot: 'summary', badge: tabBadge('summary') },
   ...TEMPLATE_BEFORE.map(templateTab),
   ...(plan.value?.conditions ?? []).map((condition) => ({
     label: shortTitle(condition.title),
     value: condition.code,
     icon: 'i-lucide-route',
     slot: 'condition',
-    badge: missingBadge(condition.code),
+    badge: tabBadge(condition.code),
   })),
   ...TEMPLATE_AFTER.map(templateTab),
   { label: 'Workflow History', value: 'history', icon: 'i-lucide-history', slot: 'history' },
@@ -142,6 +151,9 @@ function onSaved(saved: BcpPlan) {
 function onAttachment(saved: BcpPlan) {
   if (plan.value) plan.value = { ...plan.value, attachment: saved.attachment, events: saved.events }
 }
+function onComments(nextComments: BcpCommentRow[]) {
+  if (plan.value) plan.value = { ...plan.value, comments: nextComments }
+}
 
 // --- Submit (D36, D46–D48) ---------------------------------------------------------------------
 const toast = useToast()
@@ -206,6 +218,14 @@ const statusMessage = computed(() => {
     return value.permissions.can_view && (value.coordinator?.id === user.value?.id || value.alternate?.id === user.value?.id)
       ? { color: 'info' as const, icon: 'i-lucide-hourglass', title: `Submitted: waiting for ${stepTitle(value.pending_step)}`, description: 'You can\'t change or recall it now. If it needs changes, an approver returns it to draft and it opens here again.' }
       : { color: 'info' as const, icon: 'i-lucide-hourglass', title: `In approval: waiting for ${stepTitle(value.pending_step)}`, description: 'Read-only while it is in approval.' }
+  }
+  if (value.status === 'final' && props.section === 'approval') {
+    return {
+      color: 'success' as const,
+      icon: 'i-lucide-badge-check',
+      title: `Final${value.finalised_at ? ` since ${formatDateTime(value.finalised_at)}` : ''}`,
+      description: 'Every sign-off step approved this BCP.',
+    }
   }
   if (value.status === 'invalid') {
     return { color: 'error' as const, icon: 'i-lucide-octagon-x', title: 'Invalid', description: `${value.invalid_reason ?? 'The Group changed.'} It stays read-only for reference; make a new BCP for the Group from Waiting to start.` }
@@ -310,8 +330,26 @@ const statusMessage = computed(() => {
         name="before-tabs"
         :plan="displayPlan"
         :on-decided="onSaved"
+        :on-commented="onComments"
         :reload="refresh"
       />
+      <UAlert
+        v-if="section === 'monitoring' && displayPlan.status === 'in_approval' && (displayPlan.can_decide || displayPlan.can_board_act)"
+        class="mb-6"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-badge-check"
+        :title="displayPlan.can_decide ? 'It is your turn to approve this BCP.' : 'You can manage this BCP in Approval.'"
+        description="Monitoring is read-only. Open it in Approval to review, comment, or decide."
+      >
+        <template #actions>
+          <UButton
+            :to="bcpPath('approval', displayPlan.id)"
+            size="sm"
+            label="Open in Approval"
+          />
+        </template>
+      </UAlert>
       <UAlert
         v-if="statusMessage && !(section === 'approval' && displayPlan.can_decide)"
         class="mb-6"
@@ -322,7 +360,7 @@ const statusMessage = computed(() => {
         :description="statusMessage.description"
       />
       <UAlert
-        v-if="section !== 'approval' && displayPlan.no_longer_required"
+        v-if="displayPlan.no_longer_required"
         class="mb-6"
         color="warning"
         variant="subtle"
@@ -353,7 +391,6 @@ const statusMessage = computed(() => {
         </template>
       </UAlert>
       <BcpSyncAlerts
-        v-if="section !== 'approval'"
         :plan="displayPlan"
         :dirty="dirty || saving"
         :reload="refresh"
@@ -368,71 +405,136 @@ const statusMessage = computed(() => {
         @update:model-value="selectTab"
       >
         <template #summary>
-          <BcpSummaryForm
-            :key="`summary-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-            @attachment="onAttachment"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="summary"
+              tab-label="Summary BIA"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpSummaryForm
+              :key="`summary-${formKey}`"
+              :plan="displayPlan"
+              :show-bia-link="section === 'approval'"
+              @saved="onSaved"
+              @attachment="onAttachment"
+            />
+          </div>
         </template>
         <template #locations>
-          <BcpLocationsForm
-            :key="`locations-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-            @images="onImages"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="locations"
+              tab-label="Locations"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpLocationsForm
+              :key="`locations-${formKey}`"
+              :plan="displayPlan"
+              @saved="onSaved"
+              @images="onImages"
+            />
+          </div>
         </template>
         <template #recovery>
-          <BcpRecoveryForm
-            :key="`recovery-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="recovery"
+              tab-label="Recovery priority"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpRecoveryForm
+              :key="`recovery-${formKey}`"
+              :plan="displayPlan"
+              @saved="onSaved"
+            />
+          </div>
         </template>
         <template #teams>
-          <BcpTeamsForm
-            :key="`teams-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="teams"
+              tab-label="Crisis teams"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpTeamsForm
+              :key="`teams-${formKey}`"
+              :plan="displayPlan"
+              @saved="onSaved"
+            />
+          </div>
         </template>
         <template #staff>
-          <BcpStaffForm
-            :key="`staff-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="staff"
+              tab-label="Staff"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpStaffForm
+              :key="`staff-${formKey}`"
+              :plan="displayPlan"
+              @saved="onSaved"
+            />
+          </div>
         </template>
         <template #contacts>
-          <BcpContactsForm
-            :key="`contacts-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="contacts"
+              tab-label="Contacts"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpContactsForm
+              :key="`contacts-${formKey}`"
+              :plan="displayPlan"
+              @saved="onSaved"
+            />
+          </div>
         </template>
         <template #readiness>
-          <BcpReadinessForm
-            :key="`readiness-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-            @images="onImages"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="readiness"
+              tab-label="Readiness"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpReadinessForm
+              :key="`readiness-${formKey}`"
+              :plan="displayPlan"
+              @saved="onSaved"
+              @images="onImages"
+            />
+          </div>
         </template>
         <template #document>
-          <BcpDocumentForm
-            :key="`document-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            @saved="onSaved"
-          />
+          <div class="mt-4 space-y-6">
+            <BcpTabComments
+              :plan="displayPlan"
+              tab="document"
+              tab-label="Document"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpDocumentForm
+              :key="`document-${formKey}`"
+              :plan="displayPlan"
+              @saved="onSaved"
+            />
+          </div>
         </template>
         <template #history>
           <BcpWorkflowHistory
@@ -441,15 +543,25 @@ const statusMessage = computed(() => {
           />
         </template>
         <template #condition>
-          <BcpConditionForm
+          <div
             v-if="condition"
-            :key="`${condition.code}-${formKey}`"
-            class="mt-4"
-            :plan="displayPlan"
-            :condition="condition"
-            :label="conditionLabel"
-            @saved="onSaved"
-          />
+            class="mt-4 space-y-6"
+          >
+            <BcpTabComments
+              :plan="displayPlan"
+              :tab="condition.code"
+              :tab-label="shortTitle(condition.title)"
+              :readonly="section !== 'approval'"
+              @commented="onComments"
+            />
+            <BcpConditionForm
+              :key="`${condition.code}-${formKey}`"
+              :plan="displayPlan"
+              :condition="condition"
+              :label="conditionLabel"
+              @saved="onSaved"
+            />
+          </div>
         </template>
       </UTabs>
     </template>

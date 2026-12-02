@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
+import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { parseDate, today as todayIn, type CalendarDate } from '@internationalized/date'
 import type { BcpMonitoringFilters, BcpMonitoringState, BcpMonitorRow, BcpRenewalBucket } from '~/composables/useBcpMonitoring'
 
@@ -243,7 +243,7 @@ const cardSections = computed(() => {
       title: 'Final',
       cols: 'sm:grid-cols-2 xl:grid-cols-4',
       cards: [
-        { key: 'full_approved', label: 'Full Approved', hint: 'Active final BCP (> 90 days before review)', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', state: 'full_approved' }, tone: 'neutral' as const },
+        { key: 'full_approved', label: 'Full Approved', hint: 'Final BCP, its BIA > 90 days before renewal', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', state: 'full_approved' }, tone: 'neutral' as const },
         { key: 'expired', label: 'Expired', hint: 'Prior final BCPs superseded by a newer one', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', state: 'expired' }, tone: 'neutral' as const },
         { key: 'cancelled', label: 'Cancelled', hint: 'Cancelled BCPs', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', state: 'cancelled' }, tone: 'neutral' as const },
         { key: 'invalid', label: 'Invalid', hint: 'The organization changed; the Group needs a new BCP', icon: 'i-lucide-octagon-x', value: value?.invalid ?? 0, to: { tab: 'register', state: 'invalid' }, tone: 'error' as const },
@@ -254,10 +254,10 @@ const cardSections = computed(() => {
       title: 'In Renewal',
       cols: 'sm:grid-cols-2 xl:grid-cols-4',
       cards: [
-        { key: 'overdue', label: 'Overdue', hint: 'Final BCP past its review date', icon: 'i-lucide-circle-alert', value: value?.overdue ?? 0, to: { tab: 'renewals', bucket: 'overdue', state: undefined }, tone: 'error' as const },
-        { key: 'due_30', label: 'Due in 30 days', hint: 'Review date within 0–30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30 ?? 0, to: { tab: 'renewals', bucket: 'due_30', state: undefined }, tone: 'warning' as const },
-        { key: 'due_60', label: 'Due in 60 days', hint: 'Review date in 31–60 days', icon: 'i-lucide-calendar', value: value?.due_60 ?? 0, to: { tab: 'renewals', bucket: 'due_60', state: undefined }, tone: 'neutral' as const },
-        { key: 'due_90', label: 'Due in 90 days', hint: 'Review date in 61–90 days', icon: 'i-lucide-calendar', value: value?.due_90 ?? 0, to: { tab: 'renewals', bucket: 'due_90', state: undefined }, tone: 'neutral' as const },
+        { key: 'overdue', label: 'Overdue', hint: 'Its BIA is past its renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue ?? 0, to: { tab: 'renewals', bucket: 'overdue', state: undefined }, tone: 'error' as const },
+        { key: 'due_30', label: 'Due in 30 days', hint: 'Its BIA is due for renewal in 0–30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30 ?? 0, to: { tab: 'renewals', bucket: 'due_30', state: undefined }, tone: 'warning' as const },
+        { key: 'due_60', label: 'Due in 60 days', hint: 'Its BIA is due for renewal in 31–60 days', icon: 'i-lucide-calendar', value: value?.due_60 ?? 0, to: { tab: 'renewals', bucket: 'due_60', state: undefined }, tone: 'neutral' as const },
+        { key: 'due_90', label: 'Due in 90 days', hint: 'Its BIA is due for renewal in 61–90 days', icon: 'i-lucide-calendar', value: value?.due_90 ?? 0, to: { tab: 'renewals', bucket: 'due_90', state: undefined }, tone: 'neutral' as const },
       ],
     },
   ]
@@ -326,6 +326,7 @@ const registerColumns: TableColumn<BcpMonitorRow>[] = [
   sortCol('ref_no', 'BCP ref. no.', 'min-w-32'),
   sortCol('status', 'Status', 'min-w-44'),
   plainCol('bia_ref_no', 'Source BIA ref. no.', 'min-w-32'),
+  plainCol('group_code', 'Group ID', 'min-w-28'),
   sortCol('critical', 'Critical functions', 'min-w-28', true),
   plainCol('coordinator', 'BCM Coordinator', 'min-w-40'),
   plainCol('alternate', 'Alternate', 'min-w-40'),
@@ -334,22 +335,51 @@ const registerColumns: TableColumn<BcpMonitorRow>[] = [
   sortCol('updated_at', 'Last saved', 'min-w-28'),
 ]
 
-const selectCol: TableColumn<BcpMonitorRow> = { id: 'select', header: '', meta: { class: { th: 'w-0', td: 'w-0' } } }
+// A fixed 44 px: the pinned Group column sits right after it, at the width the table is told
+// (TanStack's default is 150 px, which left a gap the scrolled columns showed through).
+const selectCol: TableColumn<BcpMonitorRow> = { id: 'select', header: '', size: 44, meta: { class: { th: 'w-11 min-w-11 max-w-11', td: 'w-11 min-w-11 max-w-11' } } }
 const actionsCol: TableColumn<BcpMonitorRow> = { id: 'actions', header: '' }
+
+// Checkbox + Group stay at the left edge and the row's action at the right while the table scrolls.
+const pinning = { left: ['select', 'org_group'], right: ['actions'] }
+const pinnedUi = {
+  th: 'first:ps-4 last:pe-4 whitespace-nowrap data-[pinned]:bg-default data-[pinned=left]:shadow-[inset_-1px_0_0_var(--ui-border)] data-[pinned=right]:shadow-[inset_1px_0_0_var(--ui-border)]',
+  td: 'first:ps-4 last:pe-4 align-top data-[pinned]:bg-default data-[pinned=left]:shadow-[inset_-1px_0_0_var(--ui-border)] data-[pinned=right]:shadow-[inset_1px_0_0_var(--ui-border)]',
+}
 
 const renewalColumns: TableColumn<BcpMonitorRow>[] = [
   ...(can('bcp.remind') ? [selectCol] : []),
   plainCol('org_group', 'Group', 'min-w-48'),
   plainCol('days_left', 'Due', 'min-w-36'),
   plainCol('renewal_date', 'Review date', 'min-w-28'),
-  plainCol('ref_no', 'BCP ref. no.', 'min-w-32'),
-  plainCol('finalised_at', 'Final on', 'min-w-28'),
+  plainCol('ref_no', 'Last final BCP', 'min-w-32'),
+  plainCol('finalised_at', 'Last final BCP date', 'min-w-32'),
   plainCol('bia_ref_no', 'Source BIA ref. no.', 'min-w-32'),
+  plainCol('group_code', 'Group ID', 'min-w-28'),
   plainCol('coordinator', 'BCM Coordinator', 'min-w-40'),
   plainCol('alternate', 'Alternate', 'min-w-40'),
   plainCol('renewal_notices', 'Reminders sent', 'min-w-32'),
-  ...(can('bcp.remind') ? [actionsCol] : []),
+  actionsCol,
 ]
+
+/** Renewals' Act menu, as BIA Monitoring's: open the final BCP or its BIA, send a reminder. */
+function renewalActions(row: BcpMonitorRow): DropdownMenuItem[] {
+  return [
+    { label: 'Open final BCP', icon: 'i-lucide-file-check', to: record(row) },
+    {
+      label: 'Open source BIA',
+      icon: 'i-lucide-file-spreadsheet',
+      disabled: !row.bia_id,
+      to: row.bia_id ? biaPath('monitoring', row.bia_id) : undefined,
+    },
+    ...(row.bia_renewed && row.latest_bia_id
+      ? [{ label: `Open renewed BIA (${row.latest_bia_ref_no})`, icon: 'i-lucide-file-plus-2', to: biaPath('monitoring', row.latest_bia_id) }]
+      : []),
+    ...(can('bcp.remind')
+      ? [{ label: 'Send renewal reminder', icon: 'i-lucide-bell-ring', disabled: !!sending.renewals, onSelect: () => remind('renewals', [row.id!]) }]
+      : []),
+  ]
+}
 
 const bottleneckColumns: TableColumn<BcpMonitorRow>[] = [
   ...(can('bcp.remind') ? [selectCol] : []),
@@ -561,7 +591,7 @@ function pageTo(next: number) {
             variant="subtle"
             icon="i-lucide-refresh-cw"
             :title="`${plural(overview.data.value.cards.needs_sync, 'BCP')} behind its BIA`"
-            description="A newer final BIA or a changed RTO: the Group's coordinator reviews and syncs it in Manage."
+            description="A newer final BIA (the BCP follows its BIA) or a changed RTO: the Group's coordinator brings it up to date in Manage."
             :actions="[{ label: 'Show them', color: 'warning', variant: 'outline', to: cardLink({ tab: 'register', state: 'needs_sync' }) }]"
           />
 
@@ -643,7 +673,7 @@ function pageTo(next: number) {
         >
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
             <p class="text-sm text-muted">
-              {{ bucket ? `${bcpStatusDetail[bucket].label}, soonest first.` : 'Final BCPs overdue or due for review within 90 days, soonest first. A BCP is reviewed 12 months after it became final.' }}
+              {{ bucket ? `${bcpStatusDetail[bucket].label}, soonest first.` : 'Final BCPs overdue or due for review within 90 days, soonest first. A BCP follows its BIA: it is due when its source BIA is due for renewal.' }}
             </p>
             <div class="flex flex-wrap gap-2">
               <UButton
@@ -671,8 +701,9 @@ function pageTo(next: number) {
           <UTable
             :data="renewals.data.value?.items ?? []"
             :columns="renewalColumns"
+            :column-pinning="pinning"
             :loading="renewals.status.value === 'pending'"
-            :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+            :ui="pinnedUi"
           >
             <template #select-header>
               <UCheckbox
@@ -698,17 +729,20 @@ function pageTo(next: number) {
               </p>
             </template>
             <template #actions-cell="{ row }">
-              <UButton
-                color="neutral"
-                variant="outline"
-                size="xs"
-                icon="i-lucide-bell-ring"
-                label="Remind"
-                :loading="sending.renewals?.size === 1 && sending.renewals.has(row.original.id!)"
-                :disabled="!!sending.renewals"
-                :aria-label="`Send renewal reminder for ${row.original.org_group}`"
-                @click="remind('renewals', [row.original.id!])"
-              />
+              <UDropdownMenu
+                :items="renewalActions(row.original)"
+                :content="{ align: 'end' }"
+              >
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  trailing-icon="i-lucide-chevron-down"
+                  label="Act"
+                  :loading="sending.renewals?.size === 1 && sending.renewals.has(row.original.id!)"
+                  :aria-label="`Act on ${row.original.org_group}`"
+                />
+              </UDropdownMenu>
             </template>
             <template #org_group-cell="{ row }">
               <NuxtLink
@@ -733,6 +767,15 @@ function pageTo(next: number) {
               <p class="mt-1 text-xs text-muted">
                 {{ daysLeft(row.original) }}
               </p>
+              <UBadge
+                v-if="row.original.bia_renewed"
+                class="mt-1"
+                color="warning"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-refresh-cw"
+                :label="`BIA renewed: ${row.original.latest_bia_ref_no}`"
+              />
             </template>
             <template #renewal_date-cell="{ row }">
               {{ formatDate(row.original.renewal_date) || '—' }}
@@ -745,6 +788,9 @@ function pageTo(next: number) {
             </template>
             <template #bia_ref_no-cell="{ row }">
               <span class="font-mono text-xs">{{ row.original.bia_ref_no || '—' }}</span>
+            </template>
+            <template #group_code-cell="{ row }">
+              <span class="font-mono text-xs">{{ row.original.group_code || '—' }}</span>
             </template>
             <template #coordinator-cell="{ row }">
               {{ row.original.coordinator || '—' }}
@@ -831,7 +877,7 @@ function pageTo(next: number) {
                   variant="subtle"
                   size="sm"
                   icon="i-lucide-refresh-cw"
-                  label="Needs sync"
+                  :label="row.original.bia_renewed ? `BIA renewed: ${row.original.latest_bia_ref_no}` : 'Needs sync'"
                 />
                 <UBadge
                   v-if="row.original.no_longer_required"
@@ -855,6 +901,9 @@ function pageTo(next: number) {
                 v-else
                 class="font-mono text-xs"
               >{{ row.original.bia_ref_no || '—' }}</span>
+            </template>
+            <template #group_code-cell="{ row }">
+              <span class="font-mono text-xs">{{ row.original.group_code || '—' }}</span>
             </template>
             <template #critical-cell="{ row }">
               <span class="block text-right tabular-nums">{{ row.original.critical }}</span>
@@ -950,8 +999,9 @@ function pageTo(next: number) {
             <UTable
               :data="bottlenecks.data.value?.items ?? []"
               :columns="bottleneckColumns"
+              :column-pinning="pinning"
               :loading="bottlenecks.status.value === 'pending'"
-              :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+              :ui="pinnedUi"
             >
               <template #select-header>
                 <UCheckbox
