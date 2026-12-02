@@ -59,13 +59,14 @@ async function run(dryRun: boolean) {
       color: error ? 'warning' : 'success',
       icon: 'i-lucide-users',
     })
-    if (result.detected) {
+    // Since 2026-12-02 this file no longer changes the organization structure; it only warns.
+    if (result.unit_warnings) {
       toast.add({
-        title: `${result.detected} organization change${result.detected === 1 ? '' : 's'} to check`,
-        description: 'The new HR data seems to move, rename, add or close units. Confirm or dismiss each in Administration › Organization structure.',
-        color: 'info',
-        icon: 'i-lucide-scan-search',
-        actions: [{ label: 'Open detected changes', color: 'neutral', variant: 'outline', onClick: () => { navigateTo(`${ORGANIZATION_PATH}?tab=detected`) } }],
+        title: `${result.unit_warnings} row${result.unit_warnings === 1 ? ' names' : 's name'} a unit that is not in the organization structure.`,
+        description: 'The people are imported. Add the unit, or upload the HR unit list, in Administration › Organization structure.',
+        color: 'warning',
+        icon: 'i-lucide-triangle-alert',
+        actions: [{ label: 'Open organization structure', color: 'neutral', variant: 'outline', onClick: () => { navigateTo(ORGANIZATION_PATH) } }],
       })
     }
     emit('close', true)

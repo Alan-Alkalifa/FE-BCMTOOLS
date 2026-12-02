@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { parseDate, type CalendarDate } from '@internationalized/date'
-import type { OrganizationChange, OrganizationDetected, OrganizationRow, UnitLevel } from '~/utils/bianca-organization'
+import type { OrganizationChange, OrganizationDetected, OrganizationImport, OrganizationRow, UnitLevel } from '~/utils/bianca-organization'
 import BiancaOrganizationForm from '~/components/bianca/BiancaOrganizationForm.vue'
 import OrganizationPathCell from '~/components/bianca/OrganizationPathCell.vue'
 import OrganizationChangeForm from '~/components/bianca/OrganizationChangeForm.vue'
 import OrganizationHistoryDialog from '~/components/bianca/OrganizationHistoryDialog.vue'
-import { organizationChangeKinds, organizationChangeSources, organizationEndpoint, organizationLevels, organizationPathColumns, organizationPathLabel } from '~/utils/bianca-organization'
+import OrganizationImportForm from '~/components/bianca/OrganizationImportForm.vue'
+import { ORGANIZATION_PATH, organizationChangeKinds, organizationChangeSources, organizationEndpoint, organizationImportSources, organizationImportStatuses, organizationLevels, organizationOrigins, organizationPathColumns, organizationPathLabel, organizationPreviewKinds } from '~/utils/bianca-organization'
 
 /**
  * Administration › Organization structure (Master data until 2026-12-02), laid out as SCCA Monitoring: one filter
- * card, then Structure (a tree or a table of the units), Change history and Detected changes
- * (what an HR import found, waiting to be confirmed). Every filter and tab is in the URL.
+ * card, then Structure (a tree or a table of the units), Change history and Imports (the HR unit
+ * lists uploaded, each a preview until confirmed). Detected changes (what the Users import found
+ * before 2026-12-02) shows only while some still wait. Every filter and tab is in the URL.
  */
 definePageMeta({ permission: ['masterdata.access', 'masterdata.organization.manage'] })
 const { can } = useAuth()
@@ -19,6 +21,7 @@ const manage = computed(() => can('masterdata.organization.manage'))
 const unitForm = useOverlay().create(BiancaOrganizationForm)
 const changeForm = useOverlay().create(OrganizationChangeForm)
 const historyDialog = useOverlay().create(OrganizationHistoryDialog)
+const importForm = useOverlay().create(OrganizationImportForm)
 const confirm = useConfirm()
 const toast = useToast()
 const orgRevision = useBiancaOrgRevision()
@@ -27,7 +30,7 @@ const route = useRoute()
 const router = useRouter()
 
 type TreeRow = OrganizationRow & { children?: TreeRow[] }
-const TABS = ['structure', 'history', 'detected'] as const
+const TABS = ['structure', 'history', 'imports', 'detected'] as const
 type Tab = (typeof TABS)[number]
 
 function text(name: string) {
@@ -103,19 +106,17 @@ function clearFilters() {
 function options(all: string, values: string[]) {
   return [{ label: all, value: 'all' }, ...[...new Set(values)].sort((a, b) => a.localeCompare(b)).map((value) => ({ label: value, value }))]
 }
-const sourceItems = [{ label: 'HR and BIA', value: 'all' }, { label: 'HR', value: 'hr' }, { label: 'BIA', value: 'bia' }]
+const sourceItems = [{ label: 'Any source', value: 'all' }, ...Object.entries(organizationOrigins).map(([value, label]) => ({ label, value }))]
 const statusItems = [
   { label: 'Any status', value: 'all' },
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
-  { label: 'Waiting for HR', value: 'waiting' },
-  { label: 'No longer in HR', value: 'left' },
 ]
 const ownerItems = [{ label: 'Any assigned user', value: 'all' }, { label: 'No assigned user', value: 'none' }, { label: 'Has an assigned user', value: 'set' }]
 const kindItems = [{ label: 'All types', value: 'all' }, ...Object.entries(organizationChangeKinds).map(([value, item]) => ({ label: item.label, value }))]
 // Changes > Changed level: the level of the unit that changed, not every unit under it.
 const changeLevelItems = [{ label: 'All levels', value: 'all' }, ...organizationLevels.map((item) => ({ label: item.label, value: item.value }))]
-const changeSourceItems = [{ label: 'Manual and HR import', value: 'all' }, ...Object.entries(organizationChangeSources).map(([value, label]) => ({ label, value }))]
+const changeSourceItems = [{ label: 'Any source', value: 'all' }, ...Object.entries(organizationChangeSources).map(([value, label]) => ({ label, value }))]
 
 // --- structure -------------------------------------------------------------------------------
 
@@ -131,11 +132,16 @@ function matches(row: OrganizationRow) {
   const term = (text('q') ?? '').toLowerCase()
   return (directorate.value === 'all' || row.directorate === directorate.value)
     && (subDirectorate.value === 'all' || row.sub_directorate === subDirectorate.value)
-    && (source.value === 'all' || row.source === source.value)
-    && (status.value === 'all' || (status.value === 'waiting' ? !!row.waiting_hr : status.value === 'left' ? !!row.left_hr : row.available === (status.value === 'active')))
+    && (source.value === 'all' || originOf(row) === source.value)
+    && (status.value === 'all' || row.available === (status.value === 'active'))
     && (owner.value === 'all' || !!row.owner === (owner.value === 'set'))
     && (!term || [row[row.level], row.code, row.description, row.owner?.name, row.owner?.email]
       .some((value) => value?.toLowerCase().includes(term)))
+}
+
+/** Who last set the unit; an older backend sends only `source` (hr or bia). */
+function originOf(row: OrganizationRow) {
+  return row.origin ?? row.source
 }
 
 /** Directorates with their sub directorates and groups; a unit shows when it or a unit under it
@@ -204,11 +210,41 @@ const cards = computed(() => {
     { key: 'sub_directorate', label: 'Sub directorates', hint: 'Active', icon: 'i-lucide-network', value: count('sub_directorate'), to: { tab: undefined, view: 'table', level: 'sub_directorate', status: 'active' }, tone: 'neutral' as const, on: view.value === 'table' && level.value === 'sub_directorate' },
     { key: 'org_group', label: 'Groups', hint: 'Active', icon: 'i-lucide-users', value: count('org_group'), to: { tab: undefined, view: 'table', level: 'org_group', status: 'active' }, tone: 'neutral' as const, on: view.value === 'table' && level.value === 'org_group' },
     { key: 'owner', label: 'No assigned user', hint: 'Active units nobody is assigned to', icon: 'i-lucide-user-x', value: data.value ? active.filter((row) => !row.owner).length : null, to: { tab: undefined, owner: 'none', status: 'active' }, tone: 'warning' as const, on: owner.value === 'none' },
-    { key: 'detected', label: 'Waiting confirmation', hint: 'Changes found by an HR import', icon: 'i-lucide-scan-search', value: detected.data.value ? pending.value.length : null, to: { tab: 'detected' }, tone: 'info' as const, on: false },
+    { key: 'imports', label: 'Waiting confirmation', hint: 'HR imports to confirm', icon: 'i-lucide-file-up', value: waiting.data.value ? waiting.data.value.total : null, to: { tab: 'imports' }, tone: 'info' as const, on: false },
   ]
 })
 function cardLink(target: Record<string, string | undefined>) {
   return { query: { ...route.query, ...target, page: undefined } }
+}
+
+// --- imports ---------------------------------------------------------------------------------
+
+const importsQuery = computed(() => ({
+  page: tab.value === 'imports' ? Math.max(1, Number(route.query.page) || 1) : 1,
+  per_page: perPage.value,
+}))
+const imports = useFetch<{ items: OrganizationImport[], total: number }>(`${organizationEndpoint}/imports`, { query: importsQuery, server: false })
+const waiting = useFetch<{ items: OrganizationImport[], total: number }>(`${organizationEndpoint}/imports`, { query: { status: 'preview', per_page: 1 }, server: false })
+const importColumns: TableColumn<OrganizationImport>[] = [
+  { accessorKey: 'uploaded_at', header: 'Uploaded', meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
+  { accessorKey: 'source', header: 'Source' },
+  { accessorKey: 'file_name', header: 'File', meta: { class: { th: 'min-w-44', td: 'min-w-44' } } },
+  { accessorKey: 'effective_date', header: 'Effective date', meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
+  { accessorKey: 'reference', header: 'Reference' },
+  { id: 'changes', header: 'Changes', meta: { class: { th: 'min-w-44', td: 'min-w-44' } } },
+  { accessorKey: 'status', header: 'Status' },
+  { id: 'uploaded_by', header: 'Uploaded by', meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
+  { id: 'actions', header: '', meta: { class: { td: 'w-24 text-end' } } },
+]
+const COUNTED = ['new', 'closed', 'rename', 'move', 'code', 'stale'] as const
+/** "1 new, 2 closed": the rows the file brought, by type. */
+function changesOf(row: OrganizationImport) {
+  const parts = COUNTED.filter((kind) => row.counts?.[kind]).map((kind) => `${row.counts![kind]} ${organizationPreviewKinds[kind].label.toLowerCase()}`)
+  return parts.length ? parts.join(', ') : 'No changes'
+}
+async function importFile() {
+  const created = await importForm.open().result
+  if (created) await navigateTo(`${ORGANIZATION_PATH}/imports/${created.id}`)
 }
 
 // --- history ---------------------------------------------------------------------------------
@@ -254,7 +290,7 @@ const detectedColumns: TableColumn<OrganizationDetected>[] = [
 
 async function reload() {
   orgRevision.value++
-  await Promise.all([refresh(), history.refresh(), detected.refresh()])
+  await Promise.all([refresh(), history.refresh(), detected.refresh(), imports.refresh(), waiting.refresh()])
 }
 async function openUnit(unit?: OrganizationRow) {
   if (!manage.value) return
@@ -298,7 +334,11 @@ function detectedActions(row: OrganizationDetected): DropdownMenuItem[] {
 const tabs = computed(() => [
   { label: 'Structure', value: 'structure', icon: 'i-lucide-network', slot: 'structure' as const },
   { label: 'Change history', value: 'history', icon: 'i-lucide-history', slot: 'history' as const },
-  { label: 'Detected changes', value: 'detected', icon: 'i-lucide-scan-search', slot: 'detected' as const, badge: pending.value.length || undefined },
+  { label: 'Imports', value: 'imports', icon: 'i-lucide-file-up', slot: 'imports' as const, badge: waiting.data.value?.total || undefined },
+  // What the Users import found before 2026-12-02: shown only while some still wait.
+  ...(pending.value.length || tab.value === 'detected'
+    ? [{ label: 'Detected changes', value: 'detected', icon: 'i-lucide-scan-search', slot: 'detected' as const, badge: pending.value.length || undefined }]
+    : []),
 ])
 function pageTo(next: number) {
   return { query: { ...route.query, page: next > 1 ? next : undefined } }
@@ -330,10 +370,18 @@ function levelName(value: UnitLevel) {
   <AppPage
     title="Organization structure"
     icon="i-lucide-network"
-    description="The HR hierarchy and the BIA's own units, every change to them, and the changes an HR import found."
+    description="The units HR and the BIA work with, every change to them, and the HR unit lists that keep them current."
     :crumbs="[{ label: 'Administration' }, { label: 'Organization structure' }]"
   >
     <template #actions>
+      <UButton
+        v-if="manage"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-up"
+        label="Import from HR"
+        @click="importFile()"
+      />
       <UButton
         v-if="manage"
         color="neutral"
@@ -352,7 +400,10 @@ function levelName(value: UnitLevel) {
       />
     </template>
 
-    <UCard :ui="{ body: 'p-0 sm:p-0' }">
+    <UCard
+      v-if="tab !== 'imports'"
+      :ui="{ body: 'p-0 sm:p-0' }"
+    >
       <ListFilterBar
         :filtered="filtered"
         :bordered="false"
@@ -629,32 +680,11 @@ function levelName(value: UnitLevel) {
                   variant="subtle"
                   color="neutral"
                   size="sm"
-                  :label="row.original.source.toUpperCase()"
+                  :label="organizationOrigins[originOf(row.original)] ?? originOf(row.original).toUpperCase()"
                 />
               </template>
               <template #status-cell="{ row }">
                 <UBadge
-                  v-if="row.original.waiting_hr"
-                  variant="subtle"
-                  color="info"
-                  size="sm"
-                  icon="i-lucide-clock"
-                  label="Waiting for HR"
-                />
-                <UTooltip
-                  v-else-if="row.original.left_hr"
-                  text="HR's people left this unit. Confirm or record the change that moved them to carry its details along."
-                >
-                  <UBadge
-                    variant="subtle"
-                    color="warning"
-                    size="sm"
-                    icon="i-lucide-user-round-minus"
-                    label="No longer in HR"
-                  />
-                </UTooltip>
-                <UBadge
-                  v-else
                   variant="subtle"
                   size="sm"
                   :color="row.original.available ? 'success' : 'neutral'"
@@ -775,6 +805,114 @@ function levelName(value: UnitLevel) {
             :total="history.data.value?.total ?? 0"
             :to="pageTo"
             label="Change history"
+          />
+        </UCard>
+      </template>
+
+      <template #imports>
+        <UCard
+          class="mt-4"
+          :ui="{ body: 'p-0 sm:p-0' }"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
+            <p class="text-sm text-muted">
+              {{ imports.data.value?.total ?? 0 }} unit list{{ imports.data.value?.total === 1 ? '' : 's' }} uploaded, newest first. Each is a preview until someone confirms or discards it.
+            </p>
+            <UButton
+              :to="`${organizationEndpoint}/imports/template.xlsx`"
+              external
+              download
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-spreadsheet"
+              label="Download template"
+            />
+          </div>
+          <UTable
+            :data="imports.data.value?.items ?? []"
+            :columns="importColumns"
+            :loading="imports.status.value === 'pending'"
+            :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+          >
+            <template #uploaded_at-cell="{ row }">
+              {{ formatDateTime(row.original.uploaded_at) }}
+            </template>
+            <template #source-cell="{ row }">
+              {{ organizationImportSources[row.original.source] ?? row.original.source }}
+            </template>
+            <template #file_name-cell="{ row }">
+              <ULink
+                v-if="manage"
+                :to="`${organizationEndpoint}/imports/${row.original.id}/file`"
+                external
+                download
+                :aria-label="`Download ${row.original.file_name}`"
+                class="inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                <UIcon
+                  name="i-lucide-download"
+                  class="size-4 shrink-0"
+                />
+                {{ row.original.file_name }}
+              </ULink>
+              <span v-else>{{ row.original.file_name }}</span>
+            </template>
+            <template #effective_date-cell="{ row }">
+              {{ formatDate(row.original.effective_date) }}
+            </template>
+            <template #reference-cell="{ row }">
+              {{ row.original.reference || '—' }}
+            </template>
+            <template #changes-cell="{ row }">
+              <p class="max-w-56 whitespace-normal text-sm">
+                {{ changesOf(row.original) }}
+              </p>
+              <p
+                v-if="row.original.status === 'confirmed' && row.original.counts?.applied !== undefined"
+                class="text-xs text-muted"
+              >
+                {{ row.original.counts.applied }} applied
+              </p>
+            </template>
+            <template #status-cell="{ row }">
+              <StatusBadge
+                :scale="organizationImportStatuses"
+                :value="row.original.status"
+                size="sm"
+              />
+            </template>
+            <template #uploaded_by-cell="{ row }">
+              <p>{{ row.original.uploaded_by?.name || '—' }}</p>
+              <p
+                v-if="row.original.confirmed_by"
+                class="text-xs text-muted"
+              >
+                {{ row.original.status === 'discarded' ? 'Discarded' : 'Confirmed' }} by {{ row.original.confirmed_by.name }}
+              </p>
+            </template>
+            <template #actions-cell="{ row }">
+              <UButton
+                :to="`${ORGANIZATION_PATH}/imports/${row.original.id}`"
+                color="neutral"
+                :variant="row.original.status === 'preview' ? 'solid' : 'outline'"
+                size="sm"
+                :label="row.original.status === 'preview' ? 'Review' : 'View'"
+                :aria-label="`${row.original.status === 'preview' ? 'Review' : 'View'} ${row.original.file_name}`"
+              />
+            </template>
+            <template #empty>
+              <p class="py-6 text-center text-sm text-muted">
+                No unit list is uploaded yet.{{ manage ? ' Use Import from HR to upload one.' : '' }}
+              </p>
+            </template>
+          </UTable>
+          <TablePagination
+            v-model:per-page="perPage"
+            :page="importsQuery.page"
+            page-sizes
+            :total="imports.data.value?.total ?? 0"
+            :to="pageTo"
+            label="Imports"
           />
         </UCard>
       </template>

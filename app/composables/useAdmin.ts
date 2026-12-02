@@ -249,8 +249,10 @@ function withSealedPassword<T>(url: string, method: 'POST' | 'PUT', purpose: Sea
 export interface HrImportResult {
   dry_run: boolean
   counts: Record<'create' | 'update' | 'unchanged' | 'skip' | 'error', number>
-  /** Organization changes the import seems to make, waiting in Master data › Organization structure. */
+  /** Always 0 since 2026-12-02: the Users import no longer changes the organization structure. */
   detected?: number
+  /** Rows whose unit Administration › Organization structure does not have (still imported). */
+  unit_warnings?: number
   rows: {
     line: number
     nip: string | null

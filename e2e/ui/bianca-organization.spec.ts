@@ -16,6 +16,7 @@ test('BIA organization edit preserves HR identity and saves mapping details', as
   await page.route('**/api/masterdata/organization/changes*', (route) => route.fulfill({ json: { items: [], total: 0 } }))
   await page.route('**/api/masterdata/organization/detected*', (route) => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/masterdata/organization/impact*', (route) => route.fulfill({ json: { total: 0, items: [] } }))
+  await page.route('**/api/masterdata/organization/imports?*', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20, pages: 0 } }))
   await page.route(/\/api\/masterdata\/organization(?:\?.*)?$/, async (route) => {
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON()
@@ -42,7 +43,7 @@ test('BIA organization edit preserves HR identity and saves mapping details', as
 const PERMS = [...ALL_PERMISSIONS, 'masterdata.access', 'masterdata.organization.manage']
 const unit = (level: string, directorate: string, sub = '', group = '', extra = {}) => ({
   id: null, level, directorate, sub_directorate: sub, org_group: group, code: null, description: null,
-  owner: null, source: 'hr', is_active: true, available: true, employees: 3, waiting_hr: false, ...extra,
+  owner: null, source: 'hr', origin: 'hr', is_active: true, available: true, employees: 3, ...extra,
 })
 
 test('the structure reads as a tree, filters, and confirms a detected change into the history', async ({ page }) => {
@@ -62,6 +63,7 @@ test('the structure reads as a tree, filters, and confirms a detected change int
     people_moved: 8, people_total: 10, bia_impact: 2, import_file: 'hr.csv', detected_at: '2026-11-20T08:00:00', status: 'pending',
   }
   let confirmed: Record<string, unknown> | null = null
+  await page.route('**/api/masterdata/organization/imports?*', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20, pages: 0 } }))
   await page.route(/\/api\/masterdata\/organization(?:\?.*)?$/, (route) => route.fulfill({ json: { items: units } }))
   await page.route('**/api/masterdata/organization/detected?*', (route) => route.fulfill({ json: { items: confirmed ? [] : [found] } }))
   await page.route('**/api/masterdata/organization/impact?*', (route) => route.fulfill({ json: {
@@ -126,6 +128,7 @@ test('the old Master data address opens Administration › Organization structur
   await signIn(page, { permissions: PERMS })
   await page.route('**/api/masterdata/organization/changes*', (route) => route.fulfill({ json: { items: [], total: 0 } }))
   await page.route('**/api/masterdata/organization/detected*', (route) => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/masterdata/organization/imports?*', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20, pages: 0 } }))
   await page.route(/\/api\/masterdata\/organization(?:\?.*)?$/, (route) => route.fulfill({ json: { items: [unit('directorate', 'Operations')] } }))
   await page.goto('/masterdata/organization?tab=history')
   await expect(page).toHaveURL(/\/admin\/organization\?tab=history$/)
