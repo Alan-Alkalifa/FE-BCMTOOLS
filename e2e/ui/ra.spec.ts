@@ -714,10 +714,10 @@ test('the Risk Summary counts hazards by level and compares gross and residual i
   await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('28 - Peretasan Sistem Komputer')
 
   await page.getByRole('tab', { name: 'Risk Summary' }).click()
-  // The Risk Matrix: gross and residual risk in one table.
-  await expect(page.getByRole('heading', { name: 'Risk Matrix' })).toBeVisible()
-  await page.getByRole('button', { name: 'Show the risk matrix table' }).click()
-  const matrix = page.getByRole('table', { name: 'Risk matrix' })
+  // The Risk Assessment Matrix: gross and residual risk in one table.
+  await expect(page.getByRole('heading', { name: 'Risk Assessment Matrix' })).toBeVisible()
+  await page.getByRole('button', { name: 'Show the risk assessment matrix table' }).click()
+  const matrix = page.getByRole('table', { name: 'Risk assessment matrix' })
   await expect(matrix.getByRole('columnheader', { name: 'Gross risk' })).toBeVisible()
   await expect(matrix.getByRole('columnheader', { name: 'Residual risk' })).toBeVisible()
   const quake = matrix.getByRole('row', { name: /Gempa Bumi/ })
@@ -726,7 +726,7 @@ test('the Risk Summary counts hazards by level and compares gross and residual i
   await expect(quake.getByRole('cell').nth(1)).toHaveText('4')
   await expect(quake.getByRole('cell').nth(2)).toHaveText('High')
   await expect(quake.getByRole('cell')).toHaveCount(7)
-  await expect(page.getByRole('button', { name: 'Hide the risk matrix table' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Hide the risk assessment matrix table' })).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('buildings have no Delete button: a building is made inactive instead', async ({ page }) => {
@@ -1073,13 +1073,13 @@ test('Building details asks whether a Hyspace is available, then its floor and c
   await page.goto('/admin/buildings/1')
   const hyspace = page.getByRole('combobox', { name: 'Hyspace Available?' })
   await expect(hyspace).toContainText('No', { timeout: 60_000 })
-  await expect(page.getByRole('textbox', { name: /Hyspace Floor/ })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: /Hyspace floor/ })).toHaveCount(0)
   await hyspace.click()
   await page.getByRole('option', { name: 'Yes', exact: true }).click()
   await page.getByRole('button', { name: 'Save building' }).click()
   await expect(page.getByText('Enter the Hyspace floor.')).toBeVisible()
   await expect(page.getByText('Enter the Hyspace capacity, 1 or more.')).toBeVisible()
-  await page.getByRole('textbox', { name: /Hyspace Floor/ }).fill('Lantai 12')
+  await page.getByRole('textbox', { name: /Hyspace floor/ }).fill('Lantai 12')
   await page.getByRole('spinbutton', { name: /Hyspace Capacity/ }).fill('40')
   await page.getByRole('spinbutton', { name: /Hyspace Capacity/ }).blur()
   const saved = page.waitForRequest((r) => r.url().endsWith('/api/ra/locations/1') && r.method() === 'PUT')
@@ -1088,7 +1088,7 @@ test('Building details asks whether a Hyspace is available, then its floor and c
   // No: the floor and capacity go, and are cleared.
   await hyspace.click()
   await page.getByRole('option', { name: 'No', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: /Hyspace Floor/ })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: /Hyspace floor/ })).toHaveCount(0)
   const cleared = page.waitForRequest((r) => r.url().endsWith('/api/ra/locations/1') && r.method() === 'PUT')
   await page.getByRole('button', { name: 'Save building' }).click()
   expect((await cleared).postDataJSON()).toMatchObject({ hyspace_available: false, hyspace_floor: null, hyspace_capacity: null })

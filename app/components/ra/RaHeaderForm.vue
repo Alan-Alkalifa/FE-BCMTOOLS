@@ -83,10 +83,14 @@ watch(() => props.assessment.location.id, async (id) => {
   }))
   ruled.value = found
 }, { immediate: true })
+/** Outside the assessment period a draft can't become a New building or an Annual review (its
+ *  own reason stays selectable); a Structural change always can. */
+const { data: assessmentPeriod } = useRaAssessmentPeriod(() => ra.value.kind)
 const reasonItems = computed(() => RA_REASONS.map((reason) => {
   const list = others.value
   let why: string | undefined = ruled.value[reason.value]
   if (list && reason.value === 'new_building' && list.length) why = 'This building already has another RA.'
+  if (!why && raReasonClosed(assessmentPeriod.value, reason.value)) why = assessmentPeriod.value?.reason_note ?? undefined
   return { label: reason.label, value: reason.value, disabled: Boolean(why) && state.reason !== reason.value, description: why }
 }))
 const reasonModel = computed<RaReason | undefined>({

@@ -52,12 +52,12 @@ test('a branch hazard is one risk on the branch matrix', async ({ page }) => {
   expect(Object.keys(sent)).not.toContain('residual_probability')
 })
 
-test('the branch Risk Matrix has only the residual risk, without a change', async ({ page }) => {
+test('the branch Risk Assessment Matrix has only the residual risk, without a change', async ({ page }) => {
   await mockRa(page)
   await page.goto(`${ASSESSMENT}?tab=summary`)
-  await expect(page.getByRole('heading', { name: 'Risk Matrix' })).toBeVisible({ timeout: 60_000 })
-  await page.getByRole('button', { name: 'Show the risk matrix table' }).click()
-  const matrix = page.getByRole('table', { name: 'Risk matrix' })
+  await expect(page.getByRole('heading', { name: 'Risk Assessment Matrix' })).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Show the risk assessment matrix table' }).click()
+  const matrix = page.getByRole('table', { name: 'Risk assessment matrix' })
   await expect(matrix.getByRole('columnheader', { name: 'Residual risk' })).toBeVisible()
   await expect(matrix.getByRole('columnheader', { name: 'Gross risk' })).toHaveCount(0)
   await expect(matrix.getByRole('columnheader', { name: 'Change' })).toHaveCount(0)

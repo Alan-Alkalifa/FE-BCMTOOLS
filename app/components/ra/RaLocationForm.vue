@@ -27,7 +27,7 @@ import type { RaAddress } from '~/components/ra/RaAddressFields.vue'
  *
  * Province, City, District and Zip code are picked from the region list (RaAddressFields).
  *
- * "Hyspace Available?" (Yes or No): with Yes, the Hyspace Floor and Hyspace Capacity are asked
+ * "Hyspace Available?" (Yes or No): with Yes, the Hyspace floor and Hyspace Capacity are asked
  * and required; with No they are cleared.
  */
 const props = withDefaults(defineProps<{
@@ -94,7 +94,8 @@ const schema = computed(() => z.object({
   zip_code: z.string().trim().min(1, 'Enter the zip code.').max(10, 'At most 10 characters.').regex(/^[0-9A-Za-z -]*$/, 'Use digits and letters only.'),
   onsite_capacity: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
   hyspace_available: z.boolean(),
-  hyspace_floor: z.string().trim().max(32, 'At most 32 characters.'),
+  // The floor after the fixed "Lantai" (its length is checked below, with the stored text).
+  hyspace_floor: z.string().trim(),
   hyspace_capacity: z.number().int('Enter a whole number.').max(100000, 'At most 100,000.').nullish(),
   is_active: z.boolean(),
   region: z.string(),
@@ -109,7 +110,10 @@ const schema = computed(() => z.object({
   district_code: z.string().nullable(),
 }).superRefine((value, context) => {
   if (value.hyspace_available) {
-    if (!value.hyspace_floor.trim()) context.addIssue({ code: 'custom', path: ['hyspace_floor'], message: 'Enter the Hyspace floor.' })
+    const floor = raHyspaceFloorStored(value.hyspace_floor)
+    if (!floor) context.addIssue({ code: 'custom', path: ['hyspace_floor'], message: 'Enter the Hyspace floor.' })
+    // The stored text, "Lantai " included, is at most 32 characters.
+    else if (floor.length > RA_HYSPACE_FLOOR_LIMIT) context.addIssue({ code: 'custom', path: ['hyspace_floor'], message: `At most ${RA_HYSPACE_FLOOR_LIMIT} characters with "${RA_HYSPACE_FLOOR_WORD} " in front.` })
     if (!value.hyspace_capacity || value.hyspace_capacity < 1) context.addIssue({ code: 'custom', path: ['hyspace_capacity'], message: 'Enter the Hyspace capacity, 1 or more.' })
   }
   if (ambiguous.value && !value.directorate) {
@@ -136,9 +140,11 @@ function fromLocation(location?: RaLocationDetail): State {
     province_code: location?.province_code ?? null,
     regency_code: location?.regency_code ?? null,
     district_code: location?.district_code ?? null,
-    onsite_capacity: location?.onsite_capacity ?? null,
+    // 0 until someone says: a new building starts at 0.
+    onsite_capacity: location?.onsite_capacity ?? 0,
     hyspace_available: location?.hyspace_available ?? false,
-    hyspace_floor: location?.hyspace_floor ?? '',
+    // Shown after the fixed "Lantai": "Lantai 12" is 12.
+    hyspace_floor: raHyspaceFloorShown(location?.hyspace_floor),
     hyspace_capacity: location?.hyspace_capacity ?? null,
     region: location?.region ?? '',
     area: location?.area ?? '',
@@ -356,10 +362,10 @@ function payload() {
     // Locked while a new building waits for approval: approving it makes it active.
     ...(waitingApproval.value ? {} : { is_active: isActive }),
     name: state.name.trim(),
-    // Cleared, the capacity is sent as null.
-    onsite_capacity: state.onsite_capacity ?? null,
-    // Without a Hyspace its floor and capacity are cleared.
-    hyspace_floor: state.hyspace_available ? state.hyspace_floor.trim() : null,
+    // Never empty: cleared, the capacity is 0.
+    onsite_capacity: state.onsite_capacity ?? 0,
+    // Without a Hyspace its floor and capacity are cleared; the floor is saved as "Lantai 12".
+    hyspace_floor: state.hyspace_available ? raHyspaceFloorStored(state.hyspace_floor) : null,
     hyspace_capacity: state.hyspace_available ? state.hyspace_capacity ?? null : null,
     // With the region directory, a branch sends its region and area: its Sub Directorate and
     // Group follow them and its Directorate comes from there (the backend sets them). Without
@@ -584,7 +590,7 @@ async function onSubmit() {
                   :min="0"
                   :max="100000"
                   :step="1"
-                  placeholder="e.g. 200"
+                  placeholder="0"
                   class="w-full"
                 />
               </UFormField>
@@ -602,16 +608,26 @@ async function onSubmit() {
               </UFormField>
               <template v-if="state.hyspace_available">
                 <UFormField
-                  label="Hyspace Floor"
+                  label="Hyspace floor"
                   name="hyspace_floor"
                   required
+                  help="The floor, e.g. 12 or B1."
                 >
+                  <!-- "Lantai" is fixed text inside the field: only the floor is typed. -->
                   <UInput
                     v-model="state.hyspace_floor"
-                    placeholder="e.g. Lantai 12"
+                    placeholder="12"
                     :maxlength="32"
+                    :ui="{ base: 'ps-17', leading: 'pointer-events-none' }"
                     class="w-full"
-                  />
+                  >
+                    <template #leading>
+                      <span
+                        class="text-sm text-muted"
+                        data-testid="hyspace-floor-prefix"
+                      >{{ RA_HYSPACE_FLOOR_WORD }}</span>
+                    </template>
+                  </UInput>
                 </UFormField>
                 <UFormField
                   label="Hyspace Capacity"

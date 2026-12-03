@@ -564,6 +564,7 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   firms_settings_updated: { label: 'NASA FIRMS settings saved', icon: 'i-lucide-flame', tone: 'neutral' },
   gdacs_settings_updated: { label: 'GDACS settings saved', icon: 'i-lucide-triangle-alert', tone: 'neutral' },
   nearby_emergency_settings_updated: { label: 'Nearby emergency places settings saved', icon: 'i-lucide-hospital', tone: 'neutral' },
+  assessment_period_updated: { label: 'Assessment period saved', icon: 'i-lucide-calendar-range', tone: 'neutral' },
   config_draft_started: { label: 'Configuration draft started', icon: 'i-lucide-file-plus', tone: 'primary' },
   config_changed: { label: 'Configuration changed', icon: 'i-lucide-file-cog', tone: 'neutral' },
   config_publish_requested: { label: 'Configuration publish requested', icon: 'i-lucide-send', tone: 'info' },
@@ -640,7 +641,9 @@ export function raActivityRecord(row: AuditEvent): { label: string, ref: string 
   const sitesTab = SITES_CONFIG_EVENTS[action]
   if (sitesTab) return { label: 'Sites configuration', ref: null, to: `${SITES_CONFIG_PATH}?tab=${sitesTab}` }
   const raTab = RA_CONFIG_LIVE_EVENTS[action]
-  return { label: 'RA configuration', ref: null, to: raTab ? `${RA_CONFIG_PATH}?tab=${raTab}` : null }
+  // The assessment period is per module: a branch's event opens the branch's.
+  const moduleQuery = raTab === 'assessment-period' && detail.kind === 'branch' ? '&kind=branch' : ''
+  return { label: 'RA configuration', ref: null, to: raTab ? `${RA_CONFIG_PATH}?tab=${raTab}${moduleQuery}` : null }
 }
 
 /** RA activity events about Sites configuration, with the tab they changed. */
@@ -650,7 +653,8 @@ const SITES_CONFIG_EVENTS: Record<string, SitesConfigTab> = {
 }
 
 /** RA activity events about the live settings that moved to RA configuration, with their tab. */
-const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places'> = {
+const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places' | 'assessment-period'> = {
+  assessment_period_updated: 'assessment-period',
   dibi_settings_updated: 'past-disasters',
   dibi_imported: 'past-disasters',
   outbreak_settings_updated: 'past-disasters',
@@ -686,6 +690,9 @@ export function raActivityDetail(row: AuditEvent): string {
     if (typeof detail[key] === 'string' && detail[key]) parts.push(`“${detail[key]}”`)
   }
   if (action === 'settings_updated' && detail.changed && typeof detail.changed === 'object') parts.push(`Changed ${Object.keys(detail.changed).map(raField).join(', ')}`)
+  if (action === 'assessment_period_updated' && detail.changed && typeof detail.changed === 'object') {
+    parts.push(`${RA_MODULES[detail.kind === 'branch' ? 'branch' : 'head_office'].title}: changed ${Object.keys(detail.changed).map(raField).join(', ')}`)
+  }
   if (action.startsWith('config_diagram_') && typeof detail.diagram === 'string' && detail.diagram in RA_DIAGRAMS) {
     parts.push(`${RA_MODULES[detail.kind === 'branch' ? 'branch' : 'head_office'].title}: ${RA_DIAGRAMS[detail.diagram as RaDiagram].label}`)
     if (action === 'config_diagram_updated' && typeof detail.filename === 'string') parts.push(detail.filename)

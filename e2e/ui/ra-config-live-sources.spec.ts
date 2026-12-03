@@ -604,7 +604,7 @@ test('Past disasters and Emergency places are live tabs of RA configuration, aft
   // The page's own tabs (the open-pages bar above has tabs too).
   await expect(page.getByRole('main').getByRole('tab')).toHaveText([
     'Versions', 'Hazards and guides', 'Sign-off steps', 'Statements and notes', 'Divisions', 'Reminders and escalation',
-    'Team diagrams', 'Access scope', 'Past disasters', 'Emergency places', 'Changes',
+    'Assessment period', 'Team diagrams', 'Access scope', 'Past disasters', 'Emergency places', 'Changes',
   ])
   await expect(page.getByRole('tab', { name: 'Past disasters' })).toHaveAttribute('aria-selected', 'true')
   // Live and the same for RA and RA Branch: no version picker, no module picker, no draft buttons.

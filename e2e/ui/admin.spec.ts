@@ -485,7 +485,7 @@ test('administrators see who did what on each SCCA', async ({ page }) => {
 
 test('the activity of the past disaster and emergency place settings links to RA configuration', async ({ page }) => {
   await mockAdmin(page)
-  const events = ['dibi_settings_updated', 'dibi_imported', 'gdacs_settings_updated', 'nearby_emergency_settings_updated', 'bmkg_settings_updated']
+  const events = ['dibi_settings_updated', 'dibi_imported', 'gdacs_settings_updated', 'nearby_emergency_settings_updated', 'bmkg_settings_updated', 'assessment_period_updated']
   const items = events.map((event, index) => ({
     id: 70 + index, event: `ra.${event}`, username: 'rina@example.com', actor: 'Rina Kartika', target_type: 'ra_settings', target_id: 1,
     detail: { changed: ['enabled'] }, ip: null, created_at: '2026-10-30T03:00:00Z',
@@ -496,7 +496,7 @@ test('the activity of the past disaster and emergency place settings links to RA
   const hrefs = await page.getByRole('table').getByRole('row').evaluateAll((rows) => rows.map((row) => row.querySelector('a[href^="/admin/"]')?.getAttribute('href')).filter(Boolean))
   expect(hrefs).toEqual([
     '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters',
-    '/admin/ra-config?tab=emergency-places', '/admin/sites-config?tab=earthquakes',
+    '/admin/ra-config?tab=emergency-places', '/admin/sites-config?tab=earthquakes', '/admin/ra-config?tab=assessment-period',
   ])
 })
 

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mockRaLookups, NEARBY, type LookupOptions } from '../fixtures/lookups'
-import { EMPTY_LOCATION, mockRa } from '../fixtures/ra'
+import { ADDRESS, EMPTY_LOCATION, mockRa } from '../fixtures/ra'
 import { mockUserSearch, typeName, type MockUser } from '../fixtures/users'
 
 /**
@@ -477,8 +477,8 @@ test('the Risk Summary search narrows the levels and the matrix, and stays in th
   await expect(page.getByRole('button', { name: 'High: 1 hazard' })).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByRole('button', { name: 'Peretasan Sistem Komputer' })).toBeVisible()
   await expect(page.getByText('No matching hazards', { exact: true })).toHaveCount(3)
-  await page.getByRole('button', { name: 'Show the risk matrix table' }).click()
-  const matrix = page.getByRole('table', { name: 'Risk matrix' })
+  await page.getByRole('button', { name: 'Show the risk assessment matrix table' }).click()
+  const matrix = page.getByRole('table', { name: 'Risk assessment matrix' })
   await expect(matrix.locator('tbody tr')).toHaveCount(1)
 
   // By the hazard's code too, and the term comes back with the page.
@@ -494,14 +494,14 @@ test('the Risk Summary search narrows the levels and the matrix, and stays in th
   await expect(page.getByText('No matching hazards')).toHaveCount(0)
 })
 
-test('the Risk Matrix lists the highest residual risk first and says how each hazard changed', async ({ page }) => {
+test('the Risk Assessment Matrix lists the highest residual risk first and says how each hazard changed', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=summary')
-  const toggle = page.getByRole('button', { name: 'Show the risk matrix table' })
+  const toggle = page.getByRole('button', { name: 'Show the risk assessment matrix table' })
   await expect(toggle.locator('[class*="eye"]')).toHaveCount(1, { timeout: 60_000 })
   await toggle.click()
-  await expect(page.getByRole('button', { name: 'Hide the risk matrix table' }).locator('[class*="eye-off"]')).toHaveCount(1)
-  const rows = page.getByRole('table', { name: 'Risk matrix' }).locator('tbody tr')
+  await expect(page.getByRole('button', { name: 'Hide the risk assessment matrix table' }).locator('[class*="eye-off"]')).toHaveCount(1)
+  const rows = page.getByRole('table', { name: 'Risk assessment matrix' }).locator('tbody tr')
   const cells = await rows.evaluateAll((list) => list.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim())))
   expect(cells.length).toBeGreaterThan(5)
   const rank: Record<string, number> = { 'High': 3, 'Medium': 2, 'Low': 1, 'Not applicable': 0 }
@@ -672,4 +672,175 @@ test('a new building suggests places around its pin once the contacts are opened
   await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah')
   expect(lookups.nearby).toEqual(['/api/ra/nearby-emergency?lat=-6.2&lng=106.8'])
   await expect(page.getByRole('button', { name: 'Save contacts' })).toHaveCount(0)
+})
+
+// --- on-site capacity and the Hyspace floor ---------------------------------------------------------
+
+async function fillNewBuilding(page: Page) {
+  await pick(page, 'Region', 'General Services')
+  await pick(page, 'Group of the region', 'Facilities')
+  await nameAndAddress(page)
+  await typeZip(page, '12920')
+}
+
+test('a new building\'s on-site capacity starts at 0 and is never sent empty', async ({ page }) => {
+  const { log } = await mocks(page)
+  await page.goto(NEW_BUILDING)
+  const capacity = page.getByRole('spinbutton', { name: 'On-site capacity' })
+  await expect(capacity).toHaveValue('0', { timeout: 60_000 })
+  await fillNewBuilding(page)
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(1)
+  expect(log.created[0]).toMatchObject({ onsite_capacity: 0 })
+
+  // A typed capacity is kept; a cleared one is 0 again.
+  await page.goto(NEW_BUILDING)
+  await expect(capacity).toHaveValue('0', { timeout: 60_000 })
+  await capacity.fill('150')
+  await fillNewBuilding(page)
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(2)
+  expect(log.created[1]).toMatchObject({ onsite_capacity: 150 })
+  await page.goto(NEW_BUILDING)
+  await capacity.fill('150', { timeout: 60_000 })
+  await capacity.fill('')
+  await fillNewBuilding(page)
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(3)
+  expect(log.created[2]).toMatchObject({ onsite_capacity: 0 })
+})
+
+test('a saved building shows its capacity, and one saved without any shows 0', async ({ page }) => {
+  await mocks(page)
+  await building(page, { onsite_capacity: 250 })
+  await page.goto('/admin/buildings/1')
+  await expect(page.getByRole('spinbutton', { name: 'On-site capacity' })).toHaveValue('250', { timeout: 60_000 })
+  await building(page, { onsite_capacity: null })
+  await page.goto('/admin/buildings/1')
+  await expect(page.getByRole('spinbutton', { name: 'On-site capacity' })).toHaveValue('0', { timeout: 60_000 })
+})
+
+async function openHyspace(page: Page) {
+  await page.goto(NEW_BUILDING)
+  await page.getByRole('combobox', { name: 'Hyspace Available?' }).click({ timeout: 60_000 })
+  await page.getByRole('option', { name: 'Yes', exact: true }).click()
+  await page.getByRole('spinbutton', { name: 'Hyspace Capacity' }).fill('40')
+  await fillNewBuilding(page)
+}
+
+test('the Hyspace floor is typed after a fixed Lantai and saved as Lantai 12', async ({ page }) => {
+  const { log } = await mocks(page)
+  await openHyspace(page)
+  const floor = page.getByRole('textbox', { name: 'Hyspace floor' })
+  await expect(page.getByTestId('hyspace-floor-prefix')).toHaveText('Lantai')
+  await expect(page.getByText('The floor, e.g. 12 or B1.')).toBeVisible()
+  await expect(floor).toHaveAttribute('placeholder', '12')
+
+  // Required with a Hyspace.
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect(page.getByText('Enter the Hyspace floor.')).toBeVisible()
+  expect(log.created).toHaveLength(0)
+
+  await floor.fill(' 12 ')
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(1)
+  expect(log.created[0]).toMatchObject({ hyspace_available: true, hyspace_floor: 'Lantai 12', hyspace_capacity: 40 })
+})
+
+test('"Lantai" typed by habit is not stored twice', async ({ page }) => {
+  const { log } = await mocks(page)
+  await openHyspace(page)
+  await page.getByRole('textbox', { name: 'Hyspace floor' }).fill(' lantai B1 ')
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(1)
+  expect(log.created[0]).toMatchObject({ hyspace_floor: 'Lantai B1' })
+})
+
+test('the whole stored floor is at most 32 characters, and a floor that was too long can be corrected', async ({ page }) => {
+  const { log } = await mocks(page)
+  await openHyspace(page)
+  const floor = page.getByRole('textbox', { name: 'Hyspace floor' })
+  await floor.fill('x'.repeat(25))
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(1)
+  expect(log.created[0]).toMatchObject({ hyspace_floor: `Lantai ${'x'.repeat(25)}` })
+
+  await openHyspace(page)
+  await page.getByRole('textbox', { name: 'Hyspace floor' }).fill('x'.repeat(26))
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect(page.getByText('At most 32 characters with "Lantai " in front.')).toBeVisible()
+  expect(log.created).toHaveLength(1)
+  await page.getByRole('textbox', { name: 'Hyspace floor' }).fill('7')
+  // The message goes as the floor is corrected.
+  await expect(page.getByText('At most 32 characters with "Lantai " in front.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(2)
+  expect(log.created[1]).toMatchObject({ hyspace_floor: 'Lantai 7' })
+})
+
+test('a saved Lantai 12 shows 12 once, and is saved as Lantai 5 when changed to 5', async ({ page }) => {
+  await mocks(page)
+  const fields = { ...ADDRESS, hyspace_available: true, hyspace_capacity: 40, sub_directorate: 'General Services', org_group: 'Facilities', directorate: 'OPS' }
+  await building(page, { ...fields, hyspace_floor: 'Lantai 12' })
+  await page.goto('/admin/buildings/1')
+  const floor = page.getByRole('textbox', { name: 'Hyspace floor' })
+  await expect(floor).toHaveValue('12', { timeout: 60_000 })
+  await expect(page.getByTestId('hyspace-floor-prefix')).toHaveText('Lantai')
+  // Saved with other spellings, "Lantai" is taken off too.
+  await building(page, { ...fields, hyspace_floor: 'lantai12' })
+  await page.goto('/admin/buildings/1')
+  await expect(floor).toHaveValue('12', { timeout: 60_000 })
+  await floor.fill('5')
+  const saved = page.waitForRequest((request) => request.url().endsWith('/api/ra/locations/1') && request.method() === 'PUT')
+  await page.getByRole('button', { name: 'Save building' }).click()
+  expect((await saved).postDataJSON()).toMatchObject({ hyspace_floor: 'Lantai 5' })
+})
+
+// --- the sign-off history as Excel ------------------------------------------------------------------
+
+test('the Sign-off history downloads as Excel, for RA and RA Branch', async ({ page }) => {
+  await mockRa(page, { history: true })
+  await page.goto('/ra/manage/1?tab=signoff')
+  const button = page.getByRole('link', { name: 'Download (Excel)' })
+  await expect(button).toHaveAttribute('href', '/api/ra/assessments/1/signoff-history.xlsx', { timeout: 60_000 })
+  await expect(button).toHaveAttribute('download', '')
+  // In the card's header, with its title.
+  await expect(page.getByRole('heading', { name: 'Sign-off history' })).toBeVisible()
+
+  await page.goto('/ra-branch/manage/12?tab=signoff')
+  await expect(page.getByRole('link', { name: 'Download (Excel)' })).toHaveAttribute('href', '/api/ra/assessments/12/signoff-history.xlsx', { timeout: 60_000 })
+})
+
+test('without a sign-off history there is nothing to download', async ({ page }) => {
+  await mockRa(page)
+  await page.goto('/ra/manage/1?tab=signoff')
+  await expect(page.getByRole('heading', { name: 'Signers' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Sign-off history' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Download (Excel)' })).toHaveCount(0)
+})
+
+// --- the hazard search on the report page ----------------------------------------------------------
+
+test('the report page has the hazard search too, for RA and RA Branch', async ({ page }) => {
+  await mockRa(page)
+  await page.goto('/ra/manage/1/report')
+  const search = page.getByRole('textbox', { name: 'Search hazards' })
+  await expect(search).toBeVisible({ timeout: 60_000 })
+  await search.fill('Peretasan Sistem')
+  await expect(page.getByText('1 of 32 hazards', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/hazard_q=Peretasan(\+|%20)Sistem/)
+  await expect(page.getByRole('button', { name: 'High: 1 hazard' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Peretasan Sistem Komputer' })).toBeVisible()
+  await expect(page.getByText('No matching hazards', { exact: true })).toHaveCount(3)
+  // The printable report has no Risk Assessment Matrix; the term comes back with the page.
+  await expect(page.getByRole('heading', { name: 'Risk Assessment Matrix' })).toHaveCount(0)
+  await page.reload()
+  await expect(search).toHaveValue('Peretasan Sistem', { timeout: 60_000 })
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(page).not.toHaveURL(/hazard_q/)
+
+  await page.goto('/ra-branch/manage/12/report')
+  await page.getByRole('textbox', { name: 'Search hazards' }).fill('Gempa Bumi')
+  await expect(page.getByText('1 of 26 hazards', { exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Gempabumi', exact: true })).toBeVisible()
 })

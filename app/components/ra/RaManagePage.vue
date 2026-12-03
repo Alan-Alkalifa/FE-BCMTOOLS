@@ -140,6 +140,8 @@ function openRow(_event: Event, row: { original: RaAssessmentSummary }) {
       />
     </template>
 
+    <RaAssessmentPeriodLine />
+
     <SkeletonTable
       v-if="showSkeleton"
       toolbar

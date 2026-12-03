@@ -122,7 +122,19 @@ const blank = (): State => ({
   licom_phone: '',
 })
 const state = reactive<State>(blank())
-const reasonItems = RA_REASONS.map((item) => ({ label: item.label, value: item.value, description: item.description }))
+/** Outside the assessment period (RA configuration > Assessment period) a New building and an
+ *  Annual review can't be imported: shown disabled with when they open; the API refuses too. */
+const { data: assessmentPeriod } = useRaAssessmentPeriod(() => chosenKind.value)
+const periodClosed = computed(() => raReasonClosed(assessmentPeriod.value, state.reason))
+const reasonItems = computed(() => RA_REASONS.map((item) => {
+  const closed = raReasonClosed(assessmentPeriod.value, item.value)
+  return {
+    label: item.label,
+    value: item.value,
+    disabled: closed,
+    description: closed ? assessmentPeriod.value?.reason_note ?? item.description : item.description,
+  }
+}))
 
 const licUser = ref<RaUserRef | null>(null)
 /** The LIC is the person who imports (the assessor): shown, not picked. */
@@ -532,6 +544,15 @@ async function downloadTemplate() {
                 aria-label="Reason for assessment"
               />
             </UFormField>
+            <UAlert
+              v-if="periodClosed"
+              class="sm:col-span-2"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-calendar-x"
+              :title="assessmentPeriod?.message ?? 'The assessment period is closed.'"
+              data-testid="import-period-closed"
+            />
             <UFormField
               v-if="renews"
               :label="ra.location.single"

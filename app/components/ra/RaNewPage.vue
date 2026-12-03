@@ -184,7 +184,18 @@ const locationHelp = computed(() => {
 const detail = ref<RaLocationDetail | null>(null)
 /** Its most recent RA: the new one starts from it (team, ratings, signers), as SCCA copies. */
 const previous = computed<RaAssessmentSummary | null>(() => detail.value?.assessments[0] ?? null)
-const reasonItems = RA_REASONS.map((reason) => ({ label: reason.label, value: reason.value }))
+/** Outside the assessment period (RA configuration > Assessment period) New building and Annual
+ *  review can't be started: shown disabled, with when they open. A Structural change stays. */
+const { data: assessmentPeriod } = useRaAssessmentPeriod(() => ra.value.kind)
+const reasonItems = computed(() => RA_REASONS.map((reason) => {
+  const closed = raReasonClosed(assessmentPeriod.value, reason.value)
+  return {
+    label: reason.label,
+    value: reason.value,
+    disabled: closed,
+    description: closed ? assessmentPeriod.value?.reason_note ?? undefined : undefined,
+  }
+}))
 /** The picked users copied from the previous RA, cleared again if the building changes. */
 const prefilled = ref<Partial<Record<Member, { user: RaUserRef, phone: string }>>>({})
 

@@ -20,7 +20,7 @@ export const raRiskLevel = defineStatusScale<RaLevel | 'na'>({
 
 const RISK_RANK: Record<RaLevel | 'na', number> = { na: 0, Low: 1, Medium: 2, High: 3 }
 
-/** Where a level sits, High highest, for sorting the Risk Matrix. */
+/** Where a level sits, High highest, for sorting the Risk Assessment Matrix. */
 export function raRiskRank(level: RaLevel | 'na' | null) {
   return level ? RISK_RANK[level] : -1
 }
@@ -791,6 +791,35 @@ export const RA_REASONS: { value: RaReason, label: string, description: string }
   { value: 'annual_review', label: 'Annual review', description: 'Renews the last final RA.' },
   { value: 'structural_change', label: 'Structural change', description: 'The building changed, e.g. a renovation or new occupants.' },
 ]
+/** A Hyspace floor is stored as "Lantai 12" (at most 32 characters in all); the form asks only for
+ *  the floor ("12", "B1") after a fixed "Lantai". "Lantai", in any case and with or without a space,
+ *  is taken off the front of what is saved (so it isn't shown twice) and off what is typed (so it
+ *  isn't stored twice), as the backend does. */
+export const RA_HYSPACE_FLOOR_WORD = 'Lantai'
+export const RA_HYSPACE_FLOOR_LIMIT = 32
+const HYSPACE_FLOOR_PREFIX = /^lantai\s*/i
+
+/** The floor to show after the fixed "Lantai": "Lantai 12" is "12". */
+export function raHyspaceFloorShown(value: string | null | undefined) {
+  return (value ?? '').trim().replace(HYSPACE_FLOOR_PREFIX, '').trim()
+}
+
+/** The text to store: "Lantai " in front of the trimmed floor; an empty floor stays empty. */
+export function raHyspaceFloorStored(value: string | null | undefined) {
+  const floor = raHyspaceFloorShown(value)
+  return floor ? `${RA_HYSPACE_FLOOR_WORD} ${floor}` : ''
+}
+
+/** Whether the assessment period (RA configuration > Assessment period) keeps this reason from
+ *  being started now: a New building or an Annual review while it is closed. A Structural change
+ *  never is. */
+export function raReasonClosed(
+  period: { open: boolean, limited_reasons: readonly string[] } | null | undefined,
+  reason: string | null | undefined,
+) {
+  return !!period && !period.open && !!reason && period.limited_reasons.includes(reason)
+}
+
 /** Like SCCA's System change: the renewal date is picked (at most one configured period after the
  *  assessment); every other reason renews after that period. */
 export const RA_CUSTOM_DUE_REASON: RaReason = 'structural_change'

@@ -680,3 +680,49 @@ export const raLiveSourcesApi = {
   waqi: () => $fetch<RaWaqiSettings>(`${BASE}/waqi`),
   saveWaqi: (body: RaWaqiSettingsInput) => $fetch<RaWaqiSettings>(`${BASE}/waqi`, { method: 'PUT', body }),
 }
+
+// --- RA configuration > Assessment period (live, per module) -------------------------------------
+
+export type RaPeriodMode = 'dates' | 'quarters'
+
+/** What is saved for a module: off by default; Dates (a first and a last day, repeating every
+ *  year or once) or Quarters (1 to 4, every year). The branch may follow the head office. */
+export interface RaAssessmentPeriodInput {
+  limit: boolean
+  mode: RaPeriodMode
+  start_date: string | null
+  end_date: string | null
+  repeat_yearly: boolean
+  quarters: number[]
+  same_as_head_office?: boolean | null
+}
+
+export interface RaPeriodPreview {
+  /** "Open now until 31 Dec 2026", "Closed now. Opens on 1 Oct 2027 (until 31 Dec 2027)". */
+  text: string
+  limited: boolean
+  open: boolean
+  until: string | null
+  next_opens: string | null
+  next_until: string | null
+  /** The next three open periods that have not ended. */
+  upcoming: { start: string, end: string }[]
+}
+
+export interface RaAssessmentPeriodSettings extends RaAssessmentPeriodInput {
+  kind: RaKind
+  /** The module whose setting applies (a branch that follows the head office: head_office). */
+  effective_kind: RaKind
+  preview: RaPeriodPreview
+  updated_at: string | null
+  updated_by: string | null
+}
+
+export const raAssessmentPeriodApi = {
+  get: (kind: RaKind) => $fetch<RaAssessmentPeriodSettings>(`${BASE}/assessment-period`, { query: { kind } }),
+  save: (kind: RaKind, body: RaAssessmentPeriodInput) =>
+    $fetch<RaAssessmentPeriodSettings>(`${BASE}/assessment-period`, { method: 'PUT', query: { kind }, body }),
+  /** The preview of what is typed, from the server; nothing is saved. */
+  preview: (kind: RaKind, body: RaAssessmentPeriodInput) =>
+    $fetch<RaPeriodPreview & { text: string }>(`${BASE}/assessment-period/preview`, { method: 'POST', query: { kind }, body }),
+}

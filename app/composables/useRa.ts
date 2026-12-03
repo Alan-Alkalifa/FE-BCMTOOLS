@@ -2115,3 +2115,35 @@ export interface RaBulkNudgeResult {
 export function raNudgeMany(assessmentIds: number[]) {
   return $fetch<RaBulkNudgeResult>('/api/ra/approvals/nudge', { method: 'POST', body: { assessment_ids: assessmentIds } })
 }
+
+/** GET /api/ra/assessment-period: whether New building and Annual review RAs can be started in
+ *  a module now (RA configuration > Assessment period). `line` is the sentence above Manage,
+ *  `reason_note` what a disabled reason says and `message` what the API answers (409) if it is
+ *  started anyway. Nothing is limited (`limited` false, `open` true) until an administrator
+ *  turns it on. */
+export interface RaAssessmentPeriod {
+  kind: RaKind
+  limited: boolean
+  open: boolean
+  until: string | null
+  next_opens: string | null
+  next_until: string | null
+  upcoming: { start: string, end: string }[]
+  line: string | null
+  message: string | null
+  reason_note: string | null
+  limited_reasons: string[]
+}
+
+/** The assessment period of a module. Asked again on every visit: it changes with the date. */
+export function useRaAssessmentPeriod(kind: MaybeRefOrGetter<RaKind>) {
+  return useFetch<RaAssessmentPeriod>('/api/ra/assessment-period', {
+    key: computed(() => `ra-assessment-period-${toValue(kind)}`),
+    query: computed(() => ({ kind: toValue(kind) })),
+  })
+}
+
+/** The Sign-off history as Excel (the card's Download (Excel)). */
+export function raSignoffHistoryUrl(assessmentId: number) {
+  return `/api/ra/assessments/${assessmentId}/signoff-history.xlsx`
+}

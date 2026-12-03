@@ -363,9 +363,31 @@ export const REGION_DIRECTORY = [
   },
 ]
 
+/** GET /api/ra/assessment-period: no limit (the default), the period running, and closed. */
+export const PERIOD_OPEN = {
+  kind: 'head_office', limited: false, open: true, until: null, next_opens: null, next_until: null, upcoming: [],
+  line: null, message: null, reason_note: null, limited_reasons: ['new_building', 'annual_review'],
+}
+export const PERIOD_RUNNING = {
+  ...PERIOD_OPEN, limited: true, until: '2026-12-31', next_opens: '2027-10-01', next_until: '2027-12-31',
+  upcoming: [{ start: '2026-10-01', end: '2026-12-31' }, { start: '2027-10-01', end: '2027-12-31' }],
+  line: 'The assessment period is open until 31 Dec 2026.',
+}
+export const PERIOD_CLOSED = {
+  ...PERIOD_OPEN, limited: true, open: false, next_opens: '2026-10-01', next_until: '2026-12-31',
+  upcoming: [{ start: '2026-10-01', end: '2026-12-31' }],
+  line: 'The assessment period is closed. New building and Annual review open on 1 Oct 2026.',
+  message: 'The assessment period for New building and Annual review is closed. It opens on 1 Oct 2026.',
+  reason_note: 'Opens on 1 Oct 2026',
+}
+
 export async function mockRa(
   page: Page,
   options: {
+    /** The assessment period the pages read (default: no limit). */
+    period?: typeof PERIOD_OPEN
+    /** The assessments already have a sign-off history (submitted, returned, approved). */
+    history?: boolean
     locationInUse?: boolean
     ready?: boolean
     status?: 'in_signoff' | 'approved'
@@ -411,6 +433,14 @@ export async function mockRa(
   }
   if (options.status === 'in_signoff') setStatus(current, 'in_signoff', 'prepared_by')
   if (options.status === 'approved') setStatus(current, 'approved')
+  if (options.history) {
+    for (const assessment of [current, branchCurrent]) {
+      assessment.signoff_history.push(
+        { action: 'submitted', role: null, user: 'Test User', comment: null, at: NOW },
+        { action: 'returned', role: 'reviewed_by', user: 'Rina', comment: 'Floor wardens are out of date.', at: NOW },
+      )
+    }
+  }
   const actForSigner = (assessment: MockAssessment) => {
     if (!options.actForSigner) return
     assessment.can_act_for_signer = assessment.status === 'in_signoff'
@@ -418,6 +448,9 @@ export async function mockRa(
   }
   actForSigner(current)
   await signIn(page, options.permissions ? { permissions: options.permissions } : {})
+  await page.route(/\/api\/ra\/assessment-period/, (route) => route.fulfill({
+    json: { ...(options.period ?? PERIOD_OPEN), kind: new URL(route.request().url()).searchParams.get('kind') ?? 'head_office' },
+  }))
   await page.route('**/api/tasks/summary', (route) => route.fulfill({ json: { modules: [] } }))
   await page.route('**/api/ra/regions', (route) => route.fulfill({ json: { items: options.regions ? REGION_DIRECTORY : [] } }))
   // The building form's organization lists (the user master's values).

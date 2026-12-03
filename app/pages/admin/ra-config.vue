@@ -6,7 +6,8 @@ import type { RaConfigVersion } from '~/composables/useRaConfigAdmin'
  * their hazards and guides, sign-off role titles, statements and notes: one active, at most
  * one draft (a copy of the active one), the rest retired. Only the draft is edited; publishing
  * takes two people (one requests, another approves). Assessments keep their version.
- * The division list, the reminder rules, the team diagrams, the access scope, the past disasters
+ * The division list, the reminder rules, the assessment period (when New building and Annual
+ * review RAs can be started, per module), the team diagrams, the access scope, the past disasters
  * and the emergency places are live, not part of a version (the last two are the same for RA and
  * RA Branch). Disaster or incident per hazard and the earthquakes are in Sites configuration;
  * old Sites configuration links to the past disasters and emergency places open the tabs here.
@@ -19,10 +20,10 @@ const toast = useToast()
 const confirm = useConfirm()
 const { can } = useAuth()
 
-const TABS = ['versions', 'hazards', 'steps', 'texts', 'divisions', 'reminders', 'diagrams', 'access', 'past-disasters', 'emergency-places', 'changes'] as const
+const TABS = ['versions', 'hazards', 'steps', 'texts', 'divisions', 'reminders', 'assessment-period', 'diagrams', 'access', 'past-disasters', 'emergency-places', 'changes'] as const
 type Tab = (typeof TABS)[number]
 /** Tabs that edit live rules rather than a version. */
-const LIVE: Tab[] = ['divisions', 'reminders', 'diagrams', 'access', 'past-disasters', 'emergency-places']
+const LIVE: Tab[] = ['divisions', 'reminders', 'assessment-period', 'diagrams', 'access', 'past-disasters', 'emergency-places']
 /** Live tabs that are the same for RA and RA Branch: the module picker has nothing to choose. */
 const SHARED: Tab[] = ['past-disasters', 'emergency-places']
 const tab = computed<Tab>({
@@ -37,6 +38,7 @@ const tabItems = [
   { label: 'Statements and notes', value: 'texts', icon: 'i-lucide-text-quote', slot: 'texts' },
   { label: 'Divisions', value: 'divisions', icon: 'i-lucide-building-2', slot: 'divisions' },
   { label: 'Reminders and escalation', value: 'reminders', icon: 'i-lucide-bell-ring', slot: 'reminders' },
+  { label: 'Assessment period', value: 'assessment-period', icon: 'i-lucide-calendar-range', slot: 'assessment-period' },
   { label: 'Team diagrams', value: 'diagrams', icon: 'i-lucide-network', slot: 'diagrams' },
   { label: 'Access scope', value: 'access', icon: 'i-lucide-shield-check', slot: 'access' },
   { label: 'Past disasters', value: 'past-disasters', icon: 'i-lucide-history', slot: 'past-disasters' },
@@ -167,7 +169,7 @@ async function discard() {
   <AppPage
     title="RA configuration"
     icon="i-lucide-file-cog"
-    description="The RA and RA Branch hazards and guides, sign-off steps, statements and notes by version. Also the default and fixed signers, the division list, the reminder rules, the team diagrams, the access scope, the past disasters and the emergency places."
+    description="The RA and RA Branch hazards and guides, sign-off steps, statements and notes by version. Also the default and fixed signers, the division list, the reminder rules, the assessment period, the team diagrams, the access scope, the past disasters and the emergency places."
     :crumbs="[{ label: 'Administration' }, { label: 'RA configuration' }]"
   >
     <template #actions>
@@ -293,7 +295,7 @@ async function discard() {
         />
       </template>
 
-      <!-- Eleven tabs: they keep their full labels and scroll sideways when they don't fit. -->
+      <!-- Twelve tabs: they keep their full labels and scroll sideways when they don't fit. -->
       <UTabs
         v-model="tab"
         :items="tabItems"
@@ -341,6 +343,12 @@ async function discard() {
         </template>
         <template #reminders>
           <AdminRaConfigReminders class="mt-4" />
+        </template>
+        <template #assessment-period>
+          <AdminRaConfigAssessmentPeriod
+            class="mt-4"
+            :kind="kind"
+          />
         </template>
         <template #diagrams>
           <AdminRaConfigDiagrams

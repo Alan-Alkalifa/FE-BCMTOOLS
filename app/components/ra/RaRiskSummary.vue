@@ -4,12 +4,13 @@ import type { RaAssessment, RaFormula, RaRating } from '~/composables/useRa'
 /**
  * The Risk Summary tab: the Risk Summary note (the CIM follow-up), the Type of hazard counted by
  * residual risk (High, Medium, Low, NA), each level opening to its hazards with their existing
- * mitigation measures, and the Risk Matrix: one table comparing each hazard's gross and residual
- * risk (RA Branch rates one residual risk, so it has only that). A search narrows both; its term
- * is in the URL (`?hazard_q=`). Text is left-aligned, numbers right.
+ * mitigation measures, and the Risk Assessment Matrix: one table comparing each hazard's gross
+ * and residual risk (RA Branch rates one residual risk, so it has only that). A search narrows
+ * both; its term is in the URL (`?hazard_q=`). Text is left-aligned, numbers right.
  */
 /** `report` (the printable report): each level is its count and every hazard's name, with no
- *  Risk Matrix. The report's Hazards table already shows the ratings and mitigation. */
+ *  Risk Assessment Matrix (the report's Hazards table already shows the ratings and mitigation).
+ *  The search is there too (on screen only; a printout says how many hazards it shows). */
 const props = defineProps<{ assessment: RaAssessment, formula: RaFormula, report?: boolean }>()
 const emit = defineEmits<{ select: [code: string] }>()
 
@@ -36,7 +37,7 @@ const unrated = computed(() => props.assessment.summary.total - rated.value.leng
 const route = useRoute()
 const router = useRouter()
 const saved = route.query.hazard_q
-const term = ref(!props.report && typeof saved === 'string' ? saved : '')
+const term = ref(typeof saved === 'string' ? saved : '')
 const searching = computed(() => Boolean(term.value.trim()))
 /** A search opens the levels with a match; the user's own choices apply again without it. */
 const found = ref<Record<string, boolean>>({})
@@ -85,7 +86,7 @@ function rating(value: number | null) {
   return value === null ? '—' : value === 0 ? 'N/A' : String(value)
 }
 
-/** The Risk Matrix: every rated hazard, the highest residual level first, then the highest
+/** The Risk Assessment Matrix: every rated hazard, the highest residual level first, then the highest
  *  gross (then the workbook's order). */
 const matrix = computed(() => matching.value
   .map((row) => {
@@ -137,15 +138,15 @@ const matrixOpen = ref(false)
         </p>
       </template>
       <div
-        v-if="!report"
-        class="flex flex-wrap items-center gap-3 border-b border-default px-4 py-3"
+        class="flex flex-wrap items-center gap-3 border-b border-default px-4 py-3 print:border-0 print:py-1"
+        :class="report && !searching ? 'print:hidden' : ''"
       >
         <UInput
           :model-value="term"
           icon="i-lucide-search"
           placeholder="Search hazards"
           aria-label="Search hazards"
-          class="w-full sm:w-72"
+          class="w-full sm:w-72 print:hidden"
           :ui="{ trailing: 'pe-1' }"
           @update:model-value="(value: string | number) => search(String(value))"
         >
@@ -323,7 +324,7 @@ const matrixOpen = ref(false)
         id="ra-heat-map-matrix"
         class="text-lg font-semibold"
       >
-        Risk Matrix
+        Risk Assessment Matrix
       </h2>
       <UCard :ui="{ body: 'p-0 sm:p-0' }">
         <template #header>
@@ -340,7 +341,7 @@ const matrixOpen = ref(false)
               :icon="matrixOpen ? 'i-lucide-eye-off' : 'i-lucide-eye'"
               :label="matrixOpen ? 'Hide' : 'Show'"
               :aria-expanded="matrixOpen ? 'true' : 'false'"
-              :aria-label="`${matrixOpen ? 'Hide' : 'Show'} the risk matrix table`"
+              :aria-label="`${matrixOpen ? 'Hide' : 'Show'} the risk assessment matrix table`"
               class="shrink-0"
               @click="matrixOpen = !matrixOpen"
             />
@@ -352,7 +353,7 @@ const matrixOpen = ref(false)
         >
           <table
             class="w-full text-left text-sm"
-            aria-label="Risk matrix"
+            aria-label="Risk assessment matrix"
           >
             <thead class="border-b border-default text-muted">
               <tr>

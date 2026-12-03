@@ -421,9 +421,22 @@ const history = computed(() => props.assessment.signoff_history.toReversed())
 
     <UCard v-if="history.length">
       <template #header>
-        <h2 class="text-lg font-semibold">
-          Sign-off history
-        </h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-lg font-semibold">
+            Sign-off history
+          </h2>
+          <!-- The history as an Excel sheet, oldest first (for anyone who can open the RA). -->
+          <UButton
+            :to="raSignoffHistoryUrl(assessment.id)"
+            external
+            download
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-file-spreadsheet"
+            label="Download (Excel)"
+          />
+        </div>
       </template>
       <ol class="space-y-4">
         <li
