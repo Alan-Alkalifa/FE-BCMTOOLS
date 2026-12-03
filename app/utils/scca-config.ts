@@ -91,7 +91,8 @@ export interface SccaConfigQuestion {
 
 /** An assessment window of a version: a Windows-only reason can be started from `starts_on` to
  *  `ends_on` (inclusive); drafts started in it can change for `grace_days` after the end. An
- *  Annual review window covers the applications due by `due_by`. `key` stays the same across
+ *  Annual review window covers the applications due by `due_by`. With `repeat_yearly` it runs
+ *  on the same days every year. `key` stays the same across
  *  versions (null for a window not saved yet). */
 export interface SccaConfigWindow {
   key: string | null
@@ -102,6 +103,9 @@ export interface SccaConfigWindow {
   grace_days: number
   reminder_days: number[]
   due_by: string | null
+  /** Runs every year on the same days (Q1 each year, say), from its first year on; the
+   *  cut-off moves along. */
+  repeat_yearly: boolean
 }
 
 export type SccaAvailability = 'all_year' | 'windows'

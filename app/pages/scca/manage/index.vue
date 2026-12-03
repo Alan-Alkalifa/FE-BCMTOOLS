@@ -129,6 +129,8 @@ function openRow(_event: Event, row: { original: SccaAssessmentSummary }) {
       />
     </template>
 
+    <SccaWindowStatus class="mb-6" />
+
     <SkeletonTable
       v-if="showSkeleton"
       toolbar
@@ -298,6 +300,26 @@ function openRow(_event: Event, row: { original: SccaAssessmentSummary }) {
             color="neutral"
             variant="subtle"
             size="sm"
+          />
+          <UBadge
+            v-if="row.original.window_phase === 'closed'"
+            class="ms-1"
+            icon="i-lucide-lock"
+            label="Window closed"
+            color="error"
+            variant="subtle"
+            size="sm"
+            :title="`Read only since ${formatDate(row.original.edit_until)}: it opens again in the next window for its reason, or with a BCM window exception.`"
+          />
+          <UBadge
+            v-else-if="row.original.window_phase && row.original.edit_until"
+            class="ms-1"
+            icon="i-lucide-calendar-clock"
+            :label="`Submit by ${formatDate(row.original.edit_until)}`"
+            :color="row.original.window_phase === 'grace' ? 'warning' : 'neutral'"
+            variant="subtle"
+            size="sm"
+            :title="row.original.window_phase === 'grace' ? 'Its assessment window has closed: these are the grace days.' : 'The last day of its assessment window (and grace days).'"
           />
         </template>
         <template #computed_category-cell="{ row }">
