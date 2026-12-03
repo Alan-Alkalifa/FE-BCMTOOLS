@@ -121,7 +121,7 @@ const reasonItems = [
   ...RA_REASONS.map((reason) => ({ label: reason.label, value: reason.value as string })),
 ]
 const stateItems = [
-  { label: 'Any state', value: 'any' },
+  { label: 'Any status', value: 'any' },
   { label: 'Has a final RA', value: 'approved' },
   { label: 'Draft open', value: 'draft' },
   { label: 'Need revision', value: 'need_revision' },
@@ -398,6 +398,10 @@ async function generate(rows: RaMonitorLocation[]) {
   await Promise.all([renewals.refresh(), overview.refresh()])
 }
 
+/** The Annual review window bar (only when Annual review is Windows only). */
+const annualWindow = computed(() => windowRenewalBar(renewals.data.value?.window, ra.value.location.lowerPlural))
+const annualClosed = computed(() => annualWindow.value?.color === 'warning')
+
 function renewalActions(row: RaMonitorLocation): DropdownMenuItem[] {
   return [
     {
@@ -416,6 +420,7 @@ function renewalActions(row: RaMonitorLocation): DropdownMenuItem[] {
       label: 'Generate annual review',
       icon: 'i-lucide-file-plus-2',
       disabled: !row.can_generate,
+      description: row.window_problem ?? undefined,
       onSelect: () => generate([row]),
     },
   ]
@@ -695,6 +700,16 @@ function record(id: number) {
             :active="bucket === card.bucket"
           />
         </div>
+        <UAlert
+          v-if="annualWindow"
+          class="mt-4"
+          :color="annualWindow.color"
+          variant="subtle"
+          :icon="annualWindow.icon"
+          :title="annualWindow.title"
+          :description="annualWindow.description"
+          data-testid="annual-window"
+        />
         <UCard
           class="mt-4"
           :ui="{ body: 'p-0 sm:p-0' }"
@@ -705,7 +720,7 @@ function record(id: number) {
             </p>
             <div class="flex flex-wrap gap-2">
               <UButton
-                v-if="selectable.length"
+                v-if="selectable.length || annualClosed"
                 icon="i-lucide-file-plus-2"
                 :label="`Generate annual review (${selectedRows.length})`"
                 :disabled="!selectedRows.length"

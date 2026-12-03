@@ -140,6 +140,8 @@ function openRow(_event: Event, row: { original: RaAssessmentSummary }) {
       />
     </template>
 
+    <RaWindowStatus class="mb-4" />
+
     <SkeletonTable
       v-if="showSkeleton"
       toolbar

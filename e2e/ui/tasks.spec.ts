@@ -78,6 +78,47 @@ async function mockTasks(page: Page, options: { bcm?: boolean } = {}) {
   return calls
 }
 
+test('a signer of a later step sees In approval 1 and Waiting for me 0 in SCCA', async ({ page }) => {
+  await signIn(page, { permissions: ['scca.access'] })
+  const later = { ...BASE, key: 'scca_signoff-8', module: 'scca', type: 'signoff', id: 8, title: 'Trade Finance', ref: 'SCCA-2026-0008', detail: 'Approved by System Owner', assignee: 'Dewi Lestari', working_days_waiting: 1, involved: true, url: '/scca/8' }
+  await page.route(/\/api\/tasks/, (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/api/tasks/summary') {
+      return route.fulfill({ json: { modules: [{ module: 'scca', oversees: false, mine: 0, in_approval: 1 }] } })
+    }
+    const items = url.searchParams.get('view') === 'mine' ? [] : [later]
+    return route.fulfill({ json: {
+      items, page: 1, per_page: 25, total: items.length, pages: 1, module: 'scca', oversees: false,
+      tabs: [{ module: 'scca', total: 1 }],
+      counts: { total: 1, signoff: 1, renewal: 0, building: 0, disaster: 0, incident: 0, mine: 0, in_approval: 1 },
+    } })
+  })
+  await page.goto('/')
+  const cards = page.getByTestId('home-overview-cards')
+  await expect(cards.getByRole('link', { name: 'Waiting for me: 0' })).toBeVisible({ timeout: 60_000 })
+  await expect(cards.getByText('What you sign or started, waiting for a signer.')).toBeVisible()
+  await cards.getByRole('link', { name: 'In approval: 1' }).click()
+  await expect(page).toHaveURL(/\/tasks\?module=scca&view=approval/)
+  await expect(page.getByRole('table').getByRole('row', { name: /Trade Finance/ })).toBeVisible()
+})
+
+test('Home and Task Management read the counts again each time they are opened, without a reload', async ({ page }) => {
+  const calls = await mockTasks(page)
+  const summaries = () => calls.filter((call) => call.startsWith('/api/tasks/summary')).length
+  const lists = () => calls.filter((call) => /^\/api\/tasks(\?|$)/.test(call)).length
+  await page.goto('/')
+  const cards = page.getByTestId('home-overview-cards')
+  await cards.getByRole('link', { name: 'In approval: 2' }).click({ timeout: 60_000 })
+  await expect(page.getByRole('table').getByRole('row', { name: /Core Banking/ })).toBeVisible()
+  const first = { summaries: summaries(), lists: lists() }
+  // Away and back inside the app, as after an approval: asked again, not taken from the last time.
+  await page.getByRole('link', { name: /^Home$/ }).first().click()
+  await expect(cards).toBeVisible()
+  await expect.poll(summaries).toBeGreaterThan(first.summaries)
+  await cards.getByRole('link', { name: 'In approval: 2' }).click()
+  await expect.poll(lists).toBeGreaterThan(first.lists)
+})
+
 test('Home shows each module in a tab: Waiting for me and In approval, and the Overview Administrator for BCM', async ({ page }) => {
   await mockTasks(page)
   await page.goto('/')

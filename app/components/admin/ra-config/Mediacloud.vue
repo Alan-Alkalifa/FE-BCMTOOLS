@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Sites configuration > Past disasters. Media Cloud's news archive as the hazard page's history of
+ * RA configuration > Past disasters. Media Cloud's news archive as the hazard page's history of
  * each incident hazard, since 2016, with a strict rule: each hazard is searched across all of
  * Indonesia (one of its keywords, set on the GDELT card, in the headline, Indonesian), and a story
  * counts for a city only when its headline also names that city (Indonesia's 514 regencies and
@@ -10,12 +10,12 @@
  * and can read everything again. Media Cloud needs a key on
  * the server: without one the card says so.
  */
-import type { RaMediacloudCollection, RaMediacloudFound, RaMediacloudInput } from '~/composables/useSitesConfigAdmin'
+import type { RaMediacloudCollection, RaMediacloudFound, RaMediacloudInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
-const editable = computed(() => can('sites.config.manage'))
-const { data, error, refresh } = useAsyncData('sites-config-mediacloud', () => sitesConfigApi.mediacloud())
+const editable = computed(() => can('ra.config.manage'))
+const { data, error, refresh } = useAsyncData('ra-config-mediacloud', () => raLiveSourcesApi.mediacloud())
 
 const form = reactive({ enabled: true, every_days: 1 })
 /** The collections picked, by name. */
@@ -45,7 +45,7 @@ async function findCollections(term: string) {
   }
   searching.value = true
   try {
-    found.value = (await sitesConfigApi.findMediacloudCollections(term.trim())).items
+    found.value = (await raLiveSourcesApi.findMediacloudCollections(term.trim())).items
   } catch (failure) {
     found.value = []
     searchError.value = adminErrorText(failure)
@@ -80,7 +80,7 @@ async function save() {
   busy.value = true
   try {
     const body: RaMediacloudInput = { ...form, collections: collections.value.map((item) => ({ ...item })) }
-    data.value = await sitesConfigApi.saveMediacloud(body)
+    data.value = await raLiveSourcesApi.saveMediacloud(body)
     toast.add({ title: 'Media Cloud settings saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
@@ -93,7 +93,7 @@ async function save() {
 async function readAgain() {
   reading.value = true
   try {
-    data.value = await sitesConfigApi.readMediacloud()
+    data.value = await raLiveSourcesApi.readMediacloud()
     toast.add({ title: 'Media Cloud will be read again', description: 'Every city over the next runs, from where each stopped.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     toast.add({ title: adminErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })

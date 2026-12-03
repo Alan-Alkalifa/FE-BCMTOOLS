@@ -52,16 +52,19 @@ test('a branch hazard is one risk on the branch matrix', async ({ page }) => {
   expect(Object.keys(sent)).not.toContain('residual_probability')
 })
 
-test('the branch Risk Summary has only the residual table', async ({ page }) => {
+test('the branch Risk Assessment Matrix has only the residual risk', async ({ page }) => {
   await mockRa(page)
   await page.goto(`${ASSESSMENT}?tab=summary`)
-  await expect(page.getByRole('heading', { name: 'Risk Matrix' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('button', { name: 'Show the gross risk table' })).toHaveCount(0)
-  await expect(page.getByRole('columnheader', { name: 'Gross risk' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show the residual risk table' }).click()
-  const quake = page.getByRole('table', { name: 'Residual risk' }).getByRole('row', { name: /Gempabumi/ })
-  await expect(quake.getByRole('cell').nth(2)).toHaveText('3')
-  await expect(quake.getByRole('cell').nth(3)).toHaveText('3')
+  await expect(page.getByRole('heading', { name: 'Risk Assessment Matrix' })).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Show the risk assessment matrix table' }).click()
+  const matrix = page.getByRole('table', { name: 'Risk assessment matrix' })
+  await expect(matrix.getByRole('columnheader', { name: 'Residual risk' })).toBeVisible()
+  await expect(matrix.getByRole('columnheader', { name: 'Gross risk' })).toHaveCount(0)
+  await expect(matrix.getByRole('columnheader', { name: 'Change' })).toHaveCount(0)
+  const quake = matrix.getByRole('row', { name: /Gempabumi/ })
+  await expect(quake.getByRole('cell')).toHaveCount(3)
+  await expect(quake.getByRole('cell').nth(0)).toHaveText('3')
+  await expect(quake.getByRole('cell').nth(1)).toHaveText('3')
   // 3 x 3 is Medium on the branch matrix.
   await expect(quake.getByText('Medium')).toBeVisible()
 })
@@ -70,7 +73,7 @@ test('the branch sign-off has the three branch roles, in order', async ({ page }
   const log = await mockRa(page)
   await page.goto(`${ASSESSMENT}?tab=signoff`)
   await expect(page.getByRole('heading', { name: 'Approved by' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText('Branch Manager (BM)')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Approved by Branch Manager (BM)' })).toBeVisible()
   await expect(page.getByText('Step 3 of 3')).toBeVisible()
   await expect(page.getByRole('heading', { name: /Acknowledged by/ })).toHaveCount(0)
 
