@@ -915,6 +915,63 @@ test('Manage -> Edit/Submit -> Report PDF & Excel buttons work without regressio
   expect(pageErrors).toEqual([])
 })
 
+test('Business functions Table view: paste template rows, Part 1 first, duplicate and set value', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  await setupBiancaMocks(page, makeAssessment({ status: 'draft' }))
+  await page.goto('/bianca/manage/1?tab=functions')
+  await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible({ timeout: 45_000 })
+  await page.getByRole('tab', { name: 'Table' }).click()
+  const grid = page.getByRole('grid')
+  await expect(grid).toBeVisible()
+  const cell = (r: number, c: number) => grid.locator(`[data-cell="${r}-${c}"]`)
+  const paste = (text: string) => page.evaluate((value) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', value)
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }))
+  }, text)
+
+  // Part 1: rows A and B of the template, pasted on the name cell of a new function.
+  await page.getByRole('button', { name: 'Add function' }).click()
+  const rowA = ['Branch cash', '1.000.000', '2.000.000', '3.000.000', '4.000.000', '5.000.000', '6.000.000', '7.000.000', '8.000.000', 'A', '1', '1', '2', '2', '3', '3', '3', '3', '4 hours']
+  const rowB = ['', '', '', '', '', '', '', '', '', 'B', '1', '2', '2', '3', '3', '3', '3', '3', '']
+  await cell(4, 1).click()
+  await paste(`${rowA.join('\t')}\r\n${rowB.join('\t')}\r\n`)
+  await expect(cell(4, 1)).toHaveText('Branch cash')
+  await expect(cell(4, 2)).toHaveText('1,000,000')
+  await expect(cell(5, 12)).toHaveText('2')
+
+  // A function without a name keeps its cells locked.
+  await page.getByRole('button', { name: 'Add function' }).click()
+  await page.getByRole('tab', { name: 'Part 4 · Critical timings' }).click()
+  await expect(cell(3, 3)).toHaveAttribute('title', /name first/)
+  await expect(cell(2, 3)).not.toHaveAttribute('title', /Part 1/)
+
+  // Duplicate, then one value on the functions ticked.
+  await grid.getByRole('checkbox', { name: 'Tick QRIS Settlement' }).check()
+  await page.getByRole('button', { name: 'Duplicate' }).click()
+  await expect(cell(2, 1)).toHaveText('QRIS Settlement (copy)')
+  await grid.getByRole('checkbox', { name: 'Tick Branch cash' }).check()
+  await grid.getByRole('checkbox', { name: 'Tick QRIS Settlement', exact: true }).check()
+  await page.getByRole('button', { name: 'Set value' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('combobox').first().click()
+  await page.getByRole('option', { name: /G · Activity performed/ }).click()
+  await dialog.locator('textarea').fill('Close the day')
+  await dialog.getByRole('button', { name: 'Set value' }).click()
+  await expect(cell(1, 6)).toHaveText('Close the day')
+
+  const putPromise = page.waitForRequest((req) => req.method() === 'PUT' && req.url().endsWith('/api/bianca/assessments/1'))
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  const body = (await putPromise).postDataJSON() as { functions: { name: string, critical_activity?: string, loss?: number[] }[] }
+  expect(body.functions.map((fn) => fn.name)).toEqual(['OCTO Mobile Onboarding', 'QRIS Settlement', 'QRIS Settlement (copy)', 'Branch cash'])
+  expect(body.functions[3]?.loss?.[0]).toBe(1_000_000)
+  expect(body.functions[1]?.critical_activity).toBe('Close the day')
+  expect(body.functions[2]?.critical_activity).not.toBe('Close the day')
+  expect(pageErrors).toEqual([])
+})
+
 test('Approval Inbox, History, BCM Board exports and Return/Approve flow', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))

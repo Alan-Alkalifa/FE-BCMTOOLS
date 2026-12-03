@@ -44,6 +44,17 @@ const INTERDEPENDENCY_FIELDS: [string, string][] = [
  *  CIMBN block comes from SCCA configuration > Formula, read-only. Matches the API. */
 const REQUIRED_RECOVERY_KINDS = ['current_it', 'business', 'final'] as const
 
+/** A New application reason: neither the renewal reason nor one that looks up an existing
+ *  application (the API's `reason_kind` "new"). */
+export function sccaReasonIsNew(config: SccaConfig | null | undefined, reason: string | null | undefined) {
+  if (!reason) return false
+  const item = config?.lists.assessment_reason?.find((row) => row.code === reason)
+  if (!item) return reason === 'new_application'
+  if (item.attrs.renewal) return false
+  // As the Application tab: without the `lookup` rule, only New application types a new one.
+  return typeof item.attrs.lookup === 'boolean' ? !item.attrs.lookup : reason === 'new_application'
+}
+
 function empty(value: unknown) {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
 }
@@ -54,6 +65,10 @@ export function sccaMissing(assessment: SccaAssessment, config?: SccaConfig | nu
 
   for (const [field, label] of HEADER_FIELDS) {
     if (empty(assessment[field])) missing.details.push(label)
+  }
+  if (sccaReasonIsNew(config, assessment.assessment_reason)) {
+    if (empty(assessment.planned_go_live)) missing.details.push('Planned go-live date')
+    else if (assessment.planned_go_live! < sccaTodayIso()) missing.details.push('Planned go-live date has passed')
   }
 
   const unrated = assessment.missing_answers.length
