@@ -217,6 +217,8 @@ export interface SccaWindow {
   grace_ends_on: string
   reminder_days: number[]
   due_by: string | null
+  /** A yearly window: these are this run's dates, and the name ends with its year. */
+  repeat_yearly?: boolean
 }
 
 export interface SccaWindowException {
@@ -374,6 +376,10 @@ export interface SccaAssessmentSummary {
   my_role?: 'assessor' | 'contributor' | 'directorate' | null
   next_step?: string | null
   renewal_of?: SccaRef | null
+  /** Assessment windows: a draft's last day to change and submit, and its phase (closed:
+   *  read-only until the next window or a BCM window exception). */
+  edit_until?: string | null
+  window_phase?: 'open' | 'grace' | 'closed' | null
 }
 
 export interface SccaPage<T> {
