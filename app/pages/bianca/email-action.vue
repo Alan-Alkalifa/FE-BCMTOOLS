@@ -10,10 +10,19 @@ definePageMeta({ public: true, layout: false })
 useHead({ title: 'BIA Approval Confirmation · BCM Tools' })
 
 const route = useRoute()
-const token = computed(() => {
-  const raw = route.query.token
-  return typeof raw === 'string' ? raw.trim() : ''
-})
+// Keep the email approval token in memory and strip it from the address bar immediately so it
+// never lingers in browser history, Referer headers, or analytics events.
+const fromHash = new URLSearchParams(route.hash.replace(/^#/, '')).get('token')?.trim() ?? ''
+const fromQuery = typeof route.query.token === 'string' ? route.query.token.trim() : ''
+const token = ref(fromHash || fromQuery)
+if (fromHash || typeof route.query.token === 'string') {
+  const { token: _secret, ...rest } = route.query
+  void navigateTo({ path: route.path, query: rest, hash: '' }, { replace: true })
+}
+
+function safePortalPath(path?: string | null) {
+  return path && path.startsWith('/') && !path.startsWith('//') ? path : '/bianca/approval'
+}
 
 const loading = ref(true)
 const loadError = ref<string | null>(null)
@@ -175,7 +184,7 @@ const year = new Date().getFullYear()
           </p>
           <div class="flex flex-wrap gap-2">
             <UButton
-              :to="result.portal_url"
+              :to="safePortalPath(result.portal_url)"
               color="neutral"
               variant="outline"
               icon="i-lucide-external-link"
@@ -328,7 +337,7 @@ const year = new Date().getFullYear()
                 label="Download Excel (.xlsx)"
               />
               <UButton
-                :to="preview.assessment.portal_url"
+                :to="safePortalPath(preview.assessment.portal_url)"
                 color="neutral"
                 variant="link"
                 size="sm"

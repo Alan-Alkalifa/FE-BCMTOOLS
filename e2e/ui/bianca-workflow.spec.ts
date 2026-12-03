@@ -966,19 +966,15 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await signIn(page, { permissions: BIANCA_PERMISSIONS })
   await setupBiancaMocks(page)
 
-  // Overview defaults to By assessment, with switcher to By group
+  // Overview is based on assessment only (no By group / By assessment switcher)
   await page.goto('/bianca/monitoring')
   await expect(page.getByText('BIA status by assessment')).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText('4 standardized status groups across 19 assessments.')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Overview aggregation basis' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'By group', exact: true })).toHaveCount(0)
   await expect(page.getByRole('link', { name: /In Approval: 1/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /Escalated: 1/ })).toBeVisible()
   await expect(page.getByText('BIAs by highest category')).toBeVisible()
-
-  await page.getByRole('button', { name: 'By group', exact: true }).click()
-  await expect(page.getByText('BIA status by group')).toBeVisible()
-  await expect(page.getByText('4 standardized status groups across 16 groups.')).toBeVisible()
-  await expect(page.getByText('Groups by highest category')).toBeVisible()
-  await page.getByRole('button', { name: 'By assessment', exact: true }).click()
 
   // Renewals
   await page.getByRole('tab', { name: 'Renewals' }).click()
@@ -1025,12 +1021,22 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   const approvalPanel = page.getByRole('tabpanel', { name: 'Approval' })
   await expect(approvalPanel.getByRole('columnheader', { name: 'Assess since' })).toBeVisible()
   await expect(approvalPanel.getByRole('columnheader', { name: 'Assess days' })).toBeVisible()
+  await approvalPanel.getByRole('button', { name: 'Assess since' }).click()
+  await expect(approvalPanel.getByRole('columnheader', { name: 'Assess since' })).toHaveAttribute('aria-sort', 'descending')
   await expect(approvalPanel.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/monitoring/export.xlsx?tab=bottlenecks')
 
-  // Detail page loads KPI summary and follows Add-new-BIA tab mapping (Sign off page -> RA questionnaire -> Business functions -> Appendix -> Approval template)
+  // Detail page loads KPI summary, compact Gap check banner (collapsed by default), and follows Add-new-BIA tab mapping
   await page.goto('/bianca/monitoring/4')
   await expect(page.getByRole('button', { name: /Business functions/ })).toBeVisible({ timeout: 45_000 })
-  await expect(page.getByText(/Gap check:/)).toHaveCount(0)
+  await expect(page.getByText('Gap check: 4 gaps')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'View gaps' }).click()
+  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(4)
+  await page.getByRole('button', { name: 'Recovery (1)' }).click()
+  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Hide gaps' }).click()
+  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(0)
 
   const mainTabList = page.locator('#main-content').getByRole('tablist').first()
   await expect(mainTabList.getByRole('tab')).toHaveText([
@@ -1224,9 +1230,9 @@ test('Email approval confirmation page works without login and submits decision'
     return route.fulfill({ status: 404, json: {} })
   })
 
-  // Visit directly without calling signIn(page)
+  // Visit directly without calling signIn(page); token is stripped from address bar immediately.
   await page.goto('/bianca/email-action?token=signed-email-token')
-  await expect(page).toHaveURL(/\/bianca\/email-action\?token=signed-email-token/)
+  await expect(page).toHaveURL(/\/bianca\/email-action$/)
   await expect(page.getByText('Acting as Gina Group Head (Group Head)')).toBeVisible({ timeout: 45_000 })
   await expect(page.getByText('Digital Channels Group')).toBeVisible()
   await expect(page.getByText('OCTO Mobile Onboarding')).toBeVisible()
@@ -1387,6 +1393,246 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
     'href',
     '/api/admin/audit/events.pdf?kind=bianca&assessment_id=4',
   )
+
+  expect(pageErrors).toEqual([])
+})
+
+test('Monitoring detail scales cleanly to 35 business functions with pagination, shared search, Master-Detail dependencies, and jumpToGap', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  await setupBiancaMocks(page)
+
+  const manyFunctions = Array.from({ length: 35 }, (_, idx) => {
+    const seqNo = idx + 1
+    const isImportant = seqNo % 2 === 0
+    const isTarget = seqNo === 28
+    return {
+      seq_no: seqNo,
+      name: `Business Function ${String(seqNo).padStart(2, '0')}`,
+      category: isImportant ? 'Important' : 'Business Critical',
+      planned_capacity: '100%',
+      suggested_mtd: '4 hours',
+      expected_mtd: isTarget ? '1 day' : '4 hours',
+      expected_within_suggested: !isTarget,
+      suggested_mtd_matches: true,
+      total_staff: 10,
+      required_staff: 5,
+      recovery_level: '50%',
+      prioritization_strategy: isTarget
+        ? 'Line 1 strategy detail\nLine 2 extended procedure\nLine 3 escalation path\nLine 4 manual fallback steps'
+        : 'Standard recovery order',
+      outstanding_strategy: 'Clear backlog in 2 hours',
+      alt_site_strategy: 'Hyspace',
+      alt_site_strategy_code: 'Hyspace',
+      is_wfh: false,
+      bcp_seats_current: isTarget ? 2 : 6,
+      bcp_seats_required: 6,
+      equipment: { pc: 4, phone: 2, fax: 0, copier: 0, others: '' },
+      vital_record: 'Core ledger',
+      vital_record_location: 'Vault',
+      losses: [100_000_000, 500_000_000],
+      regulatory_scores: [2, isTarget ? 3 : 2],
+      customer_scores: [1, 2],
+      reg_score_max: isTarget ? 3 : 2,
+      cust_score_max: 2,
+      peak_loss: 500_000_000,
+      description: `Description for function ${seqNo}`,
+      frequency: 'Daily',
+      critical_timing: 'End of day',
+      critical_activity: `Close batch ${seqNo}`,
+      it_dependencies: isTarget
+        ? [
+            {
+              app_code: 'SYS28',
+              app_name: 'Settlement Core 28',
+              rto: '2 days',
+              rpo: 'LST',
+              workaround: 'No',
+              backlog_time: '4 hours',
+              daat: '-1 day',
+              daat_negative: true,
+              daat_warnings: ['Negative DAAT (-1 day).'],
+              system_usage: 'Full Dependency',
+              rto_reaches_mtd: true,
+              workaround_gap_required: true,
+              critical_gap: '',
+              is_other: false,
+            },
+          ]
+        : [],
+      non_it_dependencies: [],
+    }
+  })
+
+  await page.route('/api/bianca/monitoring/assessments/4', async (route) => {
+    return route.fulfill({
+      json: {
+        id: 4,
+        ref_no: 'BIA-2026-0002',
+        config_version_id: 1,
+        config_version: 'V1',
+        group: {
+          id: 10,
+          code: 'GRP-DCG-05',
+          name: 'Digital Channels Group',
+          directorate: 'Retail Banking',
+          sub_directorate: 'Digital Banking',
+          main_building: 'Menara Sudirman',
+          alt_building: 'Work From Home',
+          description: 'Digital channels unit',
+          main_address: 'Jl. Sudirman',
+          alt_address: 'Work From Home',
+          recovery_strategy: 'Alternate site & WFH',
+        },
+        coordinator: { id: 1, name: 'Test User', nik: 'NIK001', email: 'test@example.com', phone: '081111111', phone_2: null },
+        alt_coordinator: { id: null, name: '—', nik: '—', email: '—', phone: '—', phone_2: null },
+        period_year: 2026,
+        assessment_date: '2026-11-01',
+        reason: 'annual_review',
+        status: 'in_signoff',
+        status_group: 'in_approval',
+        status_group_label: 'In Approval',
+        status_detail: 'escalated',
+        status_detail_label: 'Escalated',
+        raw_status: 'in_approval',
+        can_edit: false,
+        current_signoff_role: 'group_head',
+        current_step_title: 'Group Head / IMT',
+        highest_category: 'Business Critical',
+        shortest_mtd: '4 hours',
+        function_count: 35,
+        created_by: 'Test User',
+        approved_at: null,
+        renewal_date: null,
+        days_left: null,
+        bucket: null,
+        assessor: 'Test User',
+        periods: ['4 hours', 'Day 1'],
+        ra_questionnaire: {
+          considered_bc: 'Yes',
+          considered_bc_flag: true,
+          tools_used: 'ORMS',
+          controls_included: 'Yes',
+          controls_included_flag: true,
+          ra_justification_required: false,
+          location_ra_completed: 'Yes',
+          location_ra_completed_flag: true,
+          senior_mgmt: 1,
+          middle_mgmt: 2,
+          executive_mgr: 3,
+          staff: 4,
+          others: 0,
+          others_note: null,
+          personnel_breakdown: [],
+          total_staff: 10,
+        },
+        impact_reference: {
+          loss_alert_idr: 4_000_000_000,
+          score_alert: 3,
+          scores: [1, 2, 3],
+          financial_bands: [],
+          impact_matrix: [],
+          expected_mtd: [{ value: '4 hours', category: 'Business Critical' }],
+          alternate_site_by_category: { 'Business Critical': ['Hyspace'] },
+        },
+        guides: { attestation: 'I confirm this BIA.' },
+        loss_totals: { fin_loss_4h: 3_500_000_000, fin_loss_d1: 17_500_000_000, peak_loss: 17_500_000_000, peak_period: 'Day 1' },
+        notes: {},
+        gaps: {
+          details: [],
+          impact: [],
+          dependencies: ['Function 28 (Business Function 28) > Settlement Core 28: Negative DAAT (-1 day).'],
+          recovery: ['Function 28 (Business Function 28): BCP seat shortage of 4 seats at alternate site (current 2, required 6).'],
+        },
+        functions: manyFunctions,
+        signoffs: [],
+        events: [],
+        comments: [],
+        group_users: [],
+        directorate_users: [],
+        org_structure: null,
+        renewal_of: null,
+      },
+    })
+  })
+
+  await page.goto('/bianca/monitoring/4')
+  await expect(page.getByRole('navigation', { name: 'Business function criticality pages' }).getByText('Showing 1–10 of 35')).toBeVisible({ timeout: 45_000 })
+
+  // Business functions tab: shared search + Part 1 pagination + segmented views.
+  await page.getByRole('tab', { name: /Business functions/ }).click()
+  const functionsPanel = page.getByRole('tabpanel', { name: /Business functions/ })
+  await expect(functionsPanel.getByLabel('Impact functions pages').getByText('Showing 1–10 of 35')).toBeVisible()
+  await expect(functionsPanel.getByRole('cell', { name: 'Business Function 01' })).toBeVisible()
+  await expect(functionsPanel.getByRole('cell', { name: 'Business Function 28' })).toHaveCount(0)
+
+  // Switch Part 1 sub-view to Financial loss matrix & Impact scores.
+  await functionsPanel.getByRole('tab', { name: 'Financial loss (matrix)' }).click()
+  await expect(functionsPanel.getByRole('region', { name: 'Potential cumulative financial loss (IDR)' })).toBeVisible()
+  await functionsPanel.getByRole('tab', { name: 'Impact scores (A & B)' }).click()
+  await expect(functionsPanel.getByRole('region', { name: 'Potential regulatory and customer service impact scores' })).toBeVisible()
+
+  // Search filters across parts.
+  await functionsPanel.getByLabel('Search business functions').fill('28')
+  await expect(functionsPanel.getByText('Showing 1 of 35 functions')).toBeVisible()
+  await expect(functionsPanel.getByText('Business Function 28').first()).toBeVisible()
+
+  // Part 2 Master-Detail defaults to IT dependencies (Part 2a) and switches cleanly to Non-IT dependencies (Part 2b) & All.
+  const fnTabList = page.getByRole('tablist', { name: 'Business function parts' })
+  await fnTabList.getByRole('tab', { name: /Part 2 · IT & non-IT dependencies/ }).click()
+  const depTypeTabList = page.getByRole('tablist', { name: 'Dependency type' })
+  await expect(depTypeTabList.getByRole('tab', { name: /IT dependencies \(Part 2a\)/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(functionsPanel.getByText('Settlement Core 28')).toBeVisible()
+  await expect(functionsPanel.getByRole('heading', { name: 'Upstream dependencies (Part 2b)' })).toHaveCount(0)
+
+  await depTypeTabList.getByRole('tab', { name: /Non-IT dependencies \(Part 2b\)/ }).click()
+  await expect(functionsPanel.getByRole('heading', { name: 'Upstream dependencies (Part 2b)' })).toBeVisible()
+  await expect(functionsPanel.getByText('Settlement Core 28')).toHaveCount(0)
+
+  await depTypeTabList.getByRole('tab', { name: 'All', exact: true }).click()
+  await expect(functionsPanel.getByText('Settlement Core 28')).toBeVisible()
+  await expect(functionsPanel.getByRole('heading', { name: 'Upstream dependencies (Part 2b)' })).toBeVisible()
+  await depTypeTabList.getByRole('tab', { name: /IT dependencies \(Part 2a\)/ }).click()
+
+  // Clear filter -> preserves selected function 28 (28 / 35), and picking 1 switches the single detail card.
+  await functionsPanel.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(functionsPanel.getByText('28 / 35')).toBeVisible()
+  await expect(functionsPanel.getByRole('heading', { name: '28. Business Function 28' })).toBeVisible()
+  await functionsPanel.getByRole('button', { name: /1\. Business Function 01/ }).click()
+  await expect(functionsPanel.getByText('1 / 35')).toBeVisible()
+  await expect(functionsPanel.getByRole('heading', { name: '1. Business Function 01' })).toBeVisible()
+  await expect(functionsPanel.getByRole('heading', { name: '28. Business Function 28' })).toHaveCount(0)
+
+  // Part 3 Recovery: pagination, With recovery gaps filter, and Show more toggle for long strategy text.
+  await fnTabList.getByRole('tab', { name: /Part 3 · Recovery strategies/ }).click()
+  await expect(functionsPanel.getByLabel('Recovery functions pages').getByText('Showing 1–10 of 35')).toBeVisible()
+  await functionsPanel.getByRole('button', { name: /With recovery gaps/ }).click()
+  await expect(functionsPanel.getByLabel('Recovery functions pages').getByText('Showing 1–1 of 1')).toBeVisible()
+  await expect(functionsPanel.getByRole('cell', { name: 'Business Function 28' })).toBeVisible()
+  await functionsPanel.getByRole('button', { name: 'Show more' }).first().click()
+  await expect(functionsPanel.getByText('Line 4 manual fallback steps')).toBeVisible()
+
+  // Part 4 Timings: pagination works across filtered functions.
+  await fnTabList.getByRole('tab', { name: /Part 4 · Critical timings/ }).click()
+  await expect(functionsPanel.getByLabel('Critical timing functions pages').getByText('Showing 1–10 of 35')).toBeVisible()
+
+  // Expanding Gap check and clicking Check on a Recovery gap jumps directly to Part 3 page containing Function 28.
+  await page.getByRole('button', { name: 'View gaps' }).click()
+  await page.getByRole('button', { name: 'Recovery (1)' }).click()
+  await page.getByRole('button', { name: 'Check', exact: true }).click()
+  await expect(functionsPanel.getByLabel('Recovery functions pages').getByText('Showing 21–30 of 35')).toBeVisible()
+  await expect(functionsPanel.getByRole('cell', { name: 'Business Function 28' })).toBeVisible()
+  await page.getByRole('button', { name: 'Hide gaps' }).click()
+
+  // Appendix preserves selections across pagination.
+  await page.getByRole('tab', { name: /Appendix/ }).click()
+  const appendixPanel = page.getByRole('tabpanel', { name: 'Appendix' })
+  await expect(appendixPanel.getByLabel('Appendix functions pages').getByText('Showing 1–10 of 35')).toBeVisible()
+  await appendixPanel.getByRole('checkbox', { name: 'Select Business Function 01' }).click()
+  await appendixPanel.getByRole('button', { name: 'Next' }).click()
+  await expect(appendixPanel.getByLabel('Appendix functions pages').getByText('Showing 11–20 of 35')).toBeVisible()
+  await expect(appendixPanel.getByRole('button', { name: 'Export 1 selected to Excel' })).toBeEnabled()
 
   expect(pageErrors).toEqual([])
 })
