@@ -90,6 +90,8 @@ export const sccaConfigApi = {
     $fetch<SccaConfigVersion>(`${BASE}/${code}/formula`, { method: 'PUT', body }),
   setDr: (code: string, dr: SccaDrConfig) =>
     $fetch<SccaConfigVersion>(`${BASE}/${code}/dr`, { method: 'PUT', body: dr }),
+  setWindows: (code: string, windows: SccaConfigWindow[]) =>
+    $fetch<SccaConfigVersion>(`${BASE}/${code}/windows`, { method: 'PUT', body: { windows } }),
   setNotes: (code: string, notes: SccaRatingNote[]) =>
     $fetch<SccaConfigVersion>(`${BASE}/${code}/notes`, { method: 'PUT', body: { notes } }),
   calculate: (code: string, ratings: Record<string, number>) =>
@@ -108,7 +110,7 @@ export const sccaConfigApi = {
     $fetch<SccaSignerStep>(`/api/admin/settings/scca/signers/${step}`, { method: 'PUT', body: { user_id: userId } }),
 }
 
-const ROWS: Record<string, string> = { items: 'Row', steps: 'Step', questions: 'Question', notes: 'Note', weights: 'Weight', thresholds: 'Level', matrix: 'Cell', recovery_standards: 'Standard' }
+const ROWS: Record<string, string> = { items: 'Row', windows: 'Window', steps: 'Step', questions: 'Question', notes: 'Note', weights: 'Weight', thresholds: 'Level', matrix: 'Cell', recovery_standards: 'Standard' }
 
 /** `steps.2.signer_roles` → "Step 3 · signer roles". */
 export function configFieldLabel(path: string) {
