@@ -40,6 +40,10 @@ function onSaved(assessment: SccaAssessment) {
         :loading="saving"
       />
     </template>
+    <SccaWindowStatus
+      class="mb-6"
+      closed-only
+    />
     <SccaDetailsForm @saved="onSaved" />
     <SccaUploadDialog
       v-model:open="uploading"

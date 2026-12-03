@@ -166,7 +166,8 @@ const lockMessage = computed(() => {
 const windowNote = computed(() => {
   const value = assessment.value
   const state = value?.window
-  if (!value || value.status !== 'draft' || !state?.edit_until || state.phase === 'closed') return null
+  // No phase: the reason is no longer Windows only (the active version), so nothing limits it.
+  if (!value || value.status !== 'draft' || !state?.edit_until || !state.phase || state.phase === 'closed') return null
   const until = formatDate(state.edit_until)
   if (state.exception) {
     return {
