@@ -145,7 +145,7 @@ function onImported(assessment: { id: number }) {
         <UButton
           to="/bianca/manage/new"
           icon="i-lucide-plus"
-          label="New BIA"
+          label="New assessment"
         />
       </template>
     </template>
@@ -315,7 +315,7 @@ function onImported(assessment: { id: number }) {
           class="mt-3"
           to="/bianca/manage/new"
           icon="i-lucide-plus"
-          label="New BIA"
+          label="New asssessment"
         />
       </div>
 

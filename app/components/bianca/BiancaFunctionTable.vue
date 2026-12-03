@@ -89,6 +89,12 @@ function cellOf(r: number, c: number): Cell {
   if (column.key === 'total_staff' && props.personnelTotal != null && typeof ctx.fn.total_staff === 'number' && ctx.fn.total_staff > props.personnelTotal) {
     warning = `More than the Group's ${props.personnelTotal} personnel on the RA questionnaire.`
   }
+  // Part 1: below an earlier period (the impact never goes down over time).
+  const floor = column.floor?.(ctx)
+  const value = column.get(ctx)
+  if (floor && typeof value === 'number' && value < floor.value) {
+    warning = `Below ${floor.period} (${floor.value.toLocaleString('en-US')}): it can't go down over time.`
+  }
   return { exists: true, text, lock, formula, missing, warning }
 }
 /** Every cell of the part, worked out once per change (the table re-reads it while moving). */
@@ -260,7 +266,11 @@ const editingColumn = computed(() => (editing.value ? columns.value[editing.valu
 const editingChoices = computed(() => {
   if (!editing.value || !editingColumn.value) return []
   const column = editingColumn.value
-  if (column.kind === 'score') return props.lookups.scores.map((score) => ({ value: String(score), label: String(score) }))
+  if (column.kind === 'score') {
+    // Below the period before: can't be picked (the impact never goes down over time).
+    const floor = column.floor?.(ctxOf(rows.value[editing.value.r]!))
+    return props.lookups.scores.map((score) => ({ value: String(score), label: String(score), disabled: !!floor && score < floor.value }))
+  }
   return column.choices?.(ctxOf(rows.value[editing.value.r]!)) ?? []
 })
 function startEdit(typed?: string) {
