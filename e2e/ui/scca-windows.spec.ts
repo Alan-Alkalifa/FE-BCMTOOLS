@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { signIn } from '../fixtures/auth'
-import { assessment, mockScca, windowsCurrent } from '../fixtures/scca'
+import { LIST, assessment, mockScca, windowsCurrent } from '../fixtures/scca'
 import { sccaConfig } from '../fixtures/scca-config'
 
 /** SCCA assessment windows: the configuration tab, the New assessment notice, a closed draft,
@@ -75,17 +75,71 @@ test('the Assessment windows tab adds a window to the draft version', async ({ p
   await page.goto('/admin/scca-config?tab=windows')
   await expect(page.getByText('No assessment windows.', { exact: false })).toBeVisible({ timeout: 60_000 })
   await page.getByRole('button', { name: 'Add window' }).click()
-  await page.getByLabel('Name').fill('Annual review 2027 Q1')
-  await expect(page.getByText('Annual review can be started from', { exact: false })).toBeVisible()
+  // A new window is a quarter: pick the year and the quarter; the name follows.
+  await expect(page.getByLabel('Period of window 1')).toHaveText(/Quarter of a year/)
+  await page.getByLabel('Year of window 1').click()
+  await page.getByRole('option', { name: '2027' }).click()
+  await page.getByLabel('Quarter of window 1').click()
+  await page.getByRole('option', { name: /Q2/ }).click()
+  await expect(page.getByLabel('Name')).toHaveValue('Annual review 2027 Q2')
+  await expect(page.getByText('Annual review can be started from 1 Apr 2027 to 30 Jun 2027.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Save windows' }).click()
   await expect(page.getByText('Assessment windows saved', { exact: true })).toBeVisible()
   const put = calls.find((call) => call.method === 'PUT')!
   expect(put.path).toBe('/api/admin/scca-config/versions/V4.3/windows')
   expect((put.body as { windows: { name: string, reasons: string[], reminder_days: number[] }[] }).windows[0]).toMatchObject({
-    name: 'Annual review 2027 Q1',
+    name: 'Annual review 2027 Q2',
     reasons: ['annual_review'],
+    starts_on: '2027-04-01',
+    ends_on: '2027-06-30',
     reminder_days: [30, 14, 3],
   })
+})
+
+test('a window can use custom dates instead of a quarter', async ({ page }) => {
+  await mockDraftVersion(page)
+  await page.goto('/admin/scca-config?tab=windows')
+  await expect(page.getByText('No assessment windows.', { exact: false })).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Add window' }).click()
+  const opens = page.getByRole('button', { name: /Opens on|^\d+ [A-Z][a-z]{2} \d{4}$/ }).first()
+  await expect(opens).toBeDisabled()
+  await page.getByLabel('Period of window 1').click()
+  await page.getByRole('option', { name: 'Custom dates' }).click()
+  await expect(page.getByLabel('Year of window 1')).toHaveCount(0)
+  await expect(opens).toBeEnabled()
+})
+
+test('a window is a quarter that can repeat every year, or custom dates', async ({ page }) => {
+  const calls = await mockDraftVersion(page)
+  await page.goto('/admin/scca-config?tab=windows')
+  await expect(page.getByText('No assessment windows.', { exact: false })).toBeVisible({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Add window' }).click()
+
+  // A quarter: pick Q3 of next year, then repeat it every year.
+  const year = new Date().getFullYear() + 1
+  await page.getByLabel('Year of window 1').click()
+  await page.getByRole('option', { name: String(year), exact: true }).click()
+  await page.getByLabel('Quarter of window 1').click()
+  await page.getByRole('option', { name: /^Q3/ }).click()
+  await expect(page.getByLabel('Name')).toHaveValue(`Annual review ${year} Q3`)
+  await page.getByLabel('Repeat window 1 every year').click()
+  await expect(page.getByLabel('Name')).toHaveValue('Annual review Q3')
+  await expect(page.getByText(`can be started in Q3 (Jul – Sep) every year, from ${year} on.`, { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Save windows' }).click()
+  await expect(page.getByText('Assessment windows saved', { exact: true })).toBeVisible()
+  const put = calls.filter((call) => call.method === 'PUT').at(-1)!
+  expect((put.body as { windows: Record<string, unknown>[] }).windows[0]).toMatchObject({
+    name: 'Annual review Q3',
+    starts_on: `${year}-07-01`,
+    ends_on: `${year}-09-30`,
+    repeat_yearly: true,
+  })
+
+  // Custom dates: the date pickers open up.
+  await page.getByLabel('Period of window 1').click()
+  await page.getByRole('option', { name: 'Custom dates' }).click()
+  await expect(page.getByRole('button', { name: 'First opens on' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'First opens on' })).toContainText('1 Jul')
 })
 
 test('the reason list shows each reason\'s availability', async ({ page }) => {
@@ -203,4 +257,33 @@ test('BCM Admin grants, lists and revokes window exceptions', async ({ page }) =
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke exception' }).click()
   await expect(page.getByText('Exception revoked', { exact: true })).toBeVisible()
   expect(calls.some((call) => call.method === 'DELETE' && call.path === '/api/scca/window-exceptions/1')).toBe(true)
+})
+
+test('Manage says which windows are closed and marks the drafts they locked', async ({ page }) => {
+  await mockScca(page)
+  await page.route('**/api/scca/windows/current', (route) => route.fulfill({
+    json: windowsCurrent({
+      annual_review: { availability: 'windows', open: false, next_window: WINDOW },
+      new_application: { availability: 'windows', open: true, window: { ...WINDOW, name: 'New apps Q4', reasons: ['new_application'], starts_on: '2026-11-01', ends_on: '2026-12-31', due_by: null } },
+    }),
+  }))
+  const draft = LIST.items.find((item) => item.status === 'draft')!
+  await page.route(/\/api\/scca\/assessments\?/, (route) => route.fulfill({
+    json: { ...LIST, items: [{ ...draft, window_phase: 'closed', edit_until: '2026-11-30' }], total: 1 },
+  }))
+  await page.goto('/scca/manage')
+  const banner = page.getByRole('status').filter({ hasText: 'The Annual review window is closed' })
+  await expect(banner).toBeVisible({ timeout: 60_000 })
+  await expect(banner).toContainText('The next window, Annual review 2027 Q1, opens on 4 Jan 2027')
+  await expect(banner).toContainText('New application: open until 31 Dec 2026.')
+  await expect(banner).toContainText('System change can be started at any time.')
+  await expect(page.getByText('Window closed', { exact: true })).toBeVisible()
+})
+
+test('every reason open all year: no window banner', async ({ page }) => {
+  await mockScca(page)
+  await page.goto('/scca/manage')
+  await expect(page.getByRole('heading', { name: 'Manage SCCAs' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('cell', { name: 'HR Portal', exact: true })).toBeVisible()
+  await expect(page.getByText('Assessment windows are', { exact: false })).toHaveCount(0)
 })
