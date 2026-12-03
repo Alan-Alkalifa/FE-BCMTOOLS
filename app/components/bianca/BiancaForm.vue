@@ -273,6 +273,42 @@ function toggleReference() {
   referenceOpen.value = !referenceOpen.value
   if (referenceOpen.value) nextTick(() => document.getElementById('bianca-reference')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
 }
+/**
+ * The Business functions in the form (one function at a time) or in the Table view (every
+ * function, one row each, like the sheets of the workbook). The choice stays on this device.
+ */
+type FunctionsView = 'form' | 'table'
+const VIEW_KEY = 'bianca:functions-view'
+const functionsView = ref<FunctionsView>('form')
+onMounted(() => {
+  try {
+    if (localStorage.getItem(VIEW_KEY) === 'table') functionsView.value = 'table'
+  } catch {
+    // No storage (private mode): the form.
+  }
+})
+watch(functionsView, (value) => {
+  try {
+    localStorage.setItem(VIEW_KEY, value)
+  } catch {
+    // No storage: the choice lasts until the page is left.
+  }
+})
+const viewItems = [
+  { label: 'Form', value: 'form', icon: 'i-lucide-panels-top-left' },
+  { label: 'Table', value: 'table', icon: 'i-lucide-table' },
+]
+/** The number in the Table view: that function, at that part, in the form. */
+function openInForm(index: number, value: BiancaPart) {
+  functionsView.value = 'form'
+  openPart(index, value)
+}
+// The Table view adds, duplicates and removes functions: the form's function stays one of them.
+watch(() => functions.value.length, (length) => {
+  if (selected.value > length - 1) selected.value = Math.max(length - 1, 0)
+  opened.value = new Set([...opened.value].filter((index) => index < length))
+})
+
 function pickFunction(index: number) {
   selected.value = index
   if (!isOpen(index)) toggle(index)
@@ -2537,9 +2573,69 @@ const people = [
       @changed="onComments"
     />
 
-    <!-- Business functions -->
+    <!-- Business functions: in the form, or in the Table view -->
     <div
       v-show="tab === 'functions'"
+      class="flex flex-wrap items-center justify-between gap-3"
+    >
+      <p class="text-sm text-muted">
+        {{ functionsView === 'table'
+          ? 'Every function in a table, laid out as the sheets of the Excel template: fill them in like a spreadsheet, paste rows from the template, or set a value on many at once.'
+          : 'One function at a time, part by part.' }}
+      </p>
+      <UTabs
+        v-model="functionsView"
+        :items="viewItems"
+        :content="false"
+        size="xs"
+        aria-label="Fill the business functions in"
+      />
+    </div>
+    <UCard
+      v-if="functionsView === 'table' && lookups"
+      v-show="tab === 'functions'"
+    >
+      <BiancaFunctionTable
+        v-model="functions"
+        v-model:part="part"
+        :lookups="lookups"
+        :preview="preview"
+        :disabled="!editable"
+        :personnel-total="totalStaff || null"
+        @open="openInForm"
+      >
+        <template #notes="{ part: shown }">
+          <div
+            v-if="notesOf(shown).length"
+            class="space-y-3 rounded-md border border-dashed border-default p-3"
+          >
+            <div>
+              <h4 class="text-sm font-semibold">
+                Notes under the table
+              </h4>
+              <p class="text-xs text-muted">
+                As at the bottom of the sheet in the workbook: one for every function together.
+              </p>
+            </div>
+            <UFormField
+              v-for="note in notesOf(shown)"
+              :key="note.key"
+              :label="note.label"
+            >
+              <BiancaTextarea
+                v-model="header[note.key]"
+                class="w-full"
+                :rows="3"
+                :maxlength="long"
+                :disabled="!editable"
+              />
+            </UFormField>
+          </div>
+        </template>
+      </BiancaFunctionTable>
+    </UCard>
+    <div
+      v-show="tab === 'functions' && functionsView === 'form'"
       class="grid items-start gap-6"
       :class="referenceShown
         ? 'lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_22rem]'
