@@ -12,6 +12,7 @@ export const ALL_PERMISSIONS = [
   'scca.config.manage',
   'scca.config.publish',
   'scca.migrate',
+  'scca.window.exception',
   'sites.access',
   'ra.access',
   'ra.edit',

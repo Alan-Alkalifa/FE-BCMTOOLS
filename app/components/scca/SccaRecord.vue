@@ -152,7 +152,41 @@ const lockMessage = computed(() => {
   if (value.status === 'final') {
     return { title: 'Final', description: 'All sign-off steps approved this SCCA. It can no longer be edited.' }
   }
+  if (value.window?.phase === 'closed') {
+    return {
+      title: `Read only: its assessment window closed${value.window.edit_until ? ` (last day ${formatDate(value.window.edit_until)})` : ''}`,
+      description: 'It can be changed and submitted again when the next window for its reason opens, or when BCM Admin grants a window exception for this application.',
+    }
+  }
   return { title: 'Draft, read only', description: 'Only the assessor and the contributor can edit a draft.' }
+})
+
+/** A draft started in an assessment window or under an exception: its last day to change and
+ *  submit (approval can finish later). */
+const windowNote = computed(() => {
+  const value = assessment.value
+  const state = value?.window
+  if (!value || value.status !== 'draft' || !state?.edit_until || state.phase === 'closed') return null
+  const until = formatDate(state.edit_until)
+  if (state.exception) {
+    return {
+      color: 'info' as const,
+      title: `Opened by a window exception until ${until}.`,
+      description: `BCM Admin granted it${state.exception.granted_by ? ` (${state.exception.granted_by})` : ''}: ${state.exception.note}. Submit by ${until}; approval can finish later.`,
+    }
+  }
+  if (state.phase === 'grace') {
+    return {
+      color: 'warning' as const,
+      title: `Grace days: submit by ${until}.`,
+      description: `The window ${state.window?.name ?? ''} closed on ${formatDate(state.window?.ends_on)}. After ${until} this draft is read-only until the next window.`,
+    }
+  }
+  return {
+    color: 'info' as const,
+    title: `Started in the window ${state.window?.name ?? ''}: submit by ${until}.`,
+    description: 'After that it is read-only until the next window opens. Approval can finish after the window closes.',
+  }
 })
 
 /** The renewal alerts, worded by where each SCCA is now. */
@@ -429,6 +463,15 @@ function onSaved(saved: SccaAssessment) {
         :icon="assessment.status === 'final' ? 'i-lucide-badge-check' : 'i-lucide-lock'"
         :title="lockMessage.title"
         :description="lockMessage.description"
+      />
+      <UAlert
+        v-if="section === 'manage' && windowNote"
+        class="mb-6"
+        :color="windowNote.color"
+        variant="subtle"
+        icon="i-lucide-calendar-clock"
+        :title="windowNote.title"
+        :description="windowNote.description"
       />
       <UAlert
         v-if="section === 'manage' && assessment.can_move_version"
