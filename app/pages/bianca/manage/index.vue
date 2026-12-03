@@ -301,23 +301,22 @@ function onImported(assessment: { id: number }) {
             />
           </UDropdownMenu>
         </template>
+        <!-- No drafts: the table's own empty row says why and offers New assessment -->
+        <template #empty>
+          <div class="py-10 text-center">
+            <p class="text-sm text-muted">
+              {{ filtered ? 'No drafts match these filters.' : 'You have no drafts. Create a BIA on the web, upload the Excel template, or start a renewal from a final BIA.' }}
+            </p>
+            <UButton
+              v-if="can('bianca.create') && !filtered"
+              class="mt-3"
+              to="/bianca/manage/new"
+              icon="i-lucide-plus"
+              label="New assessment"
+            />
+          </div>
+        </template>
       </UTable>
-
-      <div
-        v-if="data && !data.items.length"
-        class="py-10 text-center"
-      >
-        <p class="text-sm text-muted">
-          {{ filtered ? 'No drafts match these filters.' : 'You have no drafts. Create a BIA on the web, upload the Excel template, or start a renewal from a final BIA.' }}
-        </p>
-        <UButton
-          v-if="can('bianca.create') && !filtered"
-          class="mt-3"
-          to="/bianca/manage/new"
-          icon="i-lucide-plus"
-          label="New asssessment"
-        />
-      </div>
 
       <TablePagination
         v-if="data"
