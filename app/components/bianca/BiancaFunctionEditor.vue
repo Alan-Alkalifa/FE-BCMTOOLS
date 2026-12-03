@@ -58,10 +58,42 @@ const p1Missing = computed(() => {
   for (const [name, label] of rows) {
     const empty = periods.value.filter((_, i) => blankCell(name, i))
     if (empty.length) found.push(`${label} (${empty.join(', ')})`)
+    const drops = biancaDrops(fn.value[name], periods.value.length)
+    if (drops.length) found.push(`${label} goes down at ${drops.map((i) => periods.value[i]).join(', ')}`)
   }
   if (blankValue(fn.value.suggested_mtd)) found.push('Suggested MTD')
   return found
 })
+/**
+ * The impact never goes down over time (MoM 3 Dec). A score below the period before can't be
+ * picked; raising one raises the later periods that were lower. A loss below the period before
+ * is pointed at under its box.
+ */
+function scoreItems(name: 'regulatory_scores' | 'customer_scores', index: number) {
+  const floor = biancaFloor(fn.value[name], index)
+  return props.lookups.scores.map((score) => ({ label: String(score), value: score, disabled: floor != null && score < floor }))
+}
+function setScore(name: 'regulatory_scores' | 'customer_scores', index: number, value: number) {
+  const values = Array.from({ length: periods.value.length }, (_, i) => fn.value[name]?.[i])
+  values[index] = value
+  for (let i = index + 1; i < values.length; i++) {
+    const later = values[i]
+    if (typeof later === 'number' && later < value) values[i] = value
+  }
+  fn.value[name] = values
+}
+/** The period whose loss is the floor of `index` (the highest before it). */
+function biancaFloorIndex(index: number) {
+  const floor = biancaFloor(fn.value.loss, index)
+  return fn.value.loss?.findIndex((value, i) => i < index && biancaNumber(value) === floor) ?? 0
+}
+function lossDrop(index: number) {
+  const value = biancaNumber(fn.value.loss?.[index])
+  const floor = biancaFloor(fn.value.loss, index)
+  if (value == null || floor == null || value >= floor) return null
+  return `Less than ${periods.value[biancaFloorIndex(index)]} (${idrShort(floor)}): the loss can't go down over time.`
+}
+
 /** Whether Part 1 may be left; if not, says what is empty. */
 function part1Done() {
   if (props.disabled || !named.value || !p1Missing.value.length) return true
@@ -69,7 +101,7 @@ function part1Done() {
   toast.add({
     id: 'bianca-p1-missing',
     title: 'Fill in Part 1 first',
-    description: `Still empty: ${p1Missing.value.join('; ')}.`,
+    description: `Still to fix: ${p1Missing.value.join('; ')}.`,
     color: 'error',
     icon: 'i-lucide-circle-alert',
   })
@@ -151,11 +183,31 @@ function sideRows(side: Side) {
     .map((data, index) => ({ data: data as DependencyRow, index }))
     .filter((row) => row.data[`${side}_name`] != null)
 }
-function addSide(side: Side) {
+function addSide(side: Side, name = '') {
   const free = fn.value.dependencies.findIndex((row) => (row as DependencyRow)[`${side}_name`] == null)
-  if (free >= 0) (fn.value.dependencies[free] as DependencyRow)[`${side}_name`] = ''
-  else if (fn.value.dependencies.length < props.lookups.dependency_slots) fn.value.dependencies.push({ [`${side}_name`]: '' })
+  if (free >= 0) (fn.value.dependencies[free] as DependencyRow)[`${side}_name`] = name
+  else if (fn.value.dependencies.length < props.lookups.dependency_slots) fn.value.dependencies.push({ [`${side}_name`]: name })
 }
+/** Add upstream / downstream: a popup to tick Groups, type another party, or NA (as SCCA). */
+const picker = reactive<{ open: boolean, side: Side }>({ open: false, side: 'up' })
+function openPicker(side: Side) {
+  picker.side = side
+  picker.open = true
+}
+const pickerLabel = computed(() => (picker.side === 'up' ? 'Upstream' : 'Downstream'))
+const pickerTaken = computed(() => sideRows(picker.side).map((row) => row.data[`${picker.side}_name`] ?? '').filter((name) => name.trim()))
+const pickerRoom = computed(() => {
+  const listed = sideRows(picker.side).filter((row) => !isNaName(row.data[`${picker.side}_name`])).length
+  return props.lookups.dependency_slots - listed
+})
+function onPicked(names: string[]) {
+  const side = picker.side
+  // NA is the only entry of its side: added names replace it, and NA replaces nothing listed.
+  for (const row of sideRows(side).filter((item) => isNaName(item.data[`${side}_name`])).reverse()) removeSide(row.index, side)
+  for (const row of sideRows(side).filter((item) => !item.data[`${side}_name`]?.trim()).reverse()) removeSide(row.index, side)
+  for (const name of names) addSide(side, name)
+}
+const isMasterGroup = (name: string | undefined) => !!name && (props.lookups.org_groups ?? []).some((group) => group.toLowerCase() === name.trim().toLowerCase())
 const SIDE_FIELDS = ['name', 'capacity', 'mtd', 'sla', 'outsourced', 'material', 'justification'] as const
 function removeSide(index: number, side: Side) {
   const row = fn.value.dependencies[index] as DependencyRow
@@ -229,19 +281,10 @@ const carried = computed(() => {
   }
   return fields[part.value]
 })
-/** Part 2b's names offer the Groups of Master data > Organization structure. */
-const groupListId = useId()
 </script>
 
 <template>
   <div class="@container space-y-4">
-    <datalist :id="groupListId">
-      <option
-        v-for="group in lookups.org_groups ?? []"
-        :key="group"
-        :value="group"
-      />
-    </datalist>
     <!-- The sheet's heading in the workbook: title, objective and the instructions -->
     <div class="space-y-2 rounded-md border border-default bg-elevated/40 p-3">
       <div class="flex flex-wrap items-start justify-between gap-2">
@@ -414,14 +457,22 @@ const groupListId = useId()
                   min="0"
                   size="sm"
                   :disabled="off"
-                  :color="p1Tried && blankCell('loss', i) ? 'error' : undefined"
-                  :highlight="p1Tried && blankCell('loss', i)"
+                  :color="(p1Tried && blankCell('loss', i)) || lossDrop(i) ? 'error' : undefined"
+                  :highlight="(p1Tried && blankCell('loss', i)) || !!lossDrop(i)"
                   :class="[nonNumeric, lookups.loss_alert_idr < (Number(fn.loss[i]) || 0) ? 'ring-1 ring-error' : '']"
                   :aria-label="`Loss ${periods[i]}`"
+                  :aria-invalid="!!lossDrop(i) || undefined"
+                  :title="lossDrop(i) ?? undefined"
                 />
+                <p
+                  v-if="lossDrop(i)"
+                  class="mt-0.5 max-w-28 px-1 text-[11px] leading-tight text-error"
+                >
+                  Less than {{ periods[biancaFloorIndex(i)] }}
+                </p>
                 <!-- The amount in words, so a zero too many or too few shows: 5000000 = IDR 5 JT -->
                 <p
-                  v-if="fn.loss && fn.loss[i] != null && String(fn.loss[i]) !== ''"
+                  v-else-if="fn.loss && fn.loss[i] != null && String(fn.loss[i]) !== ''"
                   class="mt-0.5 px-1 text-[11px] whitespace-nowrap text-muted tabular-nums"
                 >
                   {{ idrShort(fn.loss[i]) }}
@@ -445,8 +496,8 @@ const groupListId = useId()
               >
                 <USelect
                   v-if="fn.regulatory_scores"
-                  v-model="fn.regulatory_scores[i]"
-                  :items="lookups.scores"
+                  :model-value="fn.regulatory_scores[i]"
+                  :items="scoreItems('regulatory_scores', i)"
                   size="sm"
                   class="w-full"
                   :ui="fn.regulatory_scores[i] === lookups.score_alert ? { base: 'ring-1 ring-warning' } : undefined"
@@ -454,6 +505,7 @@ const groupListId = useId()
                   :highlight="p1Tried && blankCell('regulatory_scores', i)"
                   :disabled="off"
                   :aria-label="`Regulatory score ${periods[i]}`"
+                  @update:model-value="setScore('regulatory_scores', i, $event as number)"
                 />
               </td>
             </tr>
@@ -474,8 +526,8 @@ const groupListId = useId()
               >
                 <USelect
                   v-if="fn.customer_scores"
-                  v-model="fn.customer_scores[i]"
-                  :items="lookups.scores"
+                  :model-value="fn.customer_scores[i]"
+                  :items="scoreItems('customer_scores', i)"
                   size="sm"
                   class="w-full"
                   :ui="fn.customer_scores[i] === lookups.score_alert ? { base: 'ring-1 ring-warning' } : undefined"
@@ -483,6 +535,7 @@ const groupListId = useId()
                   :highlight="p1Tried && blankCell('customer_scores', i)"
                   :disabled="off"
                   :aria-label="`Customer score ${periods[i]}`"
+                  @update:model-value="setScore('customer_scores', i, $event as number)"
                 />
               </td>
             </tr>
@@ -490,7 +543,7 @@ const groupListId = useId()
         </table>
       </div>
       <p
-        v-if="p1Tried && p1Missing.some((item) => item !== 'Suggested MTD')"
+        v-if="p1Tried && p1Missing.some((item) => item !== 'Suggested MTD' && !item.includes('goes down'))"
         class="flex items-center gap-1.5 text-sm text-error"
       >
         <UIcon
@@ -917,7 +970,7 @@ const groupListId = useId()
               size="sm"
               icon="i-lucide-plus"
               :label="`Add ${side.key === 'up' ? 'upstream' : 'downstream'}`"
-              @click="addSide(side.key)"
+              @click="openPicker(side.key)"
             />
           </div>
         </template>
@@ -980,18 +1033,25 @@ const groupListId = useId()
                   {{ number + 1 }}
                 </td>
                 <td class="sticky left-10 z-10 bg-default px-3 py-2">
-                  <!-- A Group of Master data, as the workbook's Master Group sheet lists them; or a
-                       name typed (a vendor, another party), or NA -->
-                  <UInput
-                    v-model="row.data[`${side.key}_name`]"
-                    class="w-full"
-                    :maxlength="TEXT_LIMITS.name"
-                    :disabled="off"
-                    :list="groupListId"
-                    trailing-icon="i-lucide-chevrons-up-down"
-                    placeholder="Pick a Group, or type a name"
+                  <!-- Picked in Add upstream / downstream: a Group of Master data, another party
+                       typed (a vendor), or NA. To change it, remove it and add another. -->
+                  <p
+                    class="font-medium"
                     :aria-label="`${side.name} ${number + 1}`"
-                  />
+                  >
+                    {{ row.data[`${side.key}_name`] || '(no name)' }}
+                  </p>
+                  <p
+                    v-if="!isNaName(row.data[`${side.key}_name`])"
+                    class="mt-1 flex items-center gap-1 text-xs"
+                    :class="isMasterGroup(row.data[`${side.key}_name`]) ? 'text-info' : 'text-muted'"
+                  >
+                    <UIcon
+                      :name="isMasterGroup(row.data[`${side.key}_name`]) ? 'i-lucide-users' : 'i-lucide-building-2'"
+                      class="size-3.5 shrink-0"
+                    />
+                    {{ isMasterGroup(row.data[`${side.key}_name`]) ? 'Group of Master data' : 'Another party' }}
+                  </p>
                 </td>
                 <template v-if="isNaName(row.data[`${side.key}_name`])">
                   <td
@@ -1454,5 +1514,13 @@ const groupListId = useId()
         @click="goNext"
       />
     </div>
+    <BiancaDependencyPicker
+      v-model:open="picker.open"
+      :side-label="pickerLabel"
+      :groups="lookups.org_groups ?? []"
+      :taken="pickerTaken"
+      :room="pickerRoom"
+      @add="onPicked"
+    />
   </div>
 </template>
