@@ -21,6 +21,11 @@ const selectedCode = ref<string>(props.row.step_code ?? stepItems.value[0]?.valu
 const selectedStepInfo = computed(() =>
   (props.row.steps ?? []).find((step) => step.code === selectedCode.value) ?? null,
 )
+const roleConstraintText = computed(() => {
+  const role = selectedStepInfo.value?.bcm_role
+  if (!role) return null
+  return `Restricted to active ${role.replaceAll('_', ' ').toUpperCase()} users per BCP configuration.`
+})
 const userId = ref<number | null>(null)
 const reason = ref('')
 const busy = ref(false)
@@ -73,7 +78,15 @@ async function save() {
         <p class="text-sm">
           <span class="font-medium">{{ selectedStepInfo?.title || row.step_title || row.step_code || 'Current step' }}</span>
           is currently with
-          <span class="font-medium">{{ selectedStepInfo?.name || row.approver || 'nobody' }}</span>.
+          <span class="font-medium">{{ selectedStepInfo?.name || row.approver || 'nobody' }}</span><template v-if="row.working_days_waiting > 0">
+            · waiting <span class="font-medium">{{ bcpWaiting(row.working_days_waiting) }}</span>
+          </template>.
+        </p>
+        <p
+          v-if="selectedStepInfo?.min_level"
+          class="text-xs text-muted"
+        >
+          Recommended minimum level from Crisis teams configuration: <span class="font-medium text-default">{{ selectedStepInfo.min_level }}</span>.
         </p>
         <UFormField
           v-if="isAdmin && stepItems.length"
@@ -92,6 +105,7 @@ async function save() {
           label="New approver"
           name="user_id"
           required
+          :description="roleConstraintText ?? undefined"
           :error="errors.user_id"
         >
           <UserPicker
