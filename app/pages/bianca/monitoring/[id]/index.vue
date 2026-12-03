@@ -889,7 +889,7 @@ const statusDetailTooltip = computed(() => {
     case 'overdue':
       return due ? `Annual renewal is overdue (was due on ${due}).` : 'Annual renewal is overdue.'
     case 'expired':
-      return 'Superseded by a newer BIA or past its validity period.'
+      return 'This BIA belongs to a group that is no longer active or was renamed in Master Data.'
     case 'cancelled':
       return 'This BIA assessment was cancelled.'
     case 'waiting_approval':

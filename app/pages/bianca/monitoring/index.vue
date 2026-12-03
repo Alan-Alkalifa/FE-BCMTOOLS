@@ -149,13 +149,6 @@ const periodItems = computed(() => [
   ...availablePastYears.value.map((yr) => ({ label: `Year ${yr}`, value: `year:${yr}` as Period })),
   { label: 'Custom range', value: 'custom' as const },
 ])
-const overviewPeriodSummary = computed(() => {
-  const { from, to } = filters.value
-  if (!from && !to) return 'All assessment dates'
-  if (from && to) return `${formatDate(from)} – ${formatDate(to)}`
-  if (from) return `From ${formatDate(from)}`
-  return `Until ${formatDate(to!)}`
-})
 const fromDate = computed<CalendarDate | undefined>({
   get: () => (filters.value.from ? parseDate(filters.value.from) : undefined),
   set: (value) => setQuery({ from: value?.toString() }),
@@ -245,7 +238,7 @@ const filtered = computed(() => {
 })
 function clearFilters() {
   search.value = ''
-  router.replace({ query: { tab: route.query.tab, from: undefined, to: undefined } })
+  router.replace({ query: { tab: route.query.tab, view: route.query.view, from: undefined, to: undefined } })
 }
 
 // --- data ------------------------------------------------------------------------------------
@@ -367,7 +360,7 @@ const cardSections = computed(() => {
       cols: 'sm:grid-cols-3',
       cards: [
         { key: 'full_approved', label: 'Full Approved', hint: 'Active final BIA (> 90 days before renewal)', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', view: 'assessments', state: 'full_approved', bucket: undefined }, tone: 'neutral' as const },
-        { key: 'expired', label: 'Expired', hint: 'Prior final BIAs superseded by a newer final', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
+        { key: 'expired', label: 'Expired', hint: 'Final BIAs whose group was removed or renamed', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
         { key: 'cancelled', label: 'Cancelled', hint: 'Cancelled BIA assessments', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', view: 'assessments', state: 'cancelled', bucket: undefined }, tone: 'neutral' as const },
       ],
     },
@@ -490,8 +483,7 @@ const renewalColumns: TableColumn<BiaMonitorGroupRow>[] = [
   { id: 'approved', header: 'Last final BIA' },
   { id: 'approved_date', header: 'Last final BIA date' },
   { id: 'code', header: 'Group ID' },
-  { id: 'assessor', header: 'BCM Coordinator' },
-  { id: 'alt_coordinator', header: 'Alternate' },
+  { id: 'assessor', header: 'Assessor' },
   { id: 'actions', header: '' },
 ]
 
@@ -927,52 +919,6 @@ function record(id: number) {
     >
       <template #overview>
         <div class="mt-4 space-y-6">
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-default px-4 py-3">
-            <div class="flex items-center gap-2 text-sm">
-              <UIcon
-                name="i-lucide-calendar-range"
-                class="size-4 text-muted"
-              />
-              <span class="font-medium text-highlighted">Period</span>
-              <span class="text-xs text-muted">
-                {{ overviewPeriodSummary }}
-              </span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <USelectMenu
-                v-model="period"
-                value-key="value"
-                :items="periodItems"
-                :search-input="false"
-                class="w-44"
-                aria-label="Overview period"
-              />
-              <template v-if="period === 'custom'">
-                <DatePicker
-                  v-model="fromDate"
-                  class="w-40"
-                  placeholder="From"
-                  aria-label="Overview from date"
-                />
-                <DatePicker
-                  v-model="toDate"
-                  class="w-40"
-                  placeholder="To"
-                  aria-label="Overview to date"
-                />
-              </template>
-              <UButton
-                v-if="period !== 'all'"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                icon="i-lucide-rotate-ccw"
-                label="Reset"
-                @click="period = 'all'"
-              />
-            </div>
-          </div>
-
           <BiancaPieChart
             title="BIA status by assessment"
             :summary="`4 standardized status groups across ${plural(totalStatusGroups, 'assessment')}. Click a slice to inspect.`"
@@ -1166,21 +1112,7 @@ function record(id: number) {
             </template>
             <template #assessor-cell="{ row }">
               <p class="max-w-56 truncate">
-                {{ row.original.assessor || row.original.group_users?.[0]?.name || '—' }}
-              </p>
-              <BiaGroupUsersPopover
-                v-if="row.original.assessor || row.original.group_users?.length || row.original.directorate_users?.length"
-                :group-name="row.original.group.name"
-                :users="row.original.group_users ?? []"
-                :directorate-users="row.original.directorate_users ?? []"
-                :coordinator="row.original.assessor"
-                :alt-coordinator="row.original.alt_coordinator"
-                variant="link"
-              />
-            </template>
-            <template #alt_coordinator-cell="{ row }">
-              <p class="max-w-56 truncate">
-                {{ row.original.alt_coordinator || '—' }}
+                {{ row.original.assessor || '—' }}
               </p>
             </template>
             <template #renewal-cell="{ row }">

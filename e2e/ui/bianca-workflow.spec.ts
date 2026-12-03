@@ -654,7 +654,7 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
               function_count: 2,
               approved_at: '2025-10-01',
               created_at: '2025-09-15',
-              group: { id: 10, code: 'GRP-DCG-05', name: 'Digital Channels Group', directorate: 'Retail Banking', sub_directorate: 'Digital Banking', main_building: 'Menara Sudirman', alt_building: '—' },
+              group: { id: 99, code: 'GRP-LEG-99', name: 'Retired Legacy Group', directorate: 'Legacy Directorate', sub_directorate: 'Legacy Sub', main_building: 'Menara Sudirman', alt_building: '—' },
               renewal_date: null,
               days_left: null,
               bucket: null,
@@ -862,7 +862,7 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
         json: {
           items: [
             { id: 4, ref_no: 'BIA-2026-0002', reason: 'annual_review', status: 'in_signoff', status_group: 'in_approval', status_group_label: 'In Approval', status_detail: 'escalated', status_detail_label: 'Escalated', assessment_date: '2026-11-01', approved_at: null, highest_category: 'Business Critical', shortest_mtd: '4 hours', assessor: 'Test User', alt_coordinator: null, mark: null },
-            { id: 1, ref_no: 'BIA-2025-0001', reason: 'new_group', status: 'approved', status_group: 'final', status_group_label: 'Final', status_detail: 'expired', status_detail_label: 'Expired', assessment_date: '2025-09-15', approved_at: '2025-10-01', highest_category: 'Business Critical', shortest_mtd: '4 hours', assessor: 'Test User', alt_coordinator: null, mark: 'replaced' },
+            { id: 1, ref_no: 'BIA-2025-0001', reason: 'new_group', status: 'approved', status_group: 'final', status_group_label: 'Final', status_detail: 'full_approved', status_detail_label: 'Full Approved', assessment_date: '2025-09-15', approved_at: '2025-10-01', highest_category: 'Business Critical', shortest_mtd: '4 hours', assessor: 'Test User', alt_coordinator: null, mark: 'replaced' },
           ],
           page: 1,
           per_page: 20,
@@ -1029,6 +1029,8 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await expect(page.getByText('4 standardized status groups across 19 assessments.')).toBeVisible()
   await expect(page.getByRole('group', { name: 'Overview aggregation basis' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'By group', exact: true })).toHaveCount(0)
+  await expect(page.getByText('All assessment dates')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Assessment date' })).toBeVisible()
   await expect(page.getByRole('link', { name: /In Approval: 1/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /Escalated: 1/ })).toBeVisible()
   await expect(page.getByText('BIAs by highest category')).toBeVisible()
@@ -1042,6 +1044,8 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await page.getByRole('tab', { name: 'List' }).click()
   const listPanel = page.getByRole('tabpanel', { name: 'List' })
   await expect(listPanel.getByRole('columnheader', { name: 'BIA ref. no.' })).toBeVisible()
+  await expect(listPanel.getByRole('columnheader', { name: 'Assessor' })).toBeVisible()
+  await expect(listPanel.getByRole('columnheader', { name: /BCM coordinator/i })).toHaveCount(0)
   await expect(listPanel.getByRole('columnheader', { name: 'Open BIA' })).toHaveCount(0)
   await expect(listPanel.getByText('Expired', { exact: true })).toBeVisible()
   await listPanel.getByRole('checkbox', { name: 'Select BIA-2026-0002' }).click()
@@ -1059,6 +1063,8 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
 
   await listPanel.getByRole('button', { name: 'All groups', exact: true }).click()
   await expect(listPanel.getByRole('columnheader', { name: 'Open BIA' })).toBeVisible()
+  await expect(listPanel.getByRole('columnheader', { name: 'Assessor' })).toBeVisible()
+  await expect(listPanel.getByRole('columnheader', { name: /BIA users & PIC/i })).toHaveCount(0)
   await expect(listPanel.getByText('GRP-DCG-05')).toBeVisible()
   await expect(listPanel.getByText('BIA-2026-0002').first()).toBeVisible()
 
@@ -1066,7 +1072,9 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await listPanel.getByRole('button', { name: /BIA history of Digital Channels Group|2/i }).first().click()
   const historyDialog = page.getByRole('dialog', { name: 'BIAs of Digital Channels Group' })
   await expect(historyDialog).toBeVisible()
-  await expect(historyDialog.getByText('Expired', { exact: true })).toBeVisible()
+  await expect(historyDialog.getByRole('columnheader', { name: 'Assessor' })).toBeVisible()
+  await expect(historyDialog.getByRole('columnheader', { name: /BCM Coordinator/i })).toHaveCount(0)
+  await expect(historyDialog.getByText('Full Approved', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
 
   await listPanel.getByRole('button', { name: 'By directorate', exact: true }).click()
