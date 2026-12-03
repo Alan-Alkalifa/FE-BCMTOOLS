@@ -78,8 +78,11 @@ export interface SccaRenewalRow {
   owner: string | null
   renewal: SccaMonitorRef | null
   renewal_status: 'not_started' | 'draft' | 'in_revision' | 'in_approval'
-  /** Generate annual review is allowed on this row (access scope, no open SCCA). */
+  /** Generate annual review is allowed on this row (access scope, no open SCCA, and the
+   *  Annual review window when it is Windows only). */
   can_generate: boolean
+  /** Why the assessment window refuses Generate on this row, if it does. */
+  window_problem?: string | null
 }
 
 export interface SccaRegisterRow {
@@ -213,7 +216,7 @@ export function useSccaOverview(filters: MaybeRefOrGetter<SccaMonitoringFilters>
 }
 
 export function useSccaRenewals(filters: MaybeRefOrGetter<SccaMonitoringFilters>) {
-  return useFetch<Paged<SccaRenewalRow> & { counts: Record<SccaRenewalBucket, number>, contributor_levels: string[] }>(`${MONITOR}/renewals`, {
+  return useFetch<Paged<SccaRenewalRow> & { counts: Record<SccaRenewalBucket, number>, contributor_levels: string[], window?: SccaReasonWindow | null }>(`${MONITOR}/renewals`, {
     query: computed(() => clean(toValue(filters))),
   })
 }
