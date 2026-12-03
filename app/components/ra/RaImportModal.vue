@@ -155,19 +155,16 @@ const { data: orgValues } = useRaOrgValues()
 const subDirectorateItems = computed(() => raWithCurrent(orgValues.value?.sub_directorates ?? [], state.sub_directorate))
 const groupItems = computed(() => raWithCurrent(orgValues.value?.groups ?? [], state.org_group))
 const directorateItems = computed(() => raWithCurrent(officeRegion.value?.directorates ?? [], state.directorate))
-/** Outside the assessment period (RA configuration > Assessment period) a New building and an
- *  Annual review can't be imported: shown disabled with when they open; the API refuses too. */
-const { data: assessmentPeriod } = useRaAssessmentPeriod(() => chosenKind.value)
-const periodClosed = computed(() => raReasonClosed(assessmentPeriod.value, state.reason))
-const reasonItems = computed(() => RA_REASONS.map((item) => {
-  const closed = raReasonClosed(assessmentPeriod.value, item.value)
-  return {
-    label: item.label,
-    value: item.value,
-    disabled: closed,
-    description: closed ? assessmentPeriod.value?.reason_note ?? item.description : item.description,
-  }
-}))
+/** Assessment windows, as New assessment: each reason says its window today; the API refuses
+ *  a closed one unless a window exception opens the building. */
+const { data: windowsToday } = useRaWindows(() => chosenKind.value)
+const reasonWindow = (code: string | null | undefined) => windowsToday.value?.reasons.find((row) => row.code === code)
+const reasonItems = computed(() => RA_REASONS.map((item) => ({
+  label: item.label,
+  value: item.value,
+  description: windowReasonText(reasonWindow(item.value)) ?? item.description,
+})))
+const reasonNote = computed(() => windowReasonNote(reasonWindow(state.reason), RA_MODULES[chosenKind.value].location.lower))
 
 const licUser = ref<RaUserRef | null>(null)
 /** The LIC is the person who imports (the assessor): shown, not picked. */
@@ -584,13 +581,14 @@ async function downloadTemplate() {
               />
             </UFormField>
             <UAlert
-              v-if="periodClosed"
+              v-if="reasonNote"
               class="sm:col-span-2"
-              color="warning"
+              :color="reasonNote.color"
               variant="subtle"
-              icon="i-lucide-calendar-x"
-              :title="assessmentPeriod?.message ?? 'The assessment period is closed.'"
-              data-testid="import-period-closed"
+              :icon="reasonNote.icon"
+              :title="reasonNote.title"
+              :description="reasonNote.description"
+              data-testid="import-window"
             />
             <UFormField
               v-if="renews"

@@ -120,7 +120,7 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
       return route.fulfill({ json: nearbyPlaces })
     }
     // The page's own data: one active version (these tabs are live, not part of a version).
-    if (path.endsWith('/versions')) return route.fulfill({ json: { items: [VERSION], can_start_draft: { head_office: false, branch: false } } })
+    if (path.endsWith('/versions')) return route.fulfill({ json: { items: [VERSION], can_start_draft: { head_office: true, branch: true } } })
     if (path.endsWith(`/versions/${VERSION.code}`)) return route.fulfill({ json: VERSION })
     if (path.endsWith('/weather/read')) {
       weatherStatus = { ...weatherStatus, polled_at: null }
@@ -604,20 +604,17 @@ test('Past disasters and Emergency places are live tabs of RA configuration, aft
   // The page's own tabs (the open-pages bar above has tabs too).
   await expect(page.getByRole('main').getByRole('tab')).toHaveText([
     'Versions', 'Hazards and guides', 'Sign-off steps', 'Statements and notes', 'Divisions', 'Reminders and escalation',
-    'Assessment period', 'Team diagrams', 'Access scope', 'Past disasters', 'Emergency places', 'Changes',
+    'Assessment windows', 'Team diagrams', 'Access scope', 'Past disasters', 'Emergency places', 'Changes',
   ])
   await expect(page.getByRole('tab', { name: 'Past disasters' })).toHaveAttribute('aria-selected', 'true')
-  // Live and the same for RA and RA Branch: no version picker, no module picker, no draft buttons.
+  // Live: the module picker and version bar are shown as on every tab, with the live note.
   for (const tab of ['past-disasters', 'emergency-places']) {
     await page.goto(`/admin/ra-config?tab=${tab}`)
-    await expect(page.getByRole('tab', { selected: true })).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByRole('combobox', { name: 'Version' })).toHaveCount(0)
-    await expect(page.getByRole('combobox', { name: 'Module' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Start draft' })).toHaveCount(0)
+    await expect(page.getByTestId('live-note')).toContainText('These settings are live: they apply at once and are not part of a version.', { timeout: 60_000 })
+    await expect(page.getByRole('combobox', { name: 'Version' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Module' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Start draft' })).toBeVisible()
   }
-  // Another RA configuration tab still has its module picker.
-  await page.goto('/admin/ra-config?tab=divisions')
-  await expect(page.getByRole('combobox', { name: 'Module' })).toBeVisible({ timeout: 60_000 })
 })
 
 test('old Sites configuration links to the moved tabs open them in RA configuration, keeping the query', async ({ page }) => {

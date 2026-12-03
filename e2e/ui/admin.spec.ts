@@ -496,7 +496,7 @@ test('the activity of the past disaster and emergency place settings links to RA
   const hrefs = await page.getByRole('table').getByRole('row').evaluateAll((rows) => rows.map((row) => row.querySelector('a[href^="/admin/"]')?.getAttribute('href')).filter(Boolean))
   expect(hrefs).toEqual([
     '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters',
-    '/admin/ra-config?tab=emergency-places', '/admin/sites-config?tab=earthquakes', '/admin/ra-config?tab=assessment-period',
+    '/admin/ra-config?tab=emergency-places', '/admin/sites-config?tab=earthquakes', '/admin/ra-config?tab=windows',
   ])
 })
 

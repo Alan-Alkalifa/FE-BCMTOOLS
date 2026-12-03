@@ -7,6 +7,8 @@
 const props = defineProps<{
   kind: RaKind
   diagram: RaDiagram
+  /** An assessment's configuration version: its charts. Else the active version's. */
+  versionCode?: string | null
   /** A small link-style button, for lists such as a disaster's affected places. */
   compact?: boolean
 }>()
@@ -16,7 +18,7 @@ const failed = ref(false)
 const loaded = ref(false)
 const text = computed(() => RA_DIAGRAMS[props.diagram])
 const kindLabel = computed(() => RA_MODULES[props.kind].title)
-const src = computed(() => raDiagramUrl(props.kind, props.diagram))
+const src = computed(() => raDiagramUrl(props.kind, props.diagram, undefined, props.versionCode))
 
 watch(open, (value) => {
   if (value) {

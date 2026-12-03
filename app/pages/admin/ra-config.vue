@@ -3,14 +3,15 @@ import type { RaConfigVersion } from '~/composables/useRaConfigAdmin'
 
 /**
  * Administration > RA configuration, like the SCCA one. RA and RA Branch each have versions of
- * their hazards and guides, sign-off role titles, statements and notes: one active, at most
- * one draft (a copy of the active one), the rest retired. Only the draft is edited; publishing
- * takes two people (one requests, another approves). Assessments keep their version.
- * The division list, the reminder rules, the assessment period (when New building and Annual
- * review RAs can be started, per module), the team diagrams, the access scope, the past disasters
- * and the emergency places are live, not part of a version (the last two are the same for RA and
- * RA Branch). Disaster or incident per hazard and the earthquakes are in Sites configuration;
- * old Sites configuration links to the past disasters and emergency places open the tabs here.
+ * their hazards and guides, sign-off steps, statements and notes, divisions, team diagrams and
+ * assessment windows: one active, at most one draft (a copy of the active one), the rest
+ * retired. Only the draft is edited; publishing takes two people (one requests, another
+ * approves). Assessments keep their version.
+ * The reminder rules, the access scope, the past disasters and the emergency places are live,
+ * not part of a version (the last two are the same for RA and RA Branch). Every tab shows the
+ * module and the version bar, so a draft can be started or published from any of them. Disaster
+ * or incident per hazard and the earthquakes are in Sites configuration; old Sites
+ * configuration links to the past disasters and emergency places open the tabs here.
  */
 definePageMeta({ permission: 'ra.config.view' })
 
@@ -20,15 +21,15 @@ const toast = useToast()
 const confirm = useConfirm()
 const { can } = useAuth()
 
-const TABS = ['versions', 'hazards', 'steps', 'texts', 'divisions', 'reminders', 'assessment-period', 'diagrams', 'access', 'past-disasters', 'emergency-places', 'changes'] as const
+const TABS = ['versions', 'hazards', 'steps', 'texts', 'divisions', 'reminders', 'windows', 'diagrams', 'access', 'past-disasters', 'emergency-places', 'changes'] as const
 type Tab = (typeof TABS)[number]
-/** Tabs that edit live rules rather than a version. */
-const LIVE: Tab[] = ['divisions', 'reminders', 'assessment-period', 'diagrams', 'access', 'past-disasters', 'emergency-places']
-/** Live tabs that are the same for RA and RA Branch: the module picker has nothing to choose. */
-const SHARED: Tab[] = ['past-disasters', 'emergency-places']
+/** Tabs that edit live settings rather than a version: the version picked doesn't change what
+ *  they edit, and they save at once. */
+const LIVE: Tab[] = ['reminders', 'access', 'past-disasters', 'emergency-places']
+/** Older names of tabs, still in links: Sign-off steps, and the former Assessment period. */
+const RENAMED: Record<string, Tab> = { 'roles': 'steps', 'assessment-period': 'windows' }
 const tab = computed<Tab>({
-  // ?tab=roles is the older name of the Sign-off steps tab.
-  get: () => (route.query.tab === 'roles' ? 'steps' : TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'versions'),
+  get: () => RENAMED[route.query.tab as string] ?? (TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'versions'),
   set: (value) => router.replace({ query: { ...route.query, tab: value === 'versions' ? undefined : value } }),
 })
 const tabItems = [
@@ -38,7 +39,7 @@ const tabItems = [
   { label: 'Statements and notes', value: 'texts', icon: 'i-lucide-text-quote', slot: 'texts' },
   { label: 'Divisions', value: 'divisions', icon: 'i-lucide-building-2', slot: 'divisions' },
   { label: 'Reminders and escalation', value: 'reminders', icon: 'i-lucide-bell-ring', slot: 'reminders' },
-  { label: 'Assessment period', value: 'assessment-period', icon: 'i-lucide-calendar-range', slot: 'assessment-period' },
+  { label: 'Assessment windows', value: 'windows', icon: 'i-lucide-calendar-range', slot: 'windows' },
   { label: 'Team diagrams', value: 'diagrams', icon: 'i-lucide-network', slot: 'diagrams' },
   { label: 'Access scope', value: 'access', icon: 'i-lucide-shield-check', slot: 'access' },
   { label: 'Past disasters', value: 'past-disasters', icon: 'i-lucide-history', slot: 'past-disasters' },
@@ -88,7 +89,14 @@ function onSaved(saved: RaConfigVersion) {
   current.data.value = saved
   void versions.refresh()
   // The assessment pages read the configuration: drop their cached copy.
-  clearNuxtData((key) => key.startsWith('ra-formula-') || key === 'ra-building-types')
+  clearNuxtData((key) => key.startsWith('ra-formula-') || key.startsWith('ra-divisions') || key.startsWith('ra-windows-current') || key === 'ra-building-types')
+}
+
+/** A division or chart of the draft changed: read the version again (its problems, and a
+ *  publish request an edit withdraws). */
+async function onChanged() {
+  await current.refresh()
+  void versions.refresh()
 }
 
 const busy = ref<string | null>(null)
@@ -111,7 +119,7 @@ const kindTitle = computed(() => (kind.value === 'branch' ? 'RA Branch' : 'RA HO
 async function startDraft() {
   const ok = await confirm({
     title: `Start a draft ${kindTitle.value} version?`,
-    description: `The draft starts as a copy of ${activeCode.value}: hazards and guides, sign-off steps, statements and notes. Assessments keep using ${activeCode.value} until the draft is published.`,
+    description: `The draft starts as a copy of ${activeCode.value}: hazards and guides, sign-off steps, statements and notes, divisions, team diagrams and assessment windows. Assessments keep using ${activeCode.value} until the draft is published.`,
     confirmLabel: 'Start draft',
   })
   if (!ok) return
@@ -169,67 +177,64 @@ async function discard() {
   <AppPage
     title="RA configuration"
     icon="i-lucide-file-cog"
-    description="The RA and RA Branch hazards and guides, sign-off steps, statements and notes by version. Also the default and fixed signers, the division list, the reminder rules, the assessment period, the team diagrams, the access scope, the past disasters and the emergency places."
+    description="The RA and RA Branch hazards and guides, sign-off steps, statements and notes, divisions, team diagrams and assessment windows by version. Also the default and fixed signers, the reminder rules, the access scope, the past disasters and the emergency places."
     :crumbs="[{ label: 'Administration' }, { label: 'RA configuration' }]"
   >
     <template #actions>
       <USelect
-        v-if="!SHARED.includes(tab)"
         v-model="kind"
         :items="kindItems"
         class="w-44"
         aria-label="Module"
       />
       <USelect
-        v-if="versionItems.length && !LIVE.includes(tab)"
+        v-if="versionItems.length"
         v-model="code"
         :items="versionItems"
         class="w-40"
         aria-label="Version"
       />
-      <template v-if="!LIVE.includes(tab)">
+      <UButton
+        v-if="canStartDraft"
+        icon="i-lucide-file-plus"
+        label="Start draft"
+        :loading="busy === 'start'"
+        @click="startDraft"
+      />
+      <template v-if="version?.status === 'draft'">
         <UButton
-          v-if="canStartDraft"
-          icon="i-lucide-file-plus"
-          label="Start draft"
-          :loading="busy === 'start'"
-          @click="startDraft"
+          v-if="version.can.discard"
+          color="error"
+          variant="soft"
+          icon="i-lucide-trash-2"
+          label="Discard draft"
+          :loading="busy === 'discard'"
+          @click="discard"
         />
-        <template v-if="version?.status === 'draft'">
-          <UButton
-            v-if="version.can.discard"
-            color="error"
-            variant="soft"
-            icon="i-lucide-trash-2"
-            label="Discard draft"
-            :loading="busy === 'discard'"
-            @click="discard"
-          />
-          <UButton
-            v-if="version.can.withdraw_request"
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-undo-2"
-            label="Withdraw request"
-            :loading="busy === 'withdraw'"
-            @click="withdraw"
-          />
-          <UButton
-            v-if="version.can.request_publish"
-            icon="i-lucide-send"
-            label="Request publish"
-            :disabled="version.problems.length > 0"
-            :loading="busy === 'request'"
-            @click="requestPublish"
-          />
-          <UButton
-            v-if="version.can.publish"
-            icon="i-lucide-badge-check"
-            :label="`Publish ${version.code}`"
-            :loading="busy === 'publish'"
-            @click="publish"
-          />
-        </template>
+        <UButton
+          v-if="version.can.withdraw_request"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-undo-2"
+          label="Withdraw request"
+          :loading="busy === 'withdraw'"
+          @click="withdraw"
+        />
+        <UButton
+          v-if="version.can.request_publish"
+          icon="i-lucide-send"
+          label="Request publish"
+          :disabled="version.problems.length > 0"
+          :loading="busy === 'request'"
+          @click="requestPublish"
+        />
+        <UButton
+          v-if="version.can.publish"
+          icon="i-lucide-badge-check"
+          :label="`Publish ${version.code}`"
+          :loading="busy === 'publish'"
+          @click="publish"
+        />
       </template>
     </template>
 
@@ -260,7 +265,16 @@ async function discard() {
     </UAlert>
 
     <template v-else-if="version">
-      <template v-if="!LIVE.includes(tab)">
+      <UAlert
+        v-if="LIVE.includes(tab)"
+        class="mb-6"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-zap"
+        title="These settings are live: they apply at once and are not part of a version."
+        data-testid="live-note"
+      />
+      <template v-if="!LIVE.includes(tab) || version.status === 'draft'">
         <UAlert
           v-if="version.status === 'draft' && version.requested_by"
           class="mb-6"
@@ -339,21 +353,27 @@ async function discard() {
           />
         </template>
         <template #divisions>
-          <AdminRaConfigDivisions class="mt-4" />
+          <AdminRaConfigDivisions
+            class="mt-4"
+            :version="version"
+            @changed="onChanged"
+          />
         </template>
         <template #reminders>
           <AdminRaConfigReminders class="mt-4" />
         </template>
-        <template #assessment-period>
-          <AdminRaConfigAssessmentPeriod
+        <template #windows>
+          <AdminRaConfigWindows
             class="mt-4"
-            :kind="kind"
+            :version="version"
+            @saved="onSaved"
           />
         </template>
         <template #diagrams>
           <AdminRaConfigDiagrams
             class="mt-4"
-            :kind="kind"
+            :version="version"
+            @changed="onChanged"
           />
         </template>
         <template #access>

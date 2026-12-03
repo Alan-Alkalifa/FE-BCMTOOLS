@@ -532,10 +532,13 @@ export const RA_DIAGRAMS = {
 } as const
 export type RaDiagram = keyof typeof RA_DIAGRAMS
 
-/** The chart image; `version` (from RA configuration) skips a cached copy after a change. */
-export function raDiagramUrl(kind: RaKind, diagram: RaDiagram, version?: string) {
+/** The chart image of the module's active version, or of `versionCode` (an assessment's, or a
+ *  draft's in RA configuration). `hash` (from RA configuration) skips a cached copy after a
+ *  change. */
+export function raDiagramUrl(kind: RaKind, diagram: RaDiagram, hash?: string, versionCode?: string | null) {
   const query = new URLSearchParams({ kind })
-  if (version) query.set('v', version)
+  if (versionCode) query.set('version', versionCode)
+  if (hash) query.set('v', hash)
   return `/api/ra/diagrams/${diagram}?${query}`
 }
 
@@ -796,16 +799,6 @@ export function raHyspaceFloorShown(value: string | null | undefined) {
 export function raHyspaceFloorStored(value: string | null | undefined) {
   const floor = raHyspaceFloorShown(value)
   return floor ? `${RA_HYSPACE_FLOOR_WORD} ${floor}` : ''
-}
-
-/** Whether the assessment period (RA configuration > Assessment period) keeps this reason from
- *  being started now: a New building or an Annual review while it is closed. A Structural change
- *  never is. */
-export function raReasonClosed(
-  period: { open: boolean, limited_reasons: readonly string[] } | null | undefined,
-  reason: string | null | undefined,
-) {
-  return !!period && !period.open && !!reason && period.limited_reasons.includes(reason)
 }
 
 /** Like SCCA's System change: the renewal date is picked (at most one configured period after the

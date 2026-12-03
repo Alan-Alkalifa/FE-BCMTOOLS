@@ -565,6 +565,10 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   gdacs_settings_updated: { label: 'GDACS settings saved', icon: 'i-lucide-triangle-alert', tone: 'neutral' },
   nearby_emergency_settings_updated: { label: 'Nearby emergency places settings saved', icon: 'i-lucide-hospital', tone: 'neutral' },
   assessment_period_updated: { label: 'Assessment period saved', icon: 'i-lucide-calendar-range', tone: 'neutral' },
+  window_exception_granted: { label: 'Window exception granted', icon: 'i-lucide-calendar-clock', tone: 'primary' },
+  window_exception_changed: { label: 'Window exception changed', icon: 'i-lucide-pencil', tone: 'neutral' },
+  window_exception_revoked: { label: 'Window exception revoked', icon: 'i-lucide-ban', tone: 'warning' },
+  window_transition: { label: 'Drafts given a last day (assessment windows)', icon: 'i-lucide-calendar-range', tone: 'neutral' },
   config_draft_started: { label: 'Configuration draft started', icon: 'i-lucide-file-plus', tone: 'primary' },
   config_changed: { label: 'Configuration changed', icon: 'i-lucide-file-cog', tone: 'neutral' },
   config_publish_requested: { label: 'Configuration publish requested', icon: 'i-lucide-send', tone: 'info' },
@@ -638,12 +642,19 @@ export function raActivityRecord(row: AuditEvent): { label: string, ref: string 
     return { label: 'RA configuration', ref: null, to: `/admin/ra-config?tab=diagrams${kind ? `&kind=${kind}` : ''}` }
   }
   const action = row.event.replace(/^ra\./, '')
+  if (action.startsWith('window_exception_')) {
+    const kind = detail.kind === 'branch' ? 'branch' : 'head_office'
+    const place = (detail.location_name as string | undefined) ?? RA_MODULES[kind].location.single
+    return { label: place, ref: (detail.location_code as string | undefined) ?? null, to: raWindowExceptionsPath(kind) }
+  }
   const sitesTab = SITES_CONFIG_EVENTS[action]
   if (sitesTab) return { label: 'Sites configuration', ref: null, to: `${SITES_CONFIG_PATH}?tab=${sitesTab}` }
+  // The former assessment period was per module: its events open the module's windows.
+  if (action === 'assessment_period_updated') {
+    return { label: 'RA configuration', ref: null, to: `${RA_CONFIG_PATH}?tab=windows${detail.kind === 'branch' ? '&kind=branch' : ''}` }
+  }
   const raTab = RA_CONFIG_LIVE_EVENTS[action]
-  // The assessment period is per module: a branch's event opens the branch's.
-  const moduleQuery = raTab === 'assessment-period' && detail.kind === 'branch' ? '&kind=branch' : ''
-  return { label: 'RA configuration', ref: null, to: raTab ? `${RA_CONFIG_PATH}?tab=${raTab}${moduleQuery}` : null }
+  return { label: 'RA configuration', ref: null, to: raTab ? `${RA_CONFIG_PATH}?tab=${raTab}` : null }
 }
 
 /** RA activity events about Sites configuration, with the tab they changed. */
@@ -653,8 +664,7 @@ const SITES_CONFIG_EVENTS: Record<string, SitesConfigTab> = {
 }
 
 /** RA activity events about the live settings that moved to RA configuration, with their tab. */
-const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places' | 'assessment-period'> = {
-  assessment_period_updated: 'assessment-period',
+const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places'> = {
   dibi_settings_updated: 'past-disasters',
   dibi_imported: 'past-disasters',
   outbreak_settings_updated: 'past-disasters',
@@ -690,6 +700,13 @@ export function raActivityDetail(row: AuditEvent): string {
     if (typeof detail[key] === 'string' && detail[key]) parts.push(`“${detail[key]}”`)
   }
   if (action === 'settings_updated' && detail.changed && typeof detail.changed === 'object') parts.push(`Changed ${Object.keys(detail.changed).map(raField).join(', ')}`)
+  if (action.startsWith('window_exception_')) {
+    parts.push(`${RA_MODULES[detail.kind === 'branch' ? 'branch' : 'head_office'].title}: ${detail.reason_label ?? detail.reason ?? ''}`)
+    if (typeof detail.ends_on === 'string') parts.push(`open until ${formatDate(detail.ends_on)}`)
+  }
+  if (action === 'window_transition' && typeof detail.drafts === 'number') {
+    parts.push(`${detail.drafts} ${detail.drafts === 1 ? 'draft' : 'drafts'} may change until ${formatDate(detail.until as string)}`)
+  }
   if (action === 'assessment_period_updated' && detail.changed && typeof detail.changed === 'object') {
     parts.push(`${RA_MODULES[detail.kind === 'branch' ? 'branch' : 'head_office'].title}: changed ${Object.keys(detail.changed).map(raField).join(', ')}`)
   }

@@ -2,8 +2,9 @@ import type { RaCrisisType, RaDivision, RaDivisionInput, RaFormula, RaSignoffSte
 
 /**
  * Administration > RA configuration, like the SCCA one: versions per kind (RA and RA Branch)
- * with the hazards and guides, sign-off steps, statements and notes; the live default and fixed
- * signers, the division list and the reminder rules (live, not versioned).
+ * with the hazards and guides, sign-off steps, statements and notes, divisions, team diagrams
+ * and assessment windows; the live default and fixed signers, the reminder rules, the access
+ * scope and the past disasters and emergency places (not versioned).
  */
 export interface RaConfigVersionMeta {
   id: number
@@ -34,6 +35,10 @@ export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVers
   stored_texts: Record<RaConfigTextField, string | null>
   default_texts: Partial<Record<RaConfigTextField, string>>
   default_steps: RaSignoffStep[]
+  /** The reasons for assessment, when each can be started, and the assessment windows. */
+  reasons: { code: string, label: string }[]
+  availability: Record<string, WindowAvailability>
+  windows: ConfigWindow[]
   problems: string[]
   can: { edit: boolean, request_publish: boolean, withdraw_request: boolean, publish: boolean, discard: boolean }
 }
@@ -98,6 +103,8 @@ export interface RaDiagramInfo {
   width: number
   height: number
   size: number
+  /** The configuration version that holds it. */
+  version_code: string | null
   /** Changes with the image. */
   version: string
   updated_at: string | null
@@ -141,21 +148,24 @@ export const raConfigApi = {
   requestPublish: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/request-publish'), { method: 'POST' }),
   withdrawRequest: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/withdraw-request'), { method: 'POST' }),
   publish: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/publish'), { method: 'POST' }),
-  divisions: () => $fetch<{ items: RaDivision[] }>(`${BASE}/divisions`),
-  createDivision: (body: RaDivisionInput) => $fetch<RaDivision>(`${BASE}/divisions`, { method: 'POST', body }),
-  updateDivision: (id: number, body: Partial<RaDivisionInput> & { is_active?: boolean }) =>
-    $fetch<RaDivision>(`${BASE}/divisions/${id}`, { method: 'PATCH', body }),
-  deleteDivision: (id: number) => $fetch(`${BASE}/divisions/${id}`, { method: 'DELETE' }),
+  setWindows: (version: RaVersionRef, body: { windows: ConfigWindow[], availability: Record<string, WindowAvailability> }) =>
+    $fetch<RaConfigVersion>(at(version, '/windows'), { method: 'PUT', body }),
+  divisions: (version: RaVersionRef) => $fetch<{ items: RaDivision[] }>(at(version, '/divisions')),
+  createDivision: (version: RaVersionRef, body: RaDivisionInput) =>
+    $fetch<RaDivision>(at(version, '/divisions'), { method: 'POST', body }),
+  updateDivision: (version: RaVersionRef, id: number, body: Partial<RaDivisionInput> & { is_active?: boolean }) =>
+    $fetch<RaDivision>(at(version, `/divisions/${id}`), { method: 'PATCH', body }),
+  deleteDivision: (version: RaVersionRef, id: number) => $fetch(at(version, `/divisions/${id}`), { method: 'DELETE' }),
   settings: () => $fetch<RaSettings>(`${BASE}/settings`),
   saveSettings: (body: RaSettings) => $fetch<RaSettings>(`${BASE}/settings`, { method: 'PUT', body }),
-  diagrams: (kind: RaKind) => $fetch<{ items: RaDiagramInfo[] }>(`${BASE}/diagrams?kind=${kind}`),
-  uploadDiagram: (kind: RaKind, diagram: RaDiagram, file: File) => {
+  diagrams: (version: RaVersionRef) => $fetch<{ items: RaDiagramInfo[] }>(at(version, '/diagrams')),
+  uploadDiagram: (version: RaVersionRef, diagram: RaDiagram, file: File) => {
     const body = new FormData()
     body.append('file', file)
-    return $fetch<RaDiagramInfo>(`${BASE}/diagrams/${diagram}?kind=${kind}`, { method: 'PUT', body })
+    return $fetch<RaDiagramInfo>(at(version, `/diagrams/${diagram}`), { method: 'PUT', body })
   },
-  resetDiagram: (kind: RaKind, diagram: RaDiagram) =>
-    $fetch<RaDiagramInfo>(`${BASE}/diagrams/${diagram}?kind=${kind}`, { method: 'DELETE' }),
+  resetDiagram: (version: RaVersionRef, diagram: RaDiagram) =>
+    $fetch<RaDiagramInfo>(at(version, `/diagrams/${diagram}`), { method: 'DELETE' }),
 }
 
 function copy<T>(value: T): T {
@@ -679,55 +689,4 @@ export const raLiveSourcesApi = {
   readGdacs: () => $fetch<RaGdacsStatus>(`${BASE}/gdacs/read`, { method: 'POST' }),
   waqi: () => $fetch<RaWaqiSettings>(`${BASE}/waqi`),
   saveWaqi: (body: RaWaqiSettingsInput) => $fetch<RaWaqiSettings>(`${BASE}/waqi`, { method: 'PUT', body }),
-}
-
-// --- RA configuration > Assessment period (live, per module) -------------------------------------
-
-export type RaPeriodMode = 'dates' | 'quarters'
-
-/** One period of the Dates setting: its first and last day, both included. */
-export interface RaPeriodDates {
-  start_date: string | null
-  end_date: string | null
-}
-
-/** What is saved for a module: off by default; Dates (one or more periods, repeating every
- *  year or once) or Quarters (1 to 4, every year). The branch may follow the head office. */
-export interface RaAssessmentPeriodInput {
-  limit: boolean
-  mode: RaPeriodMode
-  periods: RaPeriodDates[]
-  repeat_yearly: boolean
-  quarters: number[]
-  same_as_head_office?: boolean | null
-}
-
-export interface RaPeriodPreview {
-  /** "Open now until 31 Dec 2026", "Closed now. Opens on 1 Oct 2027 (until 31 Dec 2027)". */
-  text: string
-  limited: boolean
-  open: boolean
-  until: string | null
-  next_opens: string | null
-  next_until: string | null
-  /** The next three open periods that have not ended. */
-  upcoming: { start: string, end: string }[]
-}
-
-export interface RaAssessmentPeriodSettings extends RaAssessmentPeriodInput {
-  kind: RaKind
-  /** The module whose setting applies (a branch that follows the head office: head_office). */
-  effective_kind: RaKind
-  preview: RaPeriodPreview
-  updated_at: string | null
-  updated_by: string | null
-}
-
-export const raAssessmentPeriodApi = {
-  get: (kind: RaKind) => $fetch<RaAssessmentPeriodSettings>(`${BASE}/assessment-period`, { query: { kind } }),
-  save: (kind: RaKind, body: RaAssessmentPeriodInput) =>
-    $fetch<RaAssessmentPeriodSettings>(`${BASE}/assessment-period`, { method: 'PUT', query: { kind }, body }),
-  /** The preview of what is typed, from the server; nothing is saved. */
-  preview: (kind: RaKind, body: RaAssessmentPeriodInput) =>
-    $fetch<RaPeriodPreview & { text: string }>(`${BASE}/assessment-period/preview`, { method: 'POST', query: { kind }, body }),
 }

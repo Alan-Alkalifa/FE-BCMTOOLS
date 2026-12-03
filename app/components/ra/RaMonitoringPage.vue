@@ -398,10 +398,9 @@ async function generate(rows: RaMonitorLocation[]) {
   await Promise.all([renewals.refresh(), overview.refresh()])
 }
 
-/** Outside the assessment period (RA configuration > Assessment period) an Annual review can't
- *  be generated: the actions are disabled and say when it opens. */
-const { data: assessmentPeriod } = useRaAssessmentPeriod(() => ra.value.kind)
-const generateClosed = computed(() => raReasonClosed(assessmentPeriod.value, 'annual_review'))
+/** The Annual review window bar (only when Annual review is Windows only). */
+const annualWindow = computed(() => windowRenewalBar(renewals.data.value?.window, ra.value.location.lowerPlural))
+const annualClosed = computed(() => annualWindow.value?.color === 'warning')
 
 function renewalActions(row: RaMonitorLocation): DropdownMenuItem[] {
   return [
@@ -420,8 +419,8 @@ function renewalActions(row: RaMonitorLocation): DropdownMenuItem[] {
     {
       label: 'Generate annual review',
       icon: 'i-lucide-file-plus-2',
-      disabled: !row.can_generate || generateClosed.value,
-      description: generateClosed.value ? assessmentPeriod.value?.reason_note ?? undefined : undefined,
+      disabled: !row.can_generate,
+      description: row.window_problem ?? undefined,
       onSelect: () => generate([row]),
     },
   ]
@@ -701,40 +700,32 @@ function record(id: number) {
             :active="bucket === card.bucket"
           />
         </div>
+        <UAlert
+          v-if="annualWindow"
+          class="mt-4"
+          :color="annualWindow.color"
+          variant="subtle"
+          :icon="annualWindow.icon"
+          :title="annualWindow.title"
+          :description="annualWindow.description"
+          data-testid="annual-window"
+        />
         <UCard
           class="mt-4"
           :ui="{ body: 'p-0 sm:p-0' }"
         >
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
-            <div class="space-y-1">
-              <p class="text-sm text-muted">
-                {{ bucket ? `${raRenewalBucket[bucket].label}, soonest first.` : 'Overdue and due within 90 days, soonest first.' }}
-              </p>
-              <p
-                v-if="generateClosed"
-                class="flex items-start gap-2 text-sm text-muted"
-                data-testid="generate-period-closed"
-              >
-                <UIcon
-                  name="i-lucide-calendar-x"
-                  class="mt-0.5 size-4 shrink-0"
-                />
-                <span>{{ assessmentPeriod?.message }}</span>
-              </p>
-            </div>
+            <p class="text-sm text-muted">
+              {{ bucket ? `${raRenewalBucket[bucket].label}, soonest first.` : 'Overdue and due within 90 days, soonest first.' }}
+            </p>
             <div class="flex flex-wrap gap-2">
-              <UTooltip
-                v-if="selectable.length"
-                :text="generateClosed ? assessmentPeriod?.message ?? undefined : undefined"
-                :disabled="!generateClosed"
-              >
-                <UButton
-                  icon="i-lucide-file-plus-2"
-                  :label="`Generate annual review (${selectedRows.length})`"
-                  :disabled="!selectedRows.length || generateClosed"
-                  @click="generate(selectedRows)"
-                />
-              </UTooltip>
+              <UButton
+                v-if="selectable.length || annualClosed"
+                icon="i-lucide-file-plus-2"
+                :label="`Generate annual review (${selectedRows.length})`"
+                :disabled="!selectedRows.length"
+                @click="generate(selectedRows)"
+              />
               <UButton
                 :to="raExportUrl('renewals', filters)"
                 external

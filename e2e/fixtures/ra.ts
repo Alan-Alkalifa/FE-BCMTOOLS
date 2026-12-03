@@ -291,6 +291,8 @@ function setStatus(assessment: MockAssessment, status: string, role: string | nu
 }
 
 export interface RaMockLog {
+  /** `mockRa`'s `renewals` option, for the Monitoring mock. */
+  renewals?: { window: Record<string, unknown>, problem: string | null }
   ratings: unknown[][]
   /** Bodies of POST /api/ra/assessments and /api/ra/locations. */
   created: Record<string, unknown>[]
@@ -363,29 +365,37 @@ export const REGION_DIRECTORY = [
   },
 ]
 
-/** GET /api/ra/assessment-period: no limit (the default), the period running, and closed. */
-export const PERIOD_OPEN = {
-  kind: 'head_office', limited: false, open: true, until: null, next_opens: null, next_until: null, upcoming: [],
-  line: null, message: null, reason_note: null, limited_reasons: ['new_building', 'annual_review'],
+const RA_REASON_NAMES = { new_building: 'New building', annual_review: 'Annual review', structural_change: 'Structural change' }
+
+/** GET /api/ra/windows/current: every reason open all year (the default), changed per reason
+ *  by `overrides`. */
+export function raWindowsCurrent(overrides: Partial<Record<keyof typeof RA_REASON_NAMES, Record<string, unknown>>> = {}, kind = 'head_office') {
+  return {
+    today: '2026-12-03',
+    kind,
+    reasons: (Object.keys(RA_REASON_NAMES) as (keyof typeof RA_REASON_NAMES)[]).map((code) => ({
+      code, label: RA_REASON_NAMES[code], availability: 'all_year', open: true, window: null, next_window: null, ...overrides[code],
+    })),
+  }
 }
-export const PERIOD_RUNNING = {
-  ...PERIOD_OPEN, limited: true, until: '2026-12-31', next_opens: '2027-10-01', next_until: '2027-12-31',
-  upcoming: [{ start: '2026-10-01', end: '2026-12-31' }, { start: '2027-10-01', end: '2027-12-31' }],
-  line: 'The assessment period is open until 31 Dec 2026.',
-}
-export const PERIOD_CLOSED = {
-  ...PERIOD_OPEN, limited: true, open: false, next_opens: '2026-10-01', next_until: '2026-12-31',
-  upcoming: [{ start: '2026-10-01', end: '2026-12-31' }],
-  line: 'The assessment period is closed. New building and Annual review open on 1 Oct 2026.',
-  message: 'The assessment period for New building and Annual review is closed. It opens on 1 Oct 2026.',
-  reason_note: 'Opens on 1 Oct 2026',
+
+/** The reasons, availability and windows of an RA configuration version, as the API sends them. */
+export const RA_VERSION_WINDOWS = {
+  reasons: Object.entries(RA_REASON_NAMES).map(([code, label]) => ({ code, label })),
+  availability: { new_building: 'all_year', annual_review: 'all_year', structural_change: 'all_year' } as Record<string, string>,
+  windows: [] as Record<string, unknown>[],
 }
 
 export async function mockRa(
   page: Page,
   options: {
-    /** The assessment period the pages read (default: no limit). */
-    period?: typeof PERIOD_OPEN
+    /** The assessment windows today (default: every reason open all year). */
+    windows?: ReturnType<typeof raWindowsCurrent>
+    /** Fields put on the RA records, e.g. its window state. */
+    record?: Record<string, unknown>
+    /** Renewals while Annual review is Windows only: the window bar, and why the building that
+     *  can otherwise be generated can't (null: it can). */
+    renewals?: { window: Record<string, unknown>, problem: string | null }
     /** The assessments already have a sign-off history (submitted, returned, approved). */
     history?: boolean
     locationInUse?: boolean
@@ -450,9 +460,14 @@ export async function mockRa(
     assessment.can_approve = false
   }
   actForSigner(current)
+  if (options.record) {
+    Object.assign(current, options.record)
+    Object.assign(branchCurrent, options.record)
+  }
+  log.renewals = options.renewals
   await signIn(page, options.permissions ? { permissions: options.permissions } : {})
-  await page.route(/\/api\/ra\/assessment-period/, (route) => route.fulfill({
-    json: { ...(options.period ?? PERIOD_OPEN), kind: new URL(route.request().url()).searchParams.get('kind') ?? 'head_office' },
+  await page.route(/\/api\/ra\/windows\/current/, (route) => route.fulfill({
+    json: { ...(options.windows ?? raWindowsCurrent()), kind: new URL(route.request().url()).searchParams.get('kind') ?? 'head_office' },
   }))
   await page.route('**/api/tasks/summary', (route) => route.fulfill({ json: { modules: [] } }))
   await page.route('**/api/ra/regions', (route) => route.fulfill({ json: { items: options.regions ? REGION_DIRECTORY : [] } }))
@@ -963,11 +978,12 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
       })
     } else if (name === 'monitoring/renewals') {
       // Griya's renewal is a draft already; Menara's can be generated.
+      const problem = log.renewals?.problem ?? null
       const rows = [
         { ...locations[0], renewal_status: 'draft', can_generate: false },
-        { ...renewable(branch), renewal_status: 'not_started', can_generate: true },
+        { ...renewable(branch), renewal_status: 'not_started', can_generate: !problem, window_problem: problem },
       ]
-      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, later: 0 }, contributor_levels: ['D-2'] }) })
+      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, later: 0 }, contributor_levels: ['D-2'], window: log.renewals?.window ?? null }) })
     } else if (name === 'renewals/contributors') {
       await route.fulfill({ json: { levels: ['D-2'], items: [{ id: 7, display_name: 'Sari Dewi', email: 'sari.dewi@example.co.id', job_title: null, division: null, directorate: 'FIN', org_level: 'D-2' }, { id: 8, display_name: 'Dede Kurnia', email: 'dede@example.co.id', job_title: null, division: null, directorate: 'OPS', org_level: 'D-2' }] } })
     } else if (name === 'renewals/generate') {

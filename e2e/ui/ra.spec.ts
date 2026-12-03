@@ -889,25 +889,19 @@ test('adding a division takes its MTD and critical rating from the division list
   expect(Object.keys(sent[0]!)).not.toContain('critical_rating')
 })
 
-test('a division that is not listed yet is added with its MTD and rating', async ({ page }) => {
+test('a division that is not listed is not added from the building: BCM adds it in a draft', async ({ page }) => {
   const log = await mockRa(page)
   await page.goto('/admin/buildings/1?tab=occupants')
   await page.getByRole('button', { name: 'Add division' }).click({ timeout: 60_000 })
   const dialog = page.getByRole('dialog', { name: 'Add division' })
+  await expect(dialog.getByText('BCM adds divisions in RA configuration.', { exact: false })).toBeVisible()
   await dialog.getByRole('button', { name: 'Division name' }).click()
   await page.keyboard.type('Treasury Operations')
-  await page.getByRole('option', { name: /Treasury Operations/ }).click()
+  await expect(page.getByRole('option', { name: /Treasury Operations/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await dialog.getByRole('button', { name: 'Add division' }).click()
-  await expect(dialog.getByText('Choose its critical rating.')).toBeVisible()
-  await dialog.getByLabel('Critical rating', { exact: true }).click()
-  await page.getByRole('option', { name: 'Important', exact: true }).click()
-  // The MTD band of the rating is suggested.
-  await expect(dialog.getByLabel('MTD', { exact: true })).toContainText('12-24 hours')
-  await dialog.getByRole('button', { name: 'Add division' }).click()
-  await expect(page.getByText('Division added').first()).toBeVisible()
-  expect(log.created.at(-1)).toEqual({ division: { name: 'Treasury Operations', mtd: '12-24 hours', critical_rating: 'Important' } })
-  const sent = log.lists.occupants?.[0]?.occupants as Record<string, unknown>[]
-  expect(sent.at(-1)).toMatchObject({ division_id: 202, unit_name: 'Treasury Operations', mtd: '12-24 hours' })
+  await expect(dialog.getByText('Pick the division.')).toBeVisible()
+  expect(log.lists.occupants).toBeUndefined()
 })
 
 test('the recovery team writes a role once for its people, takes notes and needs the role, name and mobile', async ({ page }) => {

@@ -184,18 +184,18 @@ const locationHelp = computed(() => {
 const detail = ref<RaLocationDetail | null>(null)
 /** Its most recent RA: the new one starts from it (team, ratings, signers), as SCCA copies. */
 const previous = computed<RaAssessmentSummary | null>(() => detail.value?.assessments[0] ?? null)
-/** Outside the assessment period (RA configuration > Assessment period) New building and Annual
- *  review can't be started: shown disabled, with when they open. A Structural change stays. */
-const { data: assessmentPeriod } = useRaAssessmentPeriod(() => ra.value.kind)
-const reasonItems = computed(() => RA_REASONS.map((reason) => {
-  const closed = raReasonClosed(assessmentPeriod.value, reason.value)
-  return {
-    label: reason.label,
-    value: reason.value,
-    disabled: closed,
-    description: closed ? assessmentPeriod.value?.reason_note ?? undefined : undefined,
-  }
-}))
+/** Assessment windows, as SCCA's: each reason says its window today. A closed one stays
+ *  selectable, because BCM Admin may have opened the building with a window exception (the API
+ *  checks). */
+const { data: windowsToday, refresh: refreshWindows } = useRaWindows(() => ra.value.kind)
+onActivated(() => refreshWindows())
+const reasonWindow = (code: string | null | undefined) => windowsToday.value?.reasons.find((row) => row.code === code)
+const reasonItems = computed(() => RA_REASONS.map((reason) => ({
+  label: reason.label,
+  value: reason.value,
+  description: windowReasonText(reasonWindow(reason.value)),
+})))
+const reasonNote = computed(() => windowReasonNote(reasonWindow(state.reason), ra.value.location.lower))
 /** The picked users copied from the previous RA, cleared again if the building changes. */
 const prefilled = ref<Partial<Record<Member, { user: RaUserRef, phone: string }>>>({})
 
@@ -500,6 +500,10 @@ async function onSubmit() {
         @click="importOpen = true"
       />
     </template>
+    <RaWindowStatus
+      class="mb-6 max-w-6xl"
+      closed-only
+    />
     <UForm
       ref="form"
       :schema="schema"
@@ -540,6 +544,16 @@ async function onSubmit() {
             aria-label="Reason for assessment"
           />
         </UFormField>
+        <UAlert
+          v-if="reasonNote"
+          class="mt-4"
+          :color="reasonNote.color"
+          variant="subtle"
+          :icon="reasonNote.icon"
+          :title="reasonNote.title"
+          :description="reasonNote.description"
+          data-testid="reason-window"
+        />
         <fieldset
           :disabled="noReason"
           class="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2"

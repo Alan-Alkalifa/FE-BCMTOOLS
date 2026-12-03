@@ -173,6 +173,8 @@ export interface RaWorkflow {
   awaiting_signer: RaUserRef | null
   can_edit: boolean
   can_submit: boolean
+  /** The assessment window or exception it was started under, or null. */
+  window?: RaWindowState | null
   /** False while the building stops it being submitted (inactive, rejected, or new and waiting
    *  for approval without a building approver step in its version); why in location_problem. */
   location_approved?: boolean
@@ -999,8 +1001,13 @@ export interface RaDivision {
 
 export type RaDivisionInput = Pick<RaDivision, 'name' | 'mtd' | 'critical_rating'>
 
-export function useRaDivisions() {
-  return useFetch<{ items: RaDivision[] }>('/api/ra/divisions', { key: 'ra-divisions', default: () => ({ items: [] }) })
+/** The divisions a module's buildings pick from: its active RA configuration's. */
+export function useRaDivisions(kind: MaybeRefOrGetter<RaKind>) {
+  return useFetch<{ items: RaDivision[] }>('/api/ra/divisions', {
+    key: computed(() => `ra-divisions-${toValue(kind)}`),
+    query: computed(() => ({ kind: toValue(kind) })),
+    default: () => ({ items: [] }),
+  })
 }
 
 /** Lookups derived from the formula: hazards by code, the risk matrix, guides per scale. */
@@ -1718,7 +1725,6 @@ export const raApi = {
   updateLocation: (id: number, body: RaLocationInput) =>
     $fetch<RaLocationDetail>(`${LOCATIONS}/${id}`, { method: 'PUT', body }),
   getLocation: (id: number) => $fetch<RaLocationDetail>(`${LOCATIONS}/${id}`),
-  createDivision: (body: RaDivisionInput) => $fetch<RaDivision>('/api/ra/divisions', { method: 'POST', body }),
   removeLocation: (id: number) => $fetch(`${LOCATIONS}/${id}`, { method: 'DELETE' }),
   approveLocation: (id: number, note: string | null) =>
     $fetch<RaLocationDetail>(`${LOCATIONS}/${id}/approve`, { method: 'POST', body: { note } }),
@@ -1824,6 +1830,8 @@ export interface RaMonitorLocation {
   renewal_status?: RaStatus | 'not_started'
   /** Renewals only: this user may generate its annual review (as SCCA's). */
   can_generate?: boolean
+  /** Renewals only: why the assessment windows keep it from being generated now. */
+  window_problem?: string | null
 }
 
 /** List > RA(s): one RA of a location, `current` (the latest final) or `replaced`. */
@@ -1943,7 +1951,7 @@ export function useRaOverview(filters: MaybeRefOrGetter<RaMonitoringFilters>) {
 }
 
 export function useRaRenewals(query: Paged<RaMonitoringFilters>) {
-  return useFetch<RaPage<RaMonitorLocation> & { counts?: Record<string, number>, contributor_levels?: string[] }>('/api/ra/monitoring/renewals', {
+  return useFetch<RaPage<RaMonitorLocation> & { counts?: Record<string, number>, contributor_levels?: string[], window?: ReasonWindow | null }>('/api/ra/monitoring/renewals', {
     key: computed(() => `/api/ra/monitoring/renewals-${JSON.stringify(toValue(query))}`),
     query: computed(() => toValue(query) as unknown as Record<string, unknown>),
   })
@@ -2114,33 +2122,6 @@ export interface RaBulkNudgeResult {
 /** BCM board > Send reminder (n). */
 export function raNudgeMany(assessmentIds: number[]) {
   return $fetch<RaBulkNudgeResult>('/api/ra/approvals/nudge', { method: 'POST', body: { assessment_ids: assessmentIds } })
-}
-
-/** GET /api/ra/assessment-period: whether New building and Annual review RAs can be started in
- *  a module now (RA configuration > Assessment period). `line` is the sentence above Manage,
- *  `reason_note` what a disabled reason says and `message` what the API answers (409) if it is
- *  started anyway. Nothing is limited (`limited` false, `open` true) until an administrator
- *  turns it on. */
-export interface RaAssessmentPeriod {
-  kind: RaKind
-  limited: boolean
-  open: boolean
-  until: string | null
-  next_opens: string | null
-  next_until: string | null
-  upcoming: { start: string, end: string }[]
-  line: string | null
-  message: string | null
-  reason_note: string | null
-  limited_reasons: string[]
-}
-
-/** The assessment period of a module. Asked again on every visit: it changes with the date. */
-export function useRaAssessmentPeriod(kind: MaybeRefOrGetter<RaKind>) {
-  return useFetch<RaAssessmentPeriod>('/api/ra/assessment-period', {
-    key: computed(() => `ra-assessment-period-${toValue(kind)}`),
-    query: computed(() => ({ kind: toValue(kind) })),
-  })
 }
 
 /** The Sign-off history as Excel (the card's Download (Excel)). */

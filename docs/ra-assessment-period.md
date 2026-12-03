@@ -1,5 +1,8 @@
 # RA: assessment period, capacity 0, Hyspace floor, sign-off history (2 Dec 2026)
 
+> The assessment period was replaced on 3 Dec 2026 by assessment windows:
+> see `docs/ra/assessment-windows-2026-12-03/`. The rest of this note still applies.
+
 | | |
 |---|---|
 | Assessment period | RA configuration > Assessment period (live tab, per module, off by default). Manage says whether it is open; New building and Annual review are disabled with their opening date outside it; Generate annual review is disabled; a Structural change and RAs already started go on |
