@@ -25,18 +25,6 @@ export function raRiskRank(level: RaLevel | 'na' | null) {
   return level ? RISK_RANK[level] : -1
 }
 
-/** How the existing mitigation moves a hazard from its gross to its residual level, in the
- *  level badges' colours. Null when only one of the two is not applicable. */
-export function raRiskChange(gross: RaLevel | 'na' | null, residual: RaLevel | 'na' | null) {
-  if (!gross || !residual || (gross === 'na') !== (residual === 'na')) return null
-  const levels = RISK_RANK[gross] - RISK_RANK[residual]
-  if (!levels) return { label: 'Same', color: 'neutral' as const, icon: 'i-lucide-equal' }
-  const by = `by ${Math.abs(levels)} ${Math.abs(levels) === 1 ? 'level' : 'levels'}`
-  return levels > 0
-    ? { label: `Lower ${by}`, color: 'info' as const, icon: 'i-lucide-arrow-down' }
-    : { label: `Higher ${by}`, color: 'error' as const, icon: 'i-lucide-arrow-up' }
-}
-
 /** Whether every hazard is rated without open issues (what submitting for sign-off needs). */
 export const raCompletion = defineStatusScale({
   complete: { label: 'Complete', color: 'success', icon: 'i-lucide-circle-check' },

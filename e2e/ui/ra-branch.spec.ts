@@ -52,7 +52,7 @@ test('a branch hazard is one risk on the branch matrix', async ({ page }) => {
   expect(Object.keys(sent)).not.toContain('residual_probability')
 })
 
-test('the branch Risk Assessment Matrix has only the residual risk, without a change', async ({ page }) => {
+test('the branch Risk Assessment Matrix has only the residual risk', async ({ page }) => {
   await mockRa(page)
   await page.goto(`${ASSESSMENT}?tab=summary`)
   await expect(page.getByRole('heading', { name: 'Risk Assessment Matrix' })).toBeVisible({ timeout: 60_000 })
@@ -73,7 +73,7 @@ test('the branch sign-off has the three branch roles, in order', async ({ page }
   const log = await mockRa(page)
   await page.goto(`${ASSESSMENT}?tab=signoff`)
   await expect(page.getByRole('heading', { name: 'Approved by' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText('Branch Manager (BM)')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Approved by Branch Manager (BM)' })).toBeVisible()
   await expect(page.getByText('Step 3 of 3')).toBeVisible()
   await expect(page.getByRole('heading', { name: /Acknowledged by/ })).toHaveCount(0)
 

@@ -44,6 +44,13 @@ async function typeZip(page: Page, zip: string) {
   await expect(page.getByRole('listbox')).toHaveCount(0)
 }
 
+/** A head office building needs its region (Sub Directorate) and Group. */
+const ORGANIZATION = { sub_directorate: 'General Services', org_group: 'Facilities', directorate: 'OPS' }
+async function pickOrganization(page: Page) {
+  await pick(page, 'Region', 'General Services')
+  await pick(page, 'Group of the region', 'Facilities')
+}
+
 async function nameAndAddress(page: Page) {
   await page.getByRole('textbox', { name: /Building name/ }).fill('Menara Sentraya')
   await page.getByRole('textbox', { name: /^Address/ }).fill('Jl. Iskandarsyah Raya')
@@ -62,7 +69,7 @@ test('a head office building picks its region and group, and the directorate fol
   for (const label of ['Directorate', 'Sub Directorate', 'Group']) {
     await expect(page.getByRole('textbox', { name: label, exact: true })).toBeDisabled()
   }
-  await expect(page.getByText('From the region.')).toHaveCount(3)
+  await expect(page.getByText('Autofilled from the form.')).toHaveCount(3)
 
   await pick(page, 'Region', 'General Services')
   await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('OPS')
@@ -146,6 +153,7 @@ test('province, city, district and zip code follow each other, and a change clea
   await pick(page, 'City', 'Kota Bandung')
   await pick(page, 'District', 'Bandung Wetan')
   await pick(page, 'Zip code', /^10330/)
+  await pickOrganization(page)
   await nameAndAddress(page)
   await page.getByRole('button', { name: 'Add building' }).click()
   await expect.poll(() => log.created.length).toBe(1)
@@ -180,7 +188,7 @@ test('a zip code typed first fills the places, and asks when it is in several di
 
 test('a saved address that is not in the list stays, with a hint to pick it', async ({ page }) => {
   await mocks(page)
-  await building(page, { province: 'DKI Jakarta', city: 'Jakarta Selatan', district: 'Setiabudi', zip_code: '12920', address: 'Jl. Sudirman' })
+  await building(page, { province: 'DKI Jakarta', city: 'Jakarta Selatan', district: 'Setiabudi', zip_code: '12920', address: 'Jl. Sudirman', ...ORGANIZATION })
   await page.goto('/admin/buildings/1')
   await expect(select(page, 'City')).toContainText('Jakarta Selatan', { timeout: 60_000 })
   await expect(page.getByText('Pick it from the list.')).toBeVisible()
@@ -198,6 +206,7 @@ test('without the region list the address is typed, and the building still saves
   const { log } = await mocks(page, { wilayahDown: true })
   await page.goto(NEW_BUILDING)
   await expect(page.getByText('The region list can\'t be reached right now. Type the address instead.')).toBeVisible({ timeout: 60_000 })
+  await pickOrganization(page)
   await nameAndAddress(page)
   await page.getByRole('textbox', { name: /^Province/ }).fill('DKI Jakarta')
   await page.getByRole('textbox', { name: /^City/ }).fill('Jakarta Selatan')
@@ -494,25 +503,24 @@ test('the Risk Summary search narrows the levels and the matrix, and stays in th
   await expect(page.getByText('No matching hazards')).toHaveCount(0)
 })
 
-test('the Risk Assessment Matrix lists the highest residual risk first and says how each hazard changed', async ({ page }) => {
+test('the Risk Assessment Matrix lists the highest residual risk first, without a change column', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=summary')
   const toggle = page.getByRole('button', { name: 'Show the risk assessment matrix table' })
   await expect(toggle.locator('[class*="eye"]')).toHaveCount(1, { timeout: 60_000 })
   await toggle.click()
   await expect(page.getByRole('button', { name: 'Hide the risk assessment matrix table' }).locator('[class*="eye-off"]')).toHaveCount(1)
-  const rows = page.getByRole('table', { name: 'Risk assessment matrix' }).locator('tbody tr')
+  const matrix = page.getByRole('table', { name: 'Risk assessment matrix' })
+  await expect(matrix.getByRole('columnheader', { name: 'Gross risk' })).toBeVisible()
+  await expect(matrix.getByRole('columnheader', { name: 'Change' })).toHaveCount(0)
+  const rows = matrix.locator('tbody tr')
   const cells = await rows.evaluateAll((list) => list.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent!.trim())))
   expect(cells.length).toBeGreaterThan(5)
   const rank: Record<string, number> = { 'High': 3, 'Medium': 2, 'Low': 1, 'Not applicable': 0 }
   const order = cells.map((row) => rank[row[5]!]! * 10 + rank[row[2]!]!)
   expect(order).toEqual([...order].sort((a, b) => b - a))
-  for (const row of cells) {
-    const by = rank[row[2]!]! - rank[row[5]!]!
-    const levels = `${Math.abs(by)} ${Math.abs(by) === 1 ? 'level' : 'levels'}`
-    const expected = by === 0 ? 'Same' : by > 0 ? `Lower by ${levels}` : `Higher by ${levels}`
-    if ((row[2] === 'Not applicable') === (row[5] === 'Not applicable')) expect(row[6]).toBe(expected)
-  }
+  // Gross and residual only: probability, impact and level of each.
+  for (const row of cells) expect(row).toHaveLength(6)
 })
 
 // --- nearby emergency places ---------------------------------------------------------------------
@@ -674,11 +682,32 @@ test('a new building suggests places around its pin once the contacts are opened
   await expect(page.getByRole('button', { name: 'Save contacts' })).toHaveCount(0)
 })
 
+test('a head office building cannot be saved without its Sub Directorate and Group', async ({ page }) => {
+  const { log } = await mocks(page)
+  await page.goto(NEW_BUILDING)
+  await expect(select(page, 'Region')).toBeVisible({ timeout: 60_000 })
+  await nameAndAddress(page)
+  await typeZip(page, '12920')
+  await page.getByRole('button', { name: 'Add building' }).click()
+  // Each message once, under the field to fill in.
+  await expect(page.getByText('Choose the region.', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('Choose the group.', { exact: true })).toHaveCount(1)
+  expect(log.created).toHaveLength(0)
+
+  await pick(page, 'Region', 'General Services')
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect(page.getByText('Choose the group.', { exact: true })).toHaveCount(1)
+  expect(log.created).toHaveLength(0)
+
+  await pick(page, 'Group of the region', 'Facilities')
+  await page.getByRole('button', { name: 'Add building' }).click()
+  await expect.poll(() => log.created.length).toBe(1)
+})
+
 // --- on-site capacity and the Hyspace floor ---------------------------------------------------------
 
 async function fillNewBuilding(page: Page) {
-  await pick(page, 'Region', 'General Services')
-  await pick(page, 'Group of the region', 'Facilities')
+  await pickOrganization(page)
   await nameAndAddress(page)
   await typeZip(page, '12920')
 }
@@ -780,7 +809,7 @@ test('the whole stored floor is at most 32 characters, and a floor that was too 
 
 test('a saved Lantai 12 shows 12 once, and is saved as Lantai 5 when changed to 5', async ({ page }) => {
   await mocks(page)
-  const fields = { ...ADDRESS, hyspace_available: true, hyspace_capacity: 40, sub_directorate: 'General Services', org_group: 'Facilities', directorate: 'OPS' }
+  const fields = { ...ADDRESS, hyspace_available: true, hyspace_capacity: 40, ...ORGANIZATION }
   await building(page, { ...fields, hyspace_floor: 'Lantai 12' })
   await page.goto('/admin/buildings/1')
   const floor = page.getByRole('textbox', { name: 'Hyspace floor' })
@@ -805,7 +834,7 @@ test('the Sign-off history downloads as Excel, for RA and RA Branch', async ({ p
   await expect(button).toHaveAttribute('href', '/api/ra/assessments/1/signoff-history.xlsx', { timeout: 60_000 })
   await expect(button).toHaveAttribute('download', '')
   // In the card's header, with its title.
-  await expect(page.getByRole('heading', { name: 'Sign-off history' })).toBeVisible()
+  await expect(page.getByTestId('ra-approval').getByRole('heading', { name: 'History' })).toBeVisible()
 
   await page.goto('/ra-branch/manage/12?tab=signoff')
   await expect(page.getByRole('link', { name: 'Download (Excel)' })).toHaveAttribute('href', '/api/ra/assessments/12/signoff-history.xlsx', { timeout: 60_000 })
@@ -815,7 +844,7 @@ test('without a sign-off history there is nothing to download', async ({ page })
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=signoff')
   await expect(page.getByRole('heading', { name: 'Signers' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('heading', { name: 'Sign-off history' })).toHaveCount(0)
+  await expect(page.getByTestId('ra-approval').getByRole('heading', { name: 'History' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Download (Excel)' })).toHaveCount(0)
 })
 

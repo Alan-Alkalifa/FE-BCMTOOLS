@@ -437,6 +437,7 @@ async function moveVersion() {
             :key="`signoff-${formKey}`"
             :assessment="view!"
             :formula="formula"
+            :actions="props.section !== 'monitoring'"
             @saved="onSaved"
           />
         </template>

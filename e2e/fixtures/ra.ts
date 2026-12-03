@@ -432,7 +432,10 @@ export async function mockRa(
     })
   }
   if (options.status === 'in_signoff') setStatus(current, 'in_signoff', 'prepared_by')
-  if (options.status === 'approved') setStatus(current, 'approved')
+  if (options.status === 'approved') {
+    setStatus(current, 'approved')
+    Object.assign(current, { approved_at: NOW })
+  }
   if (options.history) {
     for (const assessment of [current, branchCurrent]) {
       assessment.signoff_history.push(

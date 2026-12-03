@@ -1657,7 +1657,7 @@ export interface RaImportPreview {
 }
 export interface RaImportOptions {
   location_id?: number
-  location?: Partial<Pick<RaLocationInput, 'name' | 'address' | 'region' | 'area' | 'region_description'>> & Pick<RaLocationInput, 'province' | 'city' | 'district' | 'zip_code'>
+  location?: Partial<Pick<RaLocationInput, 'name' | 'address' | 'region' | 'area' | 'region_description' | 'directorate' | 'sub_directorate' | 'org_group'>> & Pick<RaLocationInput, 'province' | 'city' | 'district' | 'zip_code'>
   replace_profile?: boolean
   assessment?: {
     period_year: number

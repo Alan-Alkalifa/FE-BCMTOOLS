@@ -685,13 +685,18 @@ export const raLiveSourcesApi = {
 
 export type RaPeriodMode = 'dates' | 'quarters'
 
-/** What is saved for a module: off by default; Dates (a first and a last day, repeating every
+/** One period of the Dates setting: its first and last day, both included. */
+export interface RaPeriodDates {
+  start_date: string | null
+  end_date: string | null
+}
+
+/** What is saved for a module: off by default; Dates (one or more periods, repeating every
  *  year or once) or Quarters (1 to 4, every year). The branch may follow the head office. */
 export interface RaAssessmentPeriodInput {
   limit: boolean
   mode: RaPeriodMode
-  start_date: string | null
-  end_date: string | null
+  periods: RaPeriodDates[]
   repeat_yearly: boolean
   quarters: number[]
   same_as_head_office?: boolean | null

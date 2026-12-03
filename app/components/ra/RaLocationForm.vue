@@ -2,7 +2,6 @@
 import type { FormError } from '@nuxt/ui'
 import { z } from 'zod'
 import type { RaLocationDetail, RaOrgValues } from '~/composables/useRa'
-import type { RaHeadOfficeOrg } from '~/composables/useRaLookups'
 import type { RaAddress } from '~/components/ra/RaAddressFields.vue'
 
 /**
@@ -77,14 +76,6 @@ const regionList = computed(() => directory.value?.items ?? [])
  *  Directorate and Group are picked in Organization. */
 const fromDirectory = computed(() => regionList.value.length > 0)
 
-// A head office building's Region and Group: the Sub Directorates and Groups of the organization
-// structure. Empty (none yet, or a backend without it): picked in Organization, as before.
-const { data: structure, status: structureStatus } = useFetch<RaHeadOfficeOrg>('/api/ra/org-options', {
-  key: 'ra-head-office-org',
-  default: () => ({ sub_directorates: [], directorates: [], groups: [] }),
-})
-const fromStructure = computed(() => !isBranch.value && (structure.value?.sub_directorates.length ?? 0) > 0)
-
 const schema = computed(() => z.object({
   name: z.string().trim().min(1, ra.value.kind === 'branch' ? 'Enter the branch name.' : 'Enter the building name.'),
   address: z.string().trim().min(1, 'Enter the address.'),
@@ -119,7 +110,18 @@ const schema = computed(() => z.object({
   if (ambiguous.value && !value.directorate) {
     context.addIssue({ code: 'custom', path: ['directorate'], message: 'Choose the directorate.' })
   }
-  if (!isBranch.value || !fromDirectory.value) return
+  // A head office building says its Sub Directorate (its region) and, when that has groups,
+  // its Group.
+  if (!isBranch.value) {
+    if (!value.sub_directorate) {
+      context.addIssue({ code: 'custom', path: ['sub_directorate'], message: fromStructure.value ? 'Choose the region.' : 'Choose the Sub Directorate.' })
+    }
+    if (!value.org_group && groupRequired.value) {
+      context.addIssue({ code: 'custom', path: ['org_group'], message: 'Choose the group.' })
+    }
+    return
+  }
+  if (!fromDirectory.value) return
   const region = regionList.value.find((item) => item.region === value.region)
   if (!region) {
     context.addIssue({ code: 'custom', path: ['region'], message: 'Choose the region.' })
@@ -186,16 +188,12 @@ const ORG_FIELDS: { key: OrgField, label: string, list: keyof RaOrgValues }[] = 
 ]
 const { data: orgValues } = useRaOrgValues()
 const { data: profile } = useProfile()
-/** A saved value stays listed (first) even if its source no longer has it. */
-function withCurrent(list: string[], current: string) {
-  return current && !list.includes(current) ? [current, ...list] : [...list]
-}
 /** The values to pick from: the user master's, or a head office region's directorates. */
 function orgItems(field: (typeof ORG_FIELDS)[number]) {
   const list = field.key === 'directorate' && ambiguous.value
     ? officeRegion.value!.directorates
     : orgValues.value?.[field.list] ?? []
-  return withCurrent(list, state[field.key])
+  return raWithCurrent(list, state[field.key])
 }
 /** With a Region source, the Directorate, Sub Directorate (the region) and Group follow the
  *  region; without one they are picked here. */
@@ -207,12 +205,22 @@ function orgLocked(key: OrgField) {
 function orgHelp(key: OrgField) {
   if (!isBranch.value) {
     if (!fromStructure.value || key === 'org_level') return undefined
-    return orgLocked(key) ? 'From the region.' : 'This region is in more than one directorate. Pick one.'
+    return orgLocked(key) ? 'Autofilled from the form.' : 'This region is in more than one directorate. Pick one.'
   }
   if (key === 'sub_directorate') return 'The branch\'s region.'
   if (key === 'org_group') return 'The branch\'s area.'
   if (key === 'directorate' && orgLocked(key)) return 'From the region directory.'
   return undefined
+}
+/** A head office building's Sub Directorate and Group are required. */
+function orgRequired(key: OrgField) {
+  if (isBranch.value) return false
+  return key === 'sub_directorate' || (key === 'org_group' && groupRequired.value)
+}
+/** With a Region source, the region's own fields show the Sub Directorate's and Group's
+ *  messages: the locked copies in Organization don't repeat them. */
+function orgName(key: OrgField) {
+  return fromStructure.value && (key === 'sub_directorate' || key === 'org_group') ? undefined : key
 }
 function orgValue(key: OrgField) {
   if (isBranch.value && key === 'sub_directorate') return state.region
@@ -222,50 +230,21 @@ function orgValue(key: OrgField) {
 }
 // --- A head office building's region ---------------------------------------------------------
 
-/** Each region's directorates and groups, read once. */
-const officeRegions = reactive<Record<string, RaHeadOfficeOrg>>({})
-const officeReading = reactive<Record<string, boolean>>({})
-async function readOfficeRegion(region: string) {
-  if (region && !officeRegions[region]) {
-    officeReading[region] = true
-    try {
-      officeRegions[region] = await raLookupApi.headOfficeOrg(region)
-    } catch {
-      // The saved values stay; picking the region again asks again.
-    } finally {
-      officeReading[region] = false
-    }
-  }
-  return officeRegions[region]
-}
-const officeRegion = computed(() => (fromStructure.value ? officeRegions[state.sub_directorate] : undefined))
-const ambiguous = computed(() => (officeRegion.value?.directorates.length ?? 0) > 1)
-watch([() => state.sub_directorate, fromStructure], ([region, used]) => {
-  if (used) readOfficeRegion(region)
-}, { immediate: true })
-
-const officeRegionItems = computed(() => withCurrent(structure.value?.sub_directorates ?? [], state.sub_directorate))
-const officeGroupItems = computed(() => withCurrent(officeRegion.value?.groups ?? [], state.org_group))
-const officeGroupWaiting = computed(() =>
-  officeReading[state.sub_directorate] ? `Loading groups of ${state.sub_directorate}…` : null)
-const officeGroupSlow = useDelayedLoading(() => officeGroupWaiting.value !== null)
-const officeGroupHelp = computed(() => {
-  if (!state.sub_directorate) return 'Choose the region first.'
-  return officeRegion.value && !officeRegion.value.groups.length ? 'This region has no groups.' : undefined
-})
-
-/** A new region: its group is picked again, and its directorate follows (kept when the region
- *  is also in it, chosen by the user when it is in several). */
-async function pickOfficeRegion(value: string | null | undefined) {
-  const region = value ?? ''
-  if (region === state.sub_directorate) return
-  const before = state.directorate
-  Object.assign(state, { sub_directorate: region, org_group: '', directorate: '' })
-  const found = await readOfficeRegion(region)
-  if (!found || state.sub_directorate !== region) return
-  if (found.directorates.includes(before)) state.directorate = before
-  else if (found.directorates.length === 1) state.directorate = found.directorates[0]!
-}
+const {
+  structure,
+  structureStatus,
+  fromStructure,
+  readOfficeRegion,
+  officeRegion,
+  ambiguous,
+  groupRequired,
+  officeRegionItems,
+  officeGroupItems,
+  officeGroupWaiting,
+  officeGroupSlow,
+  officeGroupHelp,
+  pickOfficeRegion,
+} = useRaOfficeRegion(state, () => !isBranch.value)
 
 /** The address fields as one value, for the region list. */
 const address = computed<RaAddress>({
@@ -348,6 +327,9 @@ watch([() => profile.value, structureStatus, isBranch], async ([me, status]) => 
     if (dirty) dirty.value = false
   }
 }, { immediate: true })
+
+// Another region has other groups (or none): the group's message no longer applies.
+watch(() => state.sub_directorate, () => form.value?.clear('org_group'))
 
 /** Places filled from a zip code drop their "Enter the …" messages. */
 function clearAddressErrors() {
@@ -526,6 +508,7 @@ async function onSubmit() {
                 <UFormField
                   label="Region (Sub-directorate)"
                   name="sub_directorate"
+                  required
                 >
                   <USelectMenu
                     :model-value="state.sub_directorate || undefined"
@@ -541,6 +524,7 @@ async function onSubmit() {
                 <UFormField
                   label="Group"
                   name="org_group"
+                  :required="groupRequired"
                   :help="officeGroupSlow ? officeGroupWaiting ?? undefined : officeGroupHelp"
                 >
                   <USelectMenu
@@ -675,7 +659,8 @@ async function onSubmit() {
               v-for="field in ORG_FIELDS"
               :key="field.key"
               :label="field.label"
-              :name="field.key"
+              :name="orgName(field.key)"
+              :required="orgRequired(field.key)"
               :help="orgHelp(field.key)"
             >
               <UInput

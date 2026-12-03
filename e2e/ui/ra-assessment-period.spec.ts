@@ -15,8 +15,7 @@ const TODAY = new Date('2026-09-15T05:00:00Z')
 type Saved = {
   limit: boolean
   mode: 'dates' | 'quarters'
-  start_date: string | null
-  end_date: string | null
+  periods: { start_date: string | null, end_date: string | null }[]
   repeat_yearly: boolean
   quarters: number[]
   same_as_head_office?: boolean
@@ -46,8 +45,8 @@ async function mockSettings(page: Page, permissions?: string[]) {
   await page.clock.setFixedTime(TODAY)
   const calls: Call[] = []
   const saved: Record<string, Saved> = {
-    head_office: { limit: false, mode: 'dates', start_date: null, end_date: null, repeat_yearly: true, quarters: [1, 2, 3, 4] },
-    branch: { limit: false, mode: 'dates', start_date: null, end_date: null, repeat_yearly: true, quarters: [1, 2, 3, 4], same_as_head_office: true },
+    head_office: { limit: false, mode: 'dates', periods: [], repeat_yearly: true, quarters: [1, 2, 3, 4] },
+    branch: { limit: false, mode: 'dates', periods: [], repeat_yearly: true, quarters: [1, 2, 3, 4], same_as_head_office: true },
   }
   await page.route(/\/api\/admin\/ra-config/, async (route) => {
     const request = route.request()
@@ -72,8 +71,15 @@ async function mockSettings(page: Page, permissions?: string[]) {
       if (sent.limit && !follows && sent.mode === 'quarters' && !sent.quarters.length) {
         return route.fulfill({ status: 422, json: { error: 'validation_failed', details: { quarters: 'Tick at least one quarter.' } } })
       }
-      if (sent.limit && !follows && sent.mode === 'dates' && (!sent.start_date || !sent.end_date)) {
-        return route.fulfill({ status: 422, json: { error: 'validation_failed', details: { start_date: 'Pick the first day.', end_date: 'Pick the last day.' } } })
+      if (sent.limit && !follows && sent.mode === 'dates') {
+        const details: Record<string, string> = {}
+        sent.periods.forEach((period, index) => {
+          if (!period.start_date) details[`periods.${index}.start_date`] = 'Pick the first day.'
+          if (!period.end_date) details[`periods.${index}.end_date`] = 'Pick the last day.'
+        })
+        if (Object.keys(details).length) {
+          return route.fulfill({ status: 422, json: { error: 'validation_failed', details } })
+        }
       }
       saved[kind] = sent
     }
@@ -143,7 +149,7 @@ test('it is off by default; dates are picked with the date pickers, and Repeat e
   await expect(page.getByTestId('assessment-period-next').getByRole('listitem')).toHaveText([
     '1 Oct 2026 to 31 Dec 2026', '1 Oct 2027 to 31 Dec 2027', '1 Oct 2028 to 31 Dec 2028',
   ])
-  expect(calls.some((call) => call.path.endsWith('/preview') && call.body?.start_date === '2026-09-01')).toBe(true)
+  expect(calls.some((call) => call.path.endsWith('/preview') && call.body?.periods[0]?.start_date === '2026-09-01')).toBe(true)
 
   await page.getByRole('switch', { name: 'Repeat every year' }).click()
   await expect(page.getByText('The exact dates count once.')).toBeVisible()
@@ -151,7 +157,7 @@ test('it is off by default; dates are picked with the date pickers, and Repeat e
   await expect(page.getByText('Assessment period saved').first()).toBeVisible()
   expect(puts(calls).at(-1)).toMatchObject({
     path: '/api/admin/ra-config/assessment-period', kind: 'head_office',
-    body: { limit: true, mode: 'dates', start_date: '2026-09-01', end_date: '2026-09-30', repeat_yearly: false },
+    body: { limit: true, mode: 'dates', periods: [{ start_date: '2026-09-01', end_date: '2026-09-30' }], repeat_yearly: false },
   })
 })
 
@@ -164,6 +170,42 @@ test('the last day cannot be before the first', async ({ page }) => {
   // Days before the first day can't be picked.
   await expect(dayOf(page, '19')).toBeDisabled()
   await expect(dayOf(page, '21')).toBeEnabled()
+})
+
+test('several periods of dates can be added and removed, each with its own messages', async ({ page }) => {
+  const calls = await mockSettings(page)
+  await page.goto('/admin/ra-config?tab=assessment-period')
+  await page.getByRole('switch', { name: 'Limit when RAs can be started' }).click({ timeout: 60_000 })
+  const first = page.getByRole('group', { name: 'Period 1' })
+  const second = page.getByRole('group', { name: 'Period 2' })
+  // One period is always there to fill in.
+  await expect(page.getByRole('button', { name: /^Remove period/ })).toHaveCount(0)
+  const pick = async (period: typeof first, field: RegExp, day: string) => {
+    await period.getByRole('button', { name: field }).click()
+    await dayOf(page, day).click()
+  }
+  await pick(first, /First day|Pick the first day/, '1')
+  await pick(first, /Last day|Pick the last day/, '10')
+
+  await page.getByRole('button', { name: 'Add period' }).click()
+  await page.getByRole('button', { name: 'Save assessment period' }).click()
+  await expect(second.getByText('Pick the first day.')).toHaveCount(1)
+  await expect(first.getByText('Pick the first day.')).toHaveCount(0)
+
+  await pick(second, /First day|Pick the first day/, '20')
+  await pick(second, /Last day|Pick the last day/, '25')
+  await page.getByRole('button', { name: 'Save assessment period' }).click()
+  await expect(page.getByText('Assessment period saved').first()).toBeVisible()
+  expect(puts(calls).at(-1)?.body?.periods).toEqual([
+    { start_date: '2026-09-01', end_date: '2026-09-10' },
+    { start_date: '2026-09-20', end_date: '2026-09-25' },
+  ])
+
+  await page.getByRole('button', { name: 'Remove period 1' }).click()
+  await expect(second).toHaveCount(0)
+  await expect(first.getByRole('button', { name: /First day/ })).toContainText('20 Sep 2026')
+  await page.getByRole('button', { name: 'Save assessment period' }).click()
+  await expect.poll(() => puts(calls).at(-1)?.body?.periods).toEqual([{ start_date: '2026-09-20', end_date: '2026-09-25' }])
 })
 
 test('quarters are ticked, at least one, and the server\'s message is shown', async ({ page }) => {

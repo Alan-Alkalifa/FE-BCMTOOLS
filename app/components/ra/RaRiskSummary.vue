@@ -100,7 +100,7 @@ const matrix = computed(() => matching.value
       impact: row.result.residual_impact,
       level: raLevelKey({ level: row.result.residual_level, rated: true }),
     }
-    return { code: row.code, gross, residual, change: raRiskChange(gross.level, residual.level) }
+    return { code: row.code, gross, residual }
   })
   .sort((a, b) => raRiskRank(b.residual.level) - raRiskRank(a.residual.level)
     || (singleRisk.value ? 0 : raRiskRank(b.gross.level) - raRiskRank(a.gross.level))))
@@ -373,14 +373,6 @@ const matrixOpen = ref(false)
                 >
                   {{ side.label }}
                 </th>
-                <th
-                  v-if="!singleRisk"
-                  scope="col"
-                  rowspan="2"
-                  class="border-l border-default px-4 py-2 align-bottom font-medium"
-                >
-                  Change
-                </th>
               </tr>
               <tr>
                 <template
@@ -438,27 +430,10 @@ const matrixOpen = ref(false)
                     />
                   </td>
                 </template>
-                <td
-                  v-if="!singleRisk"
-                  class="border-l border-default px-4 py-2 whitespace-nowrap"
-                >
-                  <UBadge
-                    v-if="row.change"
-                    :color="row.change.color"
-                    variant="subtle"
-                    size="sm"
-                    :icon="row.change.icon"
-                    :label="row.change.label"
-                  />
-                  <span
-                    v-else
-                    class="text-muted"
-                  >—</span>
-                </td>
               </tr>
               <tr v-if="!matrix.length">
                 <td
-                  :colspan="singleRisk ? 4 : 8"
+                  :colspan="singleRisk ? 4 : 7"
                   class="px-4 py-6 text-center text-muted"
                 >
                   {{ searching && rated.length ? 'No matching hazards.' : 'No hazards rated yet. Rate them on the Hazards tab.' }}
