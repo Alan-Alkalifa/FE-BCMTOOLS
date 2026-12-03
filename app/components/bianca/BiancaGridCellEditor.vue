@@ -160,6 +160,7 @@ function onAppKey(event: KeyboardEvent) {
       v-for="choice in choices"
       :key="choice.value"
       :value="choice.value"
+      :disabled="choice.disabled"
     >
       {{ choice.label }}
     </option>
