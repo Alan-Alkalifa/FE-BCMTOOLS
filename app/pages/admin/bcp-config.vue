@@ -17,8 +17,8 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const { can } = useAuth()
-// Reminders and escalation are live rules for whoever runs the approval board, as in BIA.
-const shownTabs = computed(() => BCP_CONFIG_TABS.filter((item) => item.value !== 'reminders' || can('bcp.approval.manage')))
+// Reminders and escalation: live rules only BCM admin changes (bcp.reminders.manage).
+const shownTabs = computed(() => BCP_CONFIG_TABS.filter((item) => item.value !== 'reminders' || can('bcp.reminders.manage')))
 const TABS = computed(() => shownTabs.value.map((item) => item.value) as BcpConfigTab[])
 const tab = computed<BcpConfigTab>({
   get: () => {
