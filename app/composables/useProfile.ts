@@ -23,6 +23,7 @@ export interface Profile {
   org_level: string | null
   city: string | null
   province: string | null
+  district?: string | null
   /** Direct supervisor (DS) as HR gives it, and their account when a user has the DS NIP. */
   supervisor_nip: string | null
   supervisor_name: string | null

@@ -22,7 +22,14 @@ const own = provided ? null : useSccaConfig()
 const config = computed(() => provided?.value ?? own?.data.value ?? null)
 const renewalMonths = computed(() => config.value?.renewal_months ?? 24)
 const period = computed(() => sccaRenewalPeriod(renewalMonths.value))
-const reasonItems = computed(() => sccaListOptions(config.value, 'assessment_reason', props.assessment?.assessment_reason))
+const baseReasonItems = computed(() => sccaListOptions(config.value, 'assessment_reason', props.assessment?.assessment_reason))
+// Assessment windows: a Windows-only reason can be started only while a window is open (or
+// under a BCM window exception for the application, which the API checks).
+const windowInfo = useSccaWindows()
+function reasonWindow(code: string | null | undefined) {
+  return code ? windowInfo.data.value?.reasons.find((row) => row.code === code) : undefined
+}
+const reasonItems = computed(() => baseReasonItems.value.map((item) => ({ ...item, description: windowReasonText(reasonWindow(item.value)) })))
 const deploymentItems = computed(() => sccaListOptions(config.value, 'deployment_model', props.assessment?.deployment_model))
 const dayItems = computed(() => sccaListOptions(config.value, 'business_days', props.assessment?.business_days))
 const hourItems = computed(() => sccaListOptions(config.value, 'business_hours', props.assessment?.business_hours))
@@ -64,6 +71,7 @@ const schema = z.object({
   customer_facing: z.enum(['yes', 'no'], 'Select whether the application is customer facing.'),
   business_days: z.string('Select the business days.').min(1, 'Select the business days.'),
   business_hours: z.string('Select the business hours.').min(1, 'Select the business hours.'),
+  planned_go_live: z.string().nullable().optional(),
 }).superRefine((value, context) => {
   if (looksUp(value.assessment_reason)) {
     if (!value.application_id) {
@@ -123,6 +131,7 @@ function fromAssessment(assessment?: SccaAssessment): State {
     customer_facing: assessment?.customer_facing == null ? undefined as unknown as State['customer_facing'] : assessment.customer_facing ? 'yes' : 'no',
     business_days: (assessment?.business_days ?? undefined) as State['business_days'],
     business_hours: (assessment?.business_hours ?? undefined) as State['business_hours'],
+    planned_go_live: assessment?.planned_go_live ?? null,
   }
 }
 
@@ -252,6 +261,21 @@ const assessmentDate = computed({
   },
 })
 
+/** New application: the planned go-live date (required to submit, not in the past). */
+const isNew = computed(() => !!state.assessment_reason && sccaReasonIsNew(config.value, state.assessment_reason))
+const goLive = computed({
+  get: () => state.planned_go_live ? parseDate(state.planned_go_live) : undefined,
+  set: (value: CalendarDate | null | undefined) => {
+    state.planned_go_live = value ? value.toString() : null
+  },
+})
+const goLivePassed = computed(() => !!state.planned_go_live && state.planned_go_live < sccaTodayIso())
+
+/** The picked reason's window, when it is Windows only (new SCCA or a changed reason). */
+const reasonNote = computed(() => (props.assessment?.assessment_reason === state.assessment_reason
+  ? null
+  : windowReasonNote(reasonWindow(state.assessment_reason), 'application')))
+
 const dueDate = computed({
   get: () => state.due_date ? parseDate(state.due_date) : undefined,
   set: (value: CalendarDate | null | undefined) => {
@@ -290,6 +314,7 @@ function payload() {
     customer_facing: state.customer_facing === 'yes',
     business_days: state.business_days,
     business_hours: state.business_hours,
+    planned_go_live: isNew.value ? state.planned_go_live ?? null : null,
   })
 }
 
@@ -375,6 +400,16 @@ async function onSubmit() {
             />
           </UFormField>
         </div>
+
+        <UAlert
+          v-if="reasonNote"
+          class="mt-4"
+          :color="reasonNote.color"
+          variant="subtle"
+          :icon="reasonNote.icon"
+          :title="reasonNote.title"
+          :description="reasonNote.description"
+        />
 
         <fieldset
           :disabled="noReason"
@@ -567,6 +602,15 @@ async function onSubmit() {
             Renewal due {{ formatDate(standardDue) }}, {{ period }} after this assessment.
           </p>
           <UFormField
+            v-if="isNew"
+            label="Planned go-live date"
+            name="planned_go_live"
+            :error="goLivePassed ? 'This date has passed. Enter the new go-live date before submitting.' : undefined"
+            help="Required to submit. Update it when the go-live moves."
+          >
+            <DatePicker v-model="goLive" />
+          </UFormField>
+          <UFormField
             class="sm:col-span-2"
             label="Description"
             name="application_description"
@@ -609,6 +653,7 @@ async function onSubmit() {
               :disabled="!canSetContributor || noReason"
               aria-label="Contributor (IT support)"
               permission="scca.access"
+              filters
             />
           </UFormField>
           <UFormField

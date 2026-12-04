@@ -103,6 +103,7 @@ async function edit(row?: Row) {
   const occupant = await modal.open({
     occupant: row ? props.location.occupants[row.index] : undefined,
     directorates: props.location.occupants.map((item) => item.directorate ?? ''),
+    kind: ra.value.kind,
   }).result
   if (!occupant) return
   const next = [...props.location.occupants]

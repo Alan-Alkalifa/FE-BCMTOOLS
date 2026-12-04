@@ -273,6 +273,42 @@ function toggleReference() {
   referenceOpen.value = !referenceOpen.value
   if (referenceOpen.value) nextTick(() => document.getElementById('bianca-reference')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
 }
+/**
+ * The Business functions in the form (one function at a time) or in the Table view (every
+ * function, one row each, like the sheets of the workbook). The choice stays on this device.
+ */
+type FunctionsView = 'form' | 'table'
+const VIEW_KEY = 'bianca:functions-view'
+const functionsView = ref<FunctionsView>('form')
+onMounted(() => {
+  try {
+    if (localStorage.getItem(VIEW_KEY) === 'table') functionsView.value = 'table'
+  } catch {
+    // No storage (private mode): the form.
+  }
+})
+watch(functionsView, (value) => {
+  try {
+    localStorage.setItem(VIEW_KEY, value)
+  } catch {
+    // No storage: the choice lasts until the page is left.
+  }
+})
+const viewItems = [
+  { label: 'Form', value: 'form', icon: 'i-lucide-panels-top-left' },
+  { label: 'Table', value: 'table', icon: 'i-lucide-table' },
+]
+/** The number in the Table view: that function, at that part, in the form. */
+function openInForm(index: number, value: BiancaPart) {
+  functionsView.value = 'form'
+  openPart(index, value)
+}
+// The Table view adds, duplicates and removes functions: the form's function stays one of them.
+watch(() => functions.value.length, (length) => {
+  if (selected.value > length - 1) selected.value = Math.max(length - 1, 0)
+  opened.value = new Set([...opened.value].filter((index) => index < length))
+})
+
 function pickFunction(index: number) {
   selected.value = index
   if (!isOpen(index)) toggle(index)
@@ -1108,10 +1144,11 @@ async function save(quiet = false) {
 }
 
 async function submit() {
+  if (!canSubmit.value) return
   if (!await confirm({
-    title: 'Submit this BIA for approval?',
-    description: 'This records the assigned signers and locks the draft. Each signer then approves it in turn in BIANCA > Approval, or returns it to you for changes.',
-    confirmLabel: 'Submit',
+    title: 'Submit for approval?',
+    description: 'The BIA is locked while the sign-off steps approve it in order. You can\'t recall it: to change it, an approver must return it to draft.',
+    confirmLabel: 'Submit for approval',
   })) return
   submitting.value = true
   failure.value = null
@@ -1162,7 +1199,25 @@ async function onImported(result: BiancaAssessment) {
 /** What still blocks Submit, as the API counted it at the last save. */
 const problems = computed(() => (dirty.value ? [] : [...(saved.value?.problems ?? []), ...(saved.value?.approval_problems ?? [])]))
 const warnings = computed(() => saved.value?.warnings ?? [])
-const canSubmit = computed(() => !!saved.value && !dirty.value && !problems.value.length)
+/**
+ * Submit for approval sits under the approval template (as SCCA's on Result and sign-off): off
+ * until the draft is saved and nothing required is missing, saying why.
+ */
+const submitBlockers = computed(() => {
+  const found: string[] = []
+  if (dirty.value) found.push('Save your changes first: what is required is checked on the saved draft.')
+  else if (problems.value.length) found.push(`Fill in what is listed in Required before you can submit (${problems.value.length}) first.`)
+  return found
+})
+const canSubmit = computed(() => !!saved.value && !submitBlockers.value.length)
+/** The Save in the top bar says what the open tab is (it saves the whole draft). */
+const SAVE_LABELS: Record<string, string> = {
+  sign: 'Save sign off page',
+  ra: 'Save RA questionnaire',
+  functions: 'Save business functions',
+  appendix: 'Save appendix',
+  approval: 'Save approval template',
+}
 
 const currentFunction = computed({
   get: () => functions.value[selected.value]!,
@@ -1300,21 +1355,14 @@ const people = [
               @click="remove"
             />
           </UTooltip>
+          <!-- One Save for the whole draft, named after the open tab (as on an SCCA). Submit for
+               approval is under the approval template. -->
           <UButton
             icon="i-lucide-save"
-            :label="saved ? 'Save draft' : 'Create draft'"
+            :label="saved ? SAVE_LABELS[tab] ?? 'Save draft' : 'Create draft'"
             :loading="saving"
             :disabled="submitting"
             @click="save()"
-          />
-          <UButton
-            v-if="saved"
-            color="success"
-            icon="i-lucide-send"
-            label="Submit"
-            :disabled="!canSubmit"
-            :loading="submitting"
-            @click="submit"
           />
         </template>
       </div>
@@ -2537,9 +2585,69 @@ const people = [
       @changed="onComments"
     />
 
-    <!-- Business functions -->
+    <!-- Business functions: in the form, or in the Table view -->
     <div
       v-show="tab === 'functions'"
+      class="flex flex-wrap items-center justify-between gap-3"
+    >
+      <p class="text-sm text-muted">
+        {{ functionsView === 'table'
+          ? 'Every function in a table, laid out as the sheets of the Excel template: fill them in like a spreadsheet, paste rows from the template, or set a value on many at once.'
+          : 'One function at a time, part by part.' }}
+      </p>
+      <UTabs
+        v-model="functionsView"
+        :items="viewItems"
+        :content="false"
+        size="xs"
+        aria-label="Fill the business functions in"
+      />
+    </div>
+    <UCard
+      v-if="functionsView === 'table' && lookups"
+      v-show="tab === 'functions'"
+    >
+      <BiancaFunctionTable
+        v-model="functions"
+        v-model:part="part"
+        :lookups="lookups"
+        :preview="preview"
+        :disabled="!editable"
+        :personnel-total="totalStaff || null"
+        @open="openInForm"
+      >
+        <template #notes="{ part: shown }">
+          <div
+            v-if="notesOf(shown).length"
+            class="space-y-3 rounded-md border border-dashed border-default p-3"
+          >
+            <div>
+              <h4 class="text-sm font-semibold">
+                Notes under the table
+              </h4>
+              <p class="text-xs text-muted">
+                As at the bottom of the sheet in the workbook: one for every function together.
+              </p>
+            </div>
+            <UFormField
+              v-for="note in notesOf(shown)"
+              :key="note.key"
+              :label="note.label"
+            >
+              <BiancaTextarea
+                v-model="header[note.key]"
+                class="w-full"
+                :rows="3"
+                :maxlength="long"
+                :disabled="!editable"
+              />
+            </UFormField>
+          </div>
+        </template>
+      </BiancaFunctionTable>
+    </UCard>
+    <div
+      v-show="tab === 'functions' && functionsView === 'form'"
       class="grid items-start gap-6"
       :class="referenceShown
         ? 'lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_22rem]'
@@ -2983,6 +3091,34 @@ const people = [
         >
           After Submit, each signer approves the BIA in turn (BIANCA > Approval), or returns it to you for changes.
         </p>
+
+        <!-- Submit for approval, as on an SCCA: off, saying why, until the saved draft is complete -->
+        <template v-if="editable && saved?.status === 'draft'">
+          <USeparator />
+          <div class="space-y-2">
+            <p class="text-sm text-muted">
+              Draft. When it is complete, submit it: the sign-off steps approve one by one and each person is emailed when it's their turn.
+            </p>
+            <ul
+              v-if="submitBlockers.length"
+              class="list-disc space-y-1 pl-5 text-sm text-muted"
+            >
+              <li
+                v-for="blocker in submitBlockers"
+                :key="blocker"
+              >
+                {{ blocker }}
+              </li>
+            </ul>
+            <UButton
+              icon="i-lucide-send"
+              label="Submit for approval"
+              :disabled="!canSubmit"
+              :loading="submitting"
+              @click="submit"
+            />
+          </div>
+        </template>
       </div>
     </UCard>
 

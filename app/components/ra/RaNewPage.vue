@@ -184,7 +184,18 @@ const locationHelp = computed(() => {
 const detail = ref<RaLocationDetail | null>(null)
 /** Its most recent RA: the new one starts from it (team, ratings, signers), as SCCA copies. */
 const previous = computed<RaAssessmentSummary | null>(() => detail.value?.assessments[0] ?? null)
-const reasonItems = RA_REASONS.map((reason) => ({ label: reason.label, value: reason.value }))
+/** Assessment windows, as SCCA's: each reason says its window today. A closed one stays
+ *  selectable, because BCM Admin may have opened the building with a window exception (the API
+ *  checks). */
+const { data: windowsToday, refresh: refreshWindows } = useRaWindows(() => ra.value.kind)
+onActivated(() => refreshWindows())
+const reasonWindow = (code: string | null | undefined) => windowsToday.value?.reasons.find((row) => row.code === code)
+const reasonItems = computed(() => RA_REASONS.map((reason) => ({
+  label: reason.label,
+  value: reason.value,
+  description: windowReasonText(reasonWindow(reason.value)),
+})))
+const reasonNote = computed(() => windowReasonNote(reasonWindow(state.reason), ra.value.location.lower))
 /** The picked users copied from the previous RA, cleared again if the building changes. */
 const prefilled = ref<Partial<Record<Member, { user: RaUserRef, phone: string }>>>({})
 
@@ -362,16 +373,25 @@ const mapTab = useTemplateRef('mapTab')
 const contactsForm = useTemplateRef('contactsForm')
 const teamForm = useTemplateRef('teamForm')
 const callTreeForm = useTemplateRef('callTreeForm')
-/** The map's side card names the building as it is typed. */
+/** The map's side card names the building as it is typed, and its map shows the zip code. */
 const mapLocation = computed<RaLocationDetail>(() => ({
   ...blankLocation.value,
   name: locationForm.value?.state.name.trim() || `New ${ra.value.location.lower}`,
   address: locationForm.value?.state.address.trim() || null,
+  zip_code: locationForm.value?.state.zip_code || null,
 }))
+/** The pin placed on the Map tab, which the contacts look around. */
+const draftPin = computed(() => mapTab.value?.pin ?? null)
 
 type BuildingTab = 'details' | 'map' | 'contacts' | 'occupants' | 'team' | 'calltree'
 const LCP_TABS: BuildingTab[] = ['occupants', 'team', 'calltree']
 const buildingTab = ref<BuildingTab>('details')
+// Nearby places are suggested once the contacts have been opened: nothing the user hasn't seen
+// is saved with the building.
+const contactsSeen = ref(false)
+watch(buildingTab, (tab) => {
+  if (tab === 'contacts') contactsSeen.value = true
+})
 const buildingTabs = computed(() => [
   { label: 'Details', value: 'details', icon: 'i-lucide-building-2', slot: 'details' as const },
   { label: 'Map', value: 'map', icon: 'i-lucide-map-pinned', slot: 'map' as const },
@@ -480,6 +500,10 @@ async function onSubmit() {
         @click="importOpen = true"
       />
     </template>
+    <RaWindowStatus
+      class="mb-6 max-w-6xl"
+      closed-only
+    />
     <UForm
       ref="form"
       :schema="schema"
@@ -520,6 +544,16 @@ async function onSubmit() {
             aria-label="Reason for assessment"
           />
         </UFormField>
+        <UAlert
+          v-if="reasonNote"
+          class="mt-4"
+          :color="reasonNote.color"
+          variant="subtle"
+          :icon="reasonNote.icon"
+          :title="reasonNote.title"
+          :description="reasonNote.description"
+          data-testid="reason-window"
+        />
         <fieldset
           :disabled="noReason"
           class="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2"
@@ -703,6 +737,8 @@ async function onSubmit() {
             ref="contactsForm"
             draft
             :location="blankLocation"
+            :pin="draftPin"
+            :suggest="contactsSeen"
           />
         </template>
         <template #occupants>

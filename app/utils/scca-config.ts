@@ -89,6 +89,11 @@ export interface SccaConfigQuestion {
   options: { rating: number, label: string, guidance: string | null }[]
 }
 
+/** An assessment window of an SCCA version (shared with RA: utils/assessment-windows.ts). */
+export type SccaConfigWindow = ConfigWindow
+
+export type SccaAvailability = WindowAvailability
+
 export interface SccaConfig {
   id: number
   code: string
@@ -109,6 +114,8 @@ export interface SccaConfig {
   rating_notes: SccaRatingNote[]
   /** DR decision: settings, DR type catalogue and system characteristics (Lampiran 8-10). */
   dr?: SccaDrConfig
+  /** Assessment windows (the reasons marked Windows only). */
+  windows?: SccaConfigWindow[]
 }
 
 /** Step titles and list labels from the configurations loaded so far (newest load wins). */

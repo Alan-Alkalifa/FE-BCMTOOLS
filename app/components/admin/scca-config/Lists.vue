@@ -17,12 +17,13 @@ const name = computed<SccaListName>({
   set: (value) => router.replace({ query: { ...route.query, list: value } }),
 })
 
-type Rule = { key: string, label: string, kind: 'bool' | 'int' | 'number' | 'color', help?: string }
+type Rule = { key: string, label: string, kind: 'bool' | 'int' | 'number' | 'color' | 'availability', help?: string }
 const RULES: Partial<Record<SccaListName, Rule[]>> = {
   assessment_reason: [
     { key: 'renewal', label: 'Renewal reason', kind: 'bool', help: 'Start renewal uses it. Exactly one.' },
     { key: 'custom_due_date', label: 'Custom due date', kind: 'bool', help: 'The assessor picks a sooner renewal date.' },
     { key: 'lookup', label: 'Looks up an existing application', kind: 'bool', help: 'Off: the assessor types a new application code.' },
+    { key: 'availability', label: 'Availability', kind: 'availability', help: 'Windows only: started only in an assessment window (Assessment windows tab) or under a window exception.' },
   ],
   category: [
     { key: 'rank', label: 'Rank', kind: 'int', help: '5 is the most critical.' },
@@ -39,6 +40,10 @@ const RULES: Partial<Record<SccaListName, Rule[]>> = {
   ],
 }
 const COLORS = ['error', 'warning', 'info', 'success', 'primary', 'neutral'].map((value) => ({ label: value, value }))
+const AVAILABILITY = [
+  { label: 'All year', value: 'all_year' },
+  { label: 'Windows only', value: 'windows' },
+]
 
 const listItems = computed(() => SCCA_LIST_NAMES.map((value) => ({
   label: props.version.list_labels[value] ?? value,
@@ -267,6 +272,15 @@ const isDirty = (list: SccaListName) => parts[list].dirty.value
                   :disabled="!version.can.edit"
                   :aria-label="`${rule.label} ${index + 1}`"
                   @update:model-value="setBool(item, rule.key, $event)"
+                />
+                <USelect
+                  v-else-if="rule.kind === 'availability'"
+                  :model-value="String(item.attrs[rule.key] ?? 'all_year')"
+                  :items="AVAILABILITY"
+                  class="min-w-36"
+                  :disabled="!version.can.edit"
+                  :aria-label="`${rule.label} ${index + 1}`"
+                  @update:model-value="item.attrs = { ...item.attrs, [rule.key]: $event }"
                 />
                 <USelect
                   v-else-if="rule.kind === 'color'"

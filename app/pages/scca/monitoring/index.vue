@@ -373,12 +373,16 @@ function renewalActions(row: SccaRenewalRow): DropdownMenuItem[] {
     },
     {
       label: 'Generate annual review',
+      description: row.window_problem ?? undefined,
       icon: 'i-lucide-file-plus-2',
       disabled: !row.can_generate,
       onSelect: () => generate([row]),
     },
   ]
 }
+
+/** The Annual review window bar (only when Annual review is Windows only). */
+const annualWindow = computed(() => windowRenewalBar(renewals.data.value?.window, 'applications'))
 
 function openHistory(row: SccaRegisterRow) {
   historyDialog.open({ row })
@@ -548,6 +552,15 @@ function pageTo(next: number) {
             :active="bucket === card.bucket"
           />
         </div>
+        <UAlert
+          v-if="annualWindow"
+          class="mt-4"
+          :color="annualWindow.color"
+          variant="subtle"
+          :icon="annualWindow.icon"
+          :title="annualWindow.title"
+          :description="annualWindow.description"
+        />
         <UCard
           class="mt-4"
           :ui="{ body: 'p-0 sm:p-0' }"

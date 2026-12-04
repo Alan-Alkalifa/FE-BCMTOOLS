@@ -201,6 +201,41 @@ export interface SccaAssessmentFields {
   dr_business_accepts: boolean | null
   dr_accept_note: string | null
   dr_accepted_by: string | null
+  /** New application: required to submit, and not in the past. */
+  planned_go_live?: string | null
+}
+
+/** An assessment window as the SCCA pages see it (GET /api/scca/windows/current). */
+export type SccaWindow = WindowView
+
+export interface SccaWindowException {
+  id: number
+  reason: string
+  application_id: number | null
+  application_code: string | null
+  application_name: string | null
+  ends_on: string
+  note: string
+  granted_by: string | null
+  granted_at: string
+  updated_by: string | null
+  updated_at: string | null
+  revoked_by: string | null
+  revoked_at: string | null
+  active: boolean
+}
+
+export interface SccaReasonWindow extends ReasonWindow {
+  kind: 'annual' | 'change' | 'new' | null
+}
+
+/** What an SCCA started under when its reason is Windows only, or under an exception. */
+export interface SccaWindowState {
+  edit_until: string | null
+  /** open, grace (after the window's end, before edit_until) or closed (read-only). */
+  phase: 'open' | 'grace' | 'closed' | null
+  window: SccaWindow | null
+  exception: SccaWindowException | null
 }
 
 /** An active application of the master, with the header of its latest SCCA if it has one
@@ -288,6 +323,8 @@ export interface SccaAssessment extends SccaAssessmentFields {
   previous_final?: SccaRef | null
   renewal_opens_on?: string | null
   can_renew?: boolean
+  /** Null when nothing limits the SCCA (an all-year reason). */
+  window?: SccaWindowState | null
 }
 
 export interface SccaAssessmentSummary {
@@ -319,6 +356,10 @@ export interface SccaAssessmentSummary {
   my_role?: 'assessor' | 'contributor' | 'directorate' | null
   next_step?: string | null
   renewal_of?: SccaRef | null
+  /** Assessment windows: a draft's last day to change and submit, and its phase (closed:
+   *  read-only until the next window or a BCM window exception). */
+  edit_until?: string | null
+  window_phase?: 'open' | 'grace' | 'closed' | null
 }
 
 export interface SccaPage<T> {
@@ -422,6 +463,33 @@ export function useSccaAssessment(id: MaybeRefOrGetter<number>) {
   return useFetch<SccaAssessment>(() => `/api/scca/assessments/${toValue(id)}`, {
     key: computed(() => `scca-assessment-${toValue(id)}`),
   })
+}
+
+/** Per reason: open all year, or its window today and the next one. */
+export function useSccaWindows() {
+  return useFetch<{ today: string, reasons: SccaReasonWindow[] }>('/api/scca/windows/current', {
+    key: 'scca-windows-current',
+  })
+}
+
+const EXCEPTIONS = '/api/scca/window-exceptions'
+
+export interface SccaExceptionInput {
+  reason: string
+  application_id?: number | null
+  application_code?: string | null
+  application_name?: string | null
+  ends_on: string
+  note: string
+}
+
+export const sccaWindowExceptionApi = {
+  list: (query: { status?: string, reason?: string, q?: string }) =>
+    $fetch<{ items: SccaWindowException[], reasons: { code: string, label: string, kind: string, availability: SccaAvailability }[] }>(EXCEPTIONS, { query }),
+  grant: (body: SccaExceptionInput) => $fetch<SccaWindowException>(EXCEPTIONS, { method: 'POST', body }),
+  update: (id: number, body: { ends_on?: string, note?: string }) =>
+    $fetch<SccaWindowException>(`${EXCEPTIONS}/${id}`, { method: 'PUT', body }),
+  revoke: (id: number) => $fetch<SccaWindowException>(`${EXCEPTIONS}/${id}`, { method: 'DELETE' }),
 }
 
 const BASE = '/api/scca/assessments'

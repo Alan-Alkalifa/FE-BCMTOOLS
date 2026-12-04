@@ -21,6 +21,10 @@ When it touches `.github/`, `scripts/`, `Dockerfile`, `.dockerignore`, `nginx/`,
 When it touches `package.json`, `package-lock.json`, `.nvmrc` or `.github/dependabot.yml`:
 @.agents/rules/dependencies.md
 
+Sites configuration (Administration > Sites configuration) is closed: it keeps only Disaster or
+incident and Earthquakes. Don't add tabs or settings to it. New live settings go to RA
+configuration as a live tab, or to the page they belong to.
+
 ## Workflows (slash commands)
 
 `/verify`, `/sync-dev`, `/add-page`, `/pre-pr-review`, `/release-prod`, `/add-dependency`,
@@ -33,3 +37,8 @@ even if the command wasn't typed.
 `graphify`, `modern-web-guidance`, `security-review` and `ci-cd-and-automation` are in
 `.claude/skills/` (copies of `.agents/skills/`, kept by the `skills` CLI). When to use each is in
 the standards above.
+
+On every task: graphify before changing code (`graphify update .`, then query/explain/path);
+modern-web-guidance before any HTML, CSS or client-side change, applied through Nuxt UI, Tailwind
+and docs/design-system.md; security-review on the diff before every commit, fixing confirmed
+findings.

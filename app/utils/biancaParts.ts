@@ -94,14 +94,47 @@ interface FunctionLike {
  * completeness check; a few cross-checks, like the workaround gaps, only Submit tells). For the
  * ticks in the function list, so it's easy to see how far the BIA is filled.
  */
+/**
+ * Part 1's impact never goes down over time (MoM 3 Dec): a longer disruption loses at least as
+ * much, and scores at least as high, as a shorter one. The floor of a period is the highest value
+ * of the periods before it (null: none yet).
+ */
+/** A number typed (an input may hold it as text), or null. */
+export function biancaNumber(value: unknown): number | null {
+  const number = typeof value === 'string' ? (value.trim() ? Number(value) : Number.NaN) : value
+  return typeof number === 'number' && !Number.isNaN(number) ? number : null
+}
+export function biancaFloor(values: readonly unknown[] | null | undefined, index: number): number | null {
+  let floor: number | null = null
+  for (const value of (values ?? []).slice(0, index)) {
+    const number = biancaNumber(value)
+    if (number != null && (floor == null || number > floor)) floor = number
+  }
+  return floor
+}
+/** The periods whose value is below an earlier one. */
+export function biancaDrops(values: readonly unknown[] | null | undefined, periods: number): number[] {
+  const found: number[] = []
+  for (let i = 1; i < periods; i++) {
+    const value = biancaNumber(values?.[i])
+    const floor = biancaFloor(values, i)
+    if (value != null && floor != null && value < floor) found.push(i)
+  }
+  return found
+}
+const P1_ROWS = ['loss', 'regulatory_scores', 'customer_scores'] as const
+/** Not asked when the function works from home (as the API's completeness). */
+const worksFromHome = (value: unknown) => typeof value === 'string' && value.toLowerCase().includes('work from home')
+
 export function biancaPartDone(fn: FunctionLike, part: BiancaPart, periods: number, category?: string | null) {
   const value = (name: string) => fn[name] as Value
   const rows = (name: string) => (fn[name] as Record<string, Value>[] | undefined) ?? []
   switch (part) {
     case 'p1':
-      return ['loss', 'regulatory_scores', 'customer_scores'].every((name) => {
+      return P1_ROWS.every((name) => {
         const values = (fn[name] as (number | null | undefined)[] | null | undefined) ?? []
         return Array.from({ length: periods }, (_, i) => values[i]).every((item) => item != null)
+          && !biancaDrops(values, periods).length
       }) && filled(value('suggested_mtd'))
     case 'p2a':
       return filled(value('expected_mtd')) && rows('it_dependencies').length > 0
@@ -120,9 +153,10 @@ export function biancaPartDone(fn: FunctionLike, part: BiancaPart, periods: numb
     case 'p3':
       return filled(
         value('total_staff'), value('staff_required'), value('recovery_level'), value('prioritization_strategy'),
-        value('outstanding_strategy'), value('alt_site_strategy'), value('seats_current'), value('seats_required'),
-        value('res_pc'), value('res_phone'), value('res_fax'), value('res_copier'),
-      ) && (category !== 'Business Critical' || filled(value('vital_record'), value('vital_record_location')))
+        value('outstanding_strategy'), value('alt_site_strategy'),
+      ) && (worksFromHome(value('alt_site_strategy')) || filled(
+        value('seats_current'), value('seats_required'), value('res_pc'), value('res_phone'), value('res_fax'), value('res_copier'),
+      )) && (category !== 'Business Critical' || filled(value('vital_record'), value('vital_record_location')))
     case 'p4':
       return filled(value('description'), value('frequency'), value('critical_timings'), value('critical_activity'))
   }

@@ -15,7 +15,7 @@ const toast = useToast()
 const confirm = useConfirm()
 const { can } = useAuth()
 
-const TABS = ['versions', 'lists', 'questions', 'steps', 'formula', 'dr', 'notes', 'reminders', 'access', 'changes'] as const
+const TABS = ['versions', 'lists', 'windows', 'questions', 'steps', 'formula', 'dr', 'notes', 'reminders', 'access', 'changes'] as const
 type Tab = (typeof TABS)[number]
 const tab = computed<Tab>({
   get: () => {
@@ -29,6 +29,7 @@ const tab = computed<Tab>({
 const tabItems = computed(() => [
   { label: 'Versions', value: 'versions', icon: 'i-lucide-git-branch', slot: 'versions' },
   { label: 'Lists', value: 'lists', icon: 'i-lucide-list', slot: 'lists' },
+  { label: 'Assessment windows', value: 'windows', icon: 'i-lucide-calendar-range', slot: 'windows' },
   { label: 'Questions and guides', value: 'questions', icon: 'i-lucide-list-checks', slot: 'questions' },
   { label: 'Sign-off steps', value: 'steps', icon: 'i-lucide-signature', slot: 'steps' },
   { label: 'Formula', value: 'formula', icon: 'i-lucide-calculator', slot: 'formula' },
@@ -317,6 +318,13 @@ async function discard() {
         </template>
         <template #notes>
           <AdminSccaConfigNotes
+            class="mt-4"
+            :version="version"
+            @saved="onSaved"
+          />
+        </template>
+        <template #windows>
+          <AdminSccaConfigWindows
             class="mt-4"
             :version="version"
             @saved="onSaved"

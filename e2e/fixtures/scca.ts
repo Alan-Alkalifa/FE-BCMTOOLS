@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { USER, signIn } from './auth'
 import { sccaConfig } from './scca-config'
+import { mockUserSearch } from './users'
 
 export { USER, signIn }
 
@@ -170,6 +171,7 @@ export function assessment(overrides: Record<string, unknown> = {}) {
     application_name: 'CC Omni Channel',
     application_description: 'Omni channel',
     assessment_reason: 'new_application',
+    planned_go_live: '2027-06-30',
     assessment_date: '2026-03-01',
     due_date: '2028-03-01',
     application_owner: 'BCM - Test User',
@@ -384,12 +386,26 @@ export const APPLICATIONS = [
   },
 ]
 
+/** GET /api/scca/windows/current: every reason open all year unless `reasons` says otherwise. */
+export function windowsCurrent(reasons: Record<string, Record<string, unknown>> = {}) {
+  const rows = [
+    { code: 'new_application', label: 'New application', kind: 'new' },
+    { code: 'annual_review', label: 'Annual review', kind: 'annual' },
+    { code: 'system_change', label: 'System change', kind: 'change' },
+  ]
+  return {
+    today: '2026-12-03',
+    reasons: rows.map((row) => ({ ...row, availability: 'all_year', open: true, window: null, next_window: null, ...reasons[row.code] })),
+  }
+}
+
 export async function mockScca(page: Page, current = assessment(), config: Record<string, unknown> = sccaConfig()) {
   await signIn(page)
-  await page.route('**/api/users**', (route) => route.fulfill({ json: { items: USERS } }))
+  await mockUserSearch(page, USERS)
   await page.route('**/api/scca/formula**', (route) => route.fulfill({ json: FORMULA }))
   await page.route('**/api/scca/recovery-standards**', (route) => route.fulfill({ json: STANDARDS }))
   await page.route('**/api/scca/config**', (route) => route.fulfill({ json: config }))
+  await page.route('**/api/scca/windows/current', (route) => route.fulfill({ json: windowsCurrent() }))
   await page.route('**/api/scca/applications**', (route) => {
     const q = (new URL(route.request().url()).searchParams.get('q') ?? '').toLowerCase()
     const items = APPLICATIONS.filter((row) =>

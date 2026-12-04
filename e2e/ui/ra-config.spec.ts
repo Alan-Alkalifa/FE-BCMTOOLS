@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { USER, signIn } from '../fixtures/auth'
-import { BRANCH_FORMULA, DIVISIONS, FORMULA, withTexts } from '../fixtures/ra'
+import { BRANCH_FORMULA, DIVISIONS, FORMULA, RA_VERSION_WINDOWS, withTexts } from '../fixtures/ra'
 
 test.setTimeout(90_000)
 
@@ -28,6 +28,7 @@ function version(formula: { kind: string, code: string, name: string }, code: st
     stored_texts: { type_description: null, hazard_intro: null, signoff_statement_en: null, risk_summary_note_en: null },
     default_texts: { hazard_intro: texts.hazard_intro, signoff_statement_en: texts.signoff_statement_en },
     default_steps: texts.signoff_steps,
+    ...structuredClone(RA_VERSION_WINDOWS),
     problems: [],
     can: status === 'draft' ? { edit: true, request_publish: true, withdraw_request: false, publish: false, discard: true } : NO_ACTIONS,
     ...extra,
@@ -298,7 +299,9 @@ test('divisions are kept with their MTD and critical rating', async ({ page }) =
   await expect(page.getByLabel('MTD', { exact: true })).toContainText('4-12 hours')
   await page.getByRole('button', { name: 'Add division' }).last().click()
   await expect(page.getByText('Division added').first()).toBeVisible()
-  expect(calls.find((call) => call.method === 'POST' && call.path.endsWith('/divisions'))!.body).toEqual({ name: 'Treasury', mtd: '4-12 hours', critical_rating: 'Very Important' })
+  const post = calls.find((call) => call.method === 'POST' && call.path.endsWith('/divisions'))!
+  expect(post.path).toBe('/api/admin/ra-config/versions/2025-r5/divisions')
+  expect(post.body).toEqual({ name: 'Treasury', mtd: '4-12 hours', critical_rating: 'Very Important' })
 })
 
 test('the reminder rules are like SCCA\'s', async ({ page }) => {
@@ -311,16 +314,16 @@ test('the reminder rules are like SCCA\'s', async ({ page }) => {
   expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/settings'))!.body).toMatchObject({ renewal_notice_days: [60, 14], window_start_hour: 8 })
 })
 
-test('team diagrams start as the workbook pictures and are replaced per kind', async ({ page }) => {
+test('team diagrams start as the workbook pictures and are replaced in the draft', async ({ page }) => {
   const calls = await mockRaConfig(page)
   await page.goto('/admin/ra-config?tab=diagrams')
   const structure = page.getByRole('region', { name: 'Recovery team structure' })
   await expect(structure.getByText('Workbook picture')).toBeVisible({ timeout: 60_000 })
   await expect(structure.getByText('1070 × 739 px · PNG · 100 KB')).toBeVisible()
-  await expect(structure.getByRole('img')).toHaveAttribute('src', '/api/ra/diagrams/recovery_team?kind=head_office&v=wb-recovery_team')
+  await expect(structure.getByRole('img')).toHaveAttribute('src', '/api/ra/diagrams/recovery_team?kind=head_office&version=2025-r5&v=wb-recovery_team')
   await expect(structure.getByRole('button', { name: 'Use the workbook picture' })).toHaveCount(0)
-  // Not part of a version: no version picker or draft actions.
-  await expect(page.getByRole('combobox', { name: 'Version' })).toHaveCount(0)
+  // Part of the version: the draft is the one picked.
+  await expect(page.getByRole('combobox', { name: 'Version' })).toContainText('2025-r5')
 
   // A GIF is refused before it is sent.
   const input = structure.getByLabel('Choose an image for the recovery team structure')
@@ -332,9 +335,9 @@ test('team diagrams start as the workbook pictures and are replaced per kind', a
   await expect(page.getByText('Recovery team structure replaced').first()).toBeVisible()
   await expect(structure.getByText('Uploaded', { exact: true })).toBeVisible()
   await expect(structure.getByText(/new-chart\.png, uploaded by Test User on/)).toBeVisible()
-  await expect(structure.getByRole('img')).toHaveAttribute('src', '/api/ra/diagrams/recovery_team?kind=head_office&v=uploaded')
+  await expect(structure.getByRole('img')).toHaveAttribute('src', '/api/ra/diagrams/recovery_team?kind=head_office&version=2025-r5&v=uploaded')
   const put = calls.find((call) => call.method === 'PUT')!
-  expect(put.path).toBe('/api/admin/ra-config/diagrams/recovery_team')
+  expect(put.path).toBe('/api/admin/ra-config/versions/2025-r5/diagrams/recovery_team')
   expect(String(put.body)).toContain('multipart/form-data')
 
   await structure.getByRole('button', { name: 'Use the workbook picture' }).click()
@@ -342,10 +345,12 @@ test('team diagrams start as the workbook pictures and are replaced per kind', a
   await expect(structure.getByText('Workbook picture')).toBeVisible()
   expect(calls.some((call) => call.method === 'DELETE' && call.path.endsWith('/diagrams/recovery_team'))).toBe(true)
 
-  // RA Branch has its own.
+  // RA Branch has its own; it has no draft, so its charts are read-only.
   await page.getByRole('combobox', { name: 'Module' }).click()
   await page.getByRole('option', { name: 'RA Branch' }).click()
-  await expect(page.getByRole('region', { name: 'Location call tree' }).getByRole('img')).toHaveAttribute('src', '/api/ra/diagrams/call_tree?kind=branch&v=wb-call_tree')
+  const tree = page.getByRole('region', { name: 'Location call tree' })
+  await expect(tree.getByRole('img')).toHaveAttribute('src', '/api/ra/diagrams/call_tree?kind=branch&version=branch-2025-r4&v=wb-call_tree')
+  await expect(tree.getByRole('button', { name: /image$/ })).toHaveCount(0)
 })
 
 test('the draft\'s name and notes are changed on the Versions tab, its code is given, as SCCA\'s', async ({ page }) => {

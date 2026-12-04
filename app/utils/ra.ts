@@ -18,6 +18,13 @@ export const raRiskLevel = defineStatusScale<RaLevel | 'na'>({
   na: { label: 'Not applicable', color: 'neutral', icon: 'i-lucide-circle-minus' },
 })
 
+const RISK_RANK: Record<RaLevel | 'na', number> = { na: 0, Low: 1, Medium: 2, High: 3 }
+
+/** Where a level sits, High highest, for sorting the Risk Assessment Matrix. */
+export function raRiskRank(level: RaLevel | 'na' | null) {
+  return level ? RISK_RANK[level] : -1
+}
+
 /** Whether every hazard is rated without open issues (what submitting for sign-off needs). */
 export const raCompletion = defineStatusScale({
   complete: { label: 'Complete', color: 'success', icon: 'i-lucide-circle-check' },
@@ -468,16 +475,28 @@ export type RaCallTreeLevel = (typeof RA_CALL_TREE_LEVELS)[number]['value']
 // The recovery team and call tree forms (RaGroupedRowsForm). As in the workbook, a role (caller)
 // is written once with its people under it, and every field takes free text: a person and a
 // number, or a note such as "Sesuai Tab LRP (front)". The role, name and mobile (caller, contact
-// and mobile) are required; the API checks the same.
+// and mobile) are required; the API checks the same. The name (contact) is also a user lookup
+// (`lookup`): picking a user fills the empty fields named there from their profile.
+/** One column of those forms. */
+export interface RaRowField {
+  key: string
+  label: string
+  required?: boolean
+  placeholder?: string
+  wide?: boolean
+  /** A user lookup: which of the row's empty fields a picked user fills, and from what. */
+  lookup?: Record<string, 'mobile_phone' | 'division'>
+}
+
 export const RA_TEAM_LEAD = { key: 'role', label: 'Role', placeholder: 'Role, e.g. Floor Warden (lantai B1) or Security' }
-export const RA_TEAM_FIELDS = [
-  { key: 'name', label: 'Name', required: true, wide: true, placeholder: 'Name, or a note such as (Sesuai Shift)' },
+export const RA_TEAM_FIELDS: RaRowField[] = [
+  { key: 'name', label: 'Name', required: true, wide: true, placeholder: 'Search a person, or type a note', lookup: { mobile: 'mobile_phone' } },
   { key: 'mobile', label: 'Mobile', required: true, placeholder: 'Number, or a note' },
   { key: 'home_phone', label: 'Home phone' },
 ]
 export const RA_CALL_TREE_LEAD = { key: 'caller', label: 'Caller', placeholder: 'Who calls, e.g. LIC – Legiran' }
-export const RA_CALL_TREE_FIELDS = [
-  { key: 'contact_name', label: 'Contact', required: true, placeholder: 'Name, or a note' },
+export const RA_CALL_TREE_FIELDS: RaRowField[] = [
+  { key: 'contact_name', label: 'Contact', required: true, wide: true, placeholder: 'Search a person, or type a note', lookup: { mobile: 'mobile_phone', division: 'division' } },
   { key: 'division', label: 'Division or role', wide: true },
   { key: 'mobile', label: 'Mobile', required: true, placeholder: 'Number, or a note' },
   { key: 'home_phone', label: 'Home phone' },
@@ -513,10 +532,13 @@ export const RA_DIAGRAMS = {
 } as const
 export type RaDiagram = keyof typeof RA_DIAGRAMS
 
-/** The chart image; `version` (from RA configuration) skips a cached copy after a change. */
-export function raDiagramUrl(kind: RaKind, diagram: RaDiagram, version?: string) {
+/** The chart image of the module's active version, or of `versionCode` (an assessment's, or a
+ *  draft's in RA configuration). `hash` (from RA configuration) skips a cached copy after a
+ *  change. */
+export function raDiagramUrl(kind: RaKind, diagram: RaDiagram, hash?: string, versionCode?: string | null) {
   const query = new URLSearchParams({ kind })
-  if (version) query.set('v', version)
+  if (versionCode) query.set('version', versionCode)
+  if (hash) query.set('v', hash)
   return `/api/ra/diagrams/${diagram}?${query}`
 }
 
@@ -760,6 +782,25 @@ export const RA_REASONS: { value: RaReason, label: string, description: string }
   { value: 'annual_review', label: 'Annual review', description: 'Renews the last final RA.' },
   { value: 'structural_change', label: 'Structural change', description: 'The building changed, e.g. a renovation or new occupants.' },
 ]
+/** A Hyspace floor is stored as "Lantai 12" (at most 32 characters in all); the form asks only for
+ *  the floor ("12", "B1") after a fixed "Lantai". "Lantai", in any case and with or without a space,
+ *  is taken off the front of what is saved (so it isn't shown twice) and off what is typed (so it
+ *  isn't stored twice), as the backend does. */
+export const RA_HYSPACE_FLOOR_WORD = 'Lantai'
+export const RA_HYSPACE_FLOOR_LIMIT = 32
+const HYSPACE_FLOOR_PREFIX = /^lantai\s*/i
+
+/** The floor to show after the fixed "Lantai": "Lantai 12" is "12". */
+export function raHyspaceFloorShown(value: string | null | undefined) {
+  return (value ?? '').trim().replace(HYSPACE_FLOOR_PREFIX, '').trim()
+}
+
+/** The text to store: "Lantai " in front of the trimmed floor; an empty floor stays empty. */
+export function raHyspaceFloorStored(value: string | null | undefined) {
+  const floor = raHyspaceFloorShown(value)
+  return floor ? `${RA_HYSPACE_FLOOR_WORD} ${floor}` : ''
+}
+
 /** Like SCCA's System change: the renewal date is picked (at most one configured period after the
  *  assessment); every other reason renews after that period. */
 export const RA_CUSTOM_DUE_REASON: RaReason = 'structural_change'
@@ -869,10 +910,16 @@ export const LOCATION_IMPORT_PATH = '/locations/import'
 
 export const LOCATION_MAP_PATH = '/sites/map'
 
-/** Administration > Sites configuration and its tabs (old RA configuration links to them open it). */
+/** Administration > Sites configuration and its tabs. It is closed: it keeps only Disaster or
+ *  incident and Earthquakes. Don't add tabs or settings to it; new live settings go to RA
+ *  configuration as a live tab, or to the page they belong to. */
 export const SITES_CONFIG_PATH = '/admin/sites-config'
-export const SITES_CONFIG_TABS = ['hazard-types', 'earthquakes', 'past-disasters'] as const
+export const SITES_CONFIG_TABS = ['hazard-types', 'earthquakes'] as const
 export type SitesConfigTab = (typeof SITES_CONFIG_TABS)[number]
+/** Administration > RA configuration, and the two tabs that moved to it from Sites configuration
+ *  (an old Sites configuration link to one of them opens it there). */
+export const RA_CONFIG_PATH = '/admin/ra-config'
+export const SITES_CONFIG_MOVED_TABS = ['past-disasters', 'emergency-places'] as const
 
 /** The Disaster and Incident menus (a crisis is one or the other by its hazard): their names,
  *  pages and icon. Manage is at `path`, Monitoring, Approval and Guidebook under it. */

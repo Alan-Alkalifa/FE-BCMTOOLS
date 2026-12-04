@@ -22,6 +22,7 @@ const form = reactive({
   org_level: props.user?.org_level ?? '',
   city: props.user?.city ?? '',
   province: props.user?.province ?? '',
+  district: props.user?.district ?? '',
   supervisor_nip: props.user?.supervisor_nip ?? '',
   supervisor_name: props.user?.supervisor_name ?? '',
   supervisor_email: props.user?.supervisor_email ?? '',
@@ -43,6 +44,7 @@ const HR_FIELDS = [
   { key: 'org_level', label: 'Organization level', help: 'D-1, D-2, D-3 … The access scope rules use it.' },
   { key: 'city', label: 'Town or city' },
   { key: 'province', label: 'Province' },
+  { key: 'district', label: 'District', help: 'Kecamatan. Filters the user search.' },
 ] as const
 const SUPERVISOR_FIELDS = [
   { key: 'supervisor_nip', label: 'DS NIP', help: 'Links the supervisor\'s account when their NIP matches.' },
@@ -71,6 +73,7 @@ async function save() {
     org_level: form.org_level,
     city: form.city,
     province: form.province,
+    district: form.district,
     supervisor_nip: form.supervisor_nip,
     supervisor_name: form.supervisor_name,
     supervisor_email: form.supervisor_email,
