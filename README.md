@@ -510,7 +510,7 @@ All maps use `RaMap.vue`, a thin wrapper around [Leaflet](https://leafletjs.com)
 A BIA (namespace `bianca`) rates each Group's business functions; a Group whose final BIA has a
 business critical function needs a BCP; both use the units of the Organization structure. The
 pages call `/api/bianca/*`, `/api/bcp/*` and `/api/masterdata/*`. Step-by-step guides, diagrams and
-known gaps are in the shared `docs/modul/` folder of the BCM Tools workspace (Indonesian; not in
+known gaps are in the shared `docs/dev-plan/modul/` folder of the BCM Tools workspace (Indonesian; not in
 this repository).
 
 | Page | Permission | What it does |
