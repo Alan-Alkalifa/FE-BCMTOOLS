@@ -273,6 +273,12 @@ function applyHistoricalSuggestion(value: RaRatingValue) {
   if (!locked.value && hazard && hazard.historical == null) hazard.historical = value
 }
 
+/** The assessor picked a source's suggestion with its Use button: it replaces the rating. */
+function useHistoricalSuggestion(value: RaRatingValue) {
+  const hazard = active.value
+  if (!locked.value && hazard) hazard.historical = value
+}
+
 function payload(code: string): RaRatingUpdate {
   const hazard = state.value[code]!
   return {
@@ -584,7 +590,9 @@ async function save() {
             :code="activeHazard.code"
             :from-year="reviewYears.from"
             :to-year="reviewYears.to"
+            :locked="locked"
             @suggested="applyHistoricalSuggestion"
+            @use="useHistoricalSuggestion"
           />
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField

@@ -1270,6 +1270,48 @@ export interface RaPastDisasters {
   gdacs?: RaGdacsHistory
   /** Media Cloud's stories naming an incident hazard and the city in their headline, since 2016. */
   mediacloud?: RaMediacloudHistory
+  /** The disasters and incidents declared in the Sites app (and BCM Tools' own) that affected the building. */
+  sites?: RaSitesHistory
+}
+
+export interface RaSitesCrisisItem {
+  ref_no: string
+  /** Read from the Sites app, or declared in BCM Tools' own Sites menu. */
+  source: 'sites' | 'bcm_tools'
+  type: 'disaster' | 'incident'
+  status: 'open' | 'closed'
+  started_at: string
+  closed_at: string | null
+  distance_km: number
+  magnitude: number | null
+  /** Its page in the Sites app. */
+  url: string | null
+  /** A BCM Tools crisis: its id. */
+  crisis_id: number | null
+}
+
+export interface RaSitesHistory {
+  enabled: boolean
+  configured: boolean
+  read_at: string | null
+  tried_at: string | null
+  /** The last read failed (the reason is in RA configuration). */
+  failed: boolean
+  from_year: number
+  to_year: number
+  /** The radius of the context count (25 km). */
+  context_km: number
+  source: string
+  hazards: Record<string, {
+    events: number
+    disasters: number
+    incidents: number
+    rating: RaRatingValue
+    last: string | null
+    items: RaSitesCrisisItem[]
+    /** Declared within context_km of the building in the same years. */
+    nearby: { disasters: number, incidents: number }
+  }>
 }
 
 export interface RaMediacloudHistory {
