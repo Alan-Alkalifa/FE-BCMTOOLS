@@ -5,15 +5,15 @@
  * shown on the RA hazard page for each building they affected. BCM switches the read on or
  * off, sets how often and can read everything at the next run. Live: saved at once.
  */
-import type { RaSitesCrisesInput } from '~/composables/useRaConfigAdmin'
+import type { RaSitesEventsInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
 const editable = computed(() => can('ra.config.manage'))
-const { data, error, refresh } = useAsyncData('ra-config-sites-crises', () => raLiveSourcesApi.sitesCrises())
+const { data, error, refresh } = useAsyncData('ra-config-sites-events', () => raLiveSourcesApi.sitesEvents())
 onActivated(() => refresh())
 
-const form = reactive<RaSitesCrisesInput>({ enabled: true, every_minutes: 30 })
+const form = reactive<RaSitesEventsInput>({ enabled: true, every_minutes: 30 })
 watch(data, (value) => {
   if (value) Object.assign(form, { enabled: value.enabled, every_minutes: value.every_minutes })
 }, { immediate: true })
@@ -32,7 +32,7 @@ async function save() {
   errors.value = {}
   busy.value = true
   try {
-    data.value = await raLiveSourcesApi.saveSitesCrises({ ...form })
+    data.value = await raLiveSourcesApi.saveSitesEvents({ ...form })
     toast.add({ title: 'Sites settings saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
@@ -45,7 +45,7 @@ async function save() {
 async function readNextRun() {
   reading.value = true
   try {
-    data.value = await raLiveSourcesApi.readSitesCrises()
+    data.value = await raLiveSourcesApi.readSitesEvents()
     toast.add({ title: 'Sites is read in full at the next run', description: 'Within 30 minutes.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     toast.add({ title: adminErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })
@@ -56,7 +56,7 @@ async function readNextRun() {
 </script>
 
 <template>
-  <UCard data-testid="sites-crises-source">
+  <UCard data-testid="sites-events-source">
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-semibold text-highlighted">
@@ -111,7 +111,7 @@ async function readNextRun() {
         icon="i-lucide-info"
         title="The server has no Sites address"
         description="Set SITES_URL and the shared key on the BCM Tools server to read the Sites app."
-        data-testid="sites-crises-not-configured"
+        data-testid="sites-events-not-configured"
       />
       <UFormField
         label="Read every"
@@ -132,10 +132,10 @@ async function readNextRun() {
       </UFormField>
       <p
         class="text-sm text-muted"
-        data-testid="sites-crises-status"
+        data-testid="sites-events-status"
       >
         {{ lastRead }}
-        {{ formatNumber(data.crises, 0) }} {{ data.crises === 1 ? 'disaster or incident' : 'disasters and incidents' }} kept.
+        {{ formatNumber(data.events, 0) }} {{ data.events === 1 ? 'disaster or incident' : 'disasters and incidents' }} kept.
         <template v-if="data.skipped_buildings">
           {{ formatNumber(data.skipped_buildings, 0) }} {{ data.skipped_buildings === 1 ? 'building' : 'buildings' }} the last read named aren't in BCM Tools.
         </template>
@@ -147,7 +147,7 @@ async function readNextRun() {
         icon="i-lucide-triangle-alert"
         title="The last read failed"
         :description="data.tried_at ? `${data.error} (${formatDateTime(data.tried_at)})` : data.error"
-        data-testid="sites-crises-error"
+        data-testid="sites-events-error"
       />
       <div
         v-if="editable"

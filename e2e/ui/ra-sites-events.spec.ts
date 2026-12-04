@@ -9,9 +9,9 @@ import { BRANCH_ASSESSMENT_ID, mockRa } from '../fixtures/ra'
 test.setTimeout(90_000)
 test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2026-12-04T03:00:00Z')))
 
-const crisis = (fields: Record<string, unknown>) => ({
+const event = (fields: Record<string, unknown>) => ({
   source: 'sites', type: 'disaster', status: 'closed', closed_at: '2026-03-05T00:00:00Z', distance_km: 0,
-  magnitude: null, url: null, crisis_id: null, ...fields,
+  magnitude: null, url: null, event_id: null, ...fields,
 })
 
 const SITES = {
@@ -22,13 +22,13 @@ const SITES = {
       events: 2, disasters: 2, incidents: 0, rating: 2, last: '2026-11-20T02:00:00Z',
       nearby: { disasters: 5, incidents: 0 },
       items: [
-        crisis({ ref_no: 'DS-2026-0012', status: 'open', started_at: '2026-11-20T02:00:00Z', closed_at: null, url: 'https://sites.example.co.id/disasters/12' }),
-        crisis({ ref_no: 'DS-2026-0003', started_at: '2026-03-02T02:00:00Z', distance_km: 1.25, magnitude: 5.6, source: 'bcm_tools', crisis_id: 3 }),
+        event({ ref_no: 'DS-2026-0012', status: 'open', started_at: '2026-11-20T02:00:00Z', closed_at: null, url: 'https://sites.example.co.id/disasters/12' }),
+        event({ ref_no: 'DS-2026-0003', started_at: '2026-03-02T02:00:00Z', distance_km: 1.25, magnitude: 5.6, source: 'bcm_tools', event_id: 3 }),
       ],
     },
     H17: {
       events: 1, disasters: 0, incidents: 1, rating: 1, last: '2026-06-01T00:00:00Z', nearby: { disasters: 0, incidents: 3 },
-      items: [crisis({ ref_no: 'IC-2026-0007', type: 'incident', started_at: '2026-06-01T00:00:00Z', url: 'https://sites.example.co.id/incidents/7' })],
+      items: [event({ ref_no: 'IC-2026-0007', type: 'incident', started_at: '2026-06-01T00:00:00Z', url: 'https://sites.example.co.id/incidents/7' })],
     },
     H03: { events: 0, disasters: 0, incidents: 0, rating: null, last: null, items: [], nearby: { disasters: 2, incidents: 0 } },
   },
@@ -36,7 +36,7 @@ const SITES = {
 
 async function hint(page: Page, path = '/ra/manage/1?tab=hazards&hazard=H01') {
   await page.goto(path)
-  const part = page.getByTestId('sites-crises')
+  const part = page.getByTestId('sites-events')
   await expect(part).toBeVisible({ timeout: 60_000 })
   return part
 }
@@ -56,7 +56,7 @@ test('the hazard page lists the disasters that affected the building, with links
   await expect(items.nth(0)).toContainText('Started 20 Nov 2026')
   await expect(items.nth(0)).toContainText('still open')
   await expect(items.nth(0)).toContainText('· 0 km away')
-  // A BCM Tools crisis opens here; an earthquake says its magnitude.
+  // A BCM Tools event opens here; an earthquake says its magnitude.
   await expect(items.nth(1).getByRole('link', { name: 'DS-2026-0003' })).toHaveAttribute('href', '/disasters/3')
   await expect(items.nth(1)).toContainText('closed 5 Mar 2026')
   await expect(items.nth(1)).toContainText('1,3 km away')
@@ -66,7 +66,7 @@ test('the hazard page lists the disasters that affected the building, with links
   await expect(page.getByTestId('sites-failed')).toHaveCount(0)
 })
 
-test('an incident hazard, and one with only nearby crises, say so', async ({ page }) => {
+test('an incident hazard, and one with only nearby events, say so', async ({ page }) => {
   await mockRa(page, { sites: SITES })
   const part = await hint(page, '/ra/manage/1?tab=hazards&hazard=H17')
   await expect(part).toContainText('This building was affected by 1 incident of this hazard')
@@ -114,19 +114,19 @@ test('nothing shows while the source is off or never read, and a failed read say
   await mockRa(page, { sites: { ...SITES, enabled: false } })
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
   await expect(page.getByTestId('past-disasters')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByTestId('sites-crises')).toHaveCount(0)
+  await expect(page.getByTestId('sites-events')).toHaveCount(0)
 
   await mockRa(page, { sites: { ...SITES, read_at: null, hazards: {} } })
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
   await expect(page.getByTestId('past-disasters')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByTestId('sites-crises')).toHaveCount(0)
+  await expect(page.getByTestId('sites-events')).toHaveCount(0)
 
   await mockRa(page, { sites: { ...SITES, failed: true, tried_at: '2026-12-04T02:30:00Z' } })
   await hint(page)
   await expect(page.getByTestId('sites-failed')).toHaveText('Sites couldn\'t be read: 4 Dec 2026, 09:30 WIB.')
 })
 
-test('RA Branch shows the crises that affected the branch', async ({ page }) => {
+test('RA Branch shows the events that affected the branch', async ({ page }) => {
   await mockRa(page, { sites: SITES })
   const part = await hint(page, `/ra-branch/manage/${BRANCH_ASSESSMENT_ID}?tab=hazards&hazard=H01`)
   await expect(part).toContainText('This building was affected by 2 disasters of this hazard')
@@ -136,7 +136,7 @@ test('RA Branch shows the crises that affected the branch', async ({ page }) => 
 
 const STATUS = {
   enabled: true, every_minutes: 30, configured: true, read_at: '2026-12-04T02:30:00Z', full_at: '2026-12-04T00:00:00Z',
-  tried_at: '2026-12-04T02:30:00Z', error: null as string | null, skipped_buildings: 2, crises: 41, source: 'BCM Sites',
+  tried_at: '2026-12-04T02:30:00Z', error: null as string | null, skipped_buildings: 2, events: 41, source: 'BCM Sites',
 }
 
 const VERSION = {
@@ -156,15 +156,15 @@ async function mockSettings(page: Page, permissions?: string[], status = STATUS)
     calls.push({ method: request.method(), path, body })
     if (path.endsWith('/versions')) return route.fulfill({ json: { items: [VERSION], can_start_draft: { head_office: true, branch: true } } })
     if (path.endsWith(`/versions/${VERSION.code}`)) return route.fulfill({ json: VERSION })
-    if (path.endsWith('/sites-crises/read')) {
+    if (path.endsWith('/sites-events/read')) {
       state = { ...state, tried_at: null as unknown as string, full_at: null as unknown as string }
       return route.fulfill({ json: state })
     }
-    if (path.endsWith('/sites-crises') && request.method() === 'PUT') {
+    if (path.endsWith('/sites-events') && request.method() === 'PUT') {
       state = { ...state, ...(body as object) }
       return route.fulfill({ json: state })
     }
-    if (path.endsWith('/sites-crises')) return route.fulfill({ json: state })
+    if (path.endsWith('/sites-events')) return route.fulfill({ json: state })
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
   return calls
@@ -173,35 +173,35 @@ async function mockSettings(page: Page, permissions?: string[], status = STATUS)
 test('the Sites section shows the last read and saves its settings at once', async ({ page }) => {
   const calls = await mockSettings(page)
   await page.goto('/admin/ra-config?tab=past-disasters')
-  const card = page.getByTestId('sites-crises-source')
+  const card = page.getByTestId('sites-events-source')
   await expect(card.getByRole('heading', { name: 'Disasters and incidents from Sites' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByTestId('sites-crises-status')).toContainText('Last read 4 Dec 2026, 09:30 WIB (in full 4 Dec 2026, 07:00 WIB).')
-  await expect(page.getByTestId('sites-crises-status')).toContainText('41 disasters and incidents kept.')
-  await expect(page.getByTestId('sites-crises-status')).toContainText('2 buildings the last read named aren\'t in BCM Tools.')
-  await expect(page.getByTestId('sites-crises-not-configured')).toHaveCount(0)
+  await expect(page.getByTestId('sites-events-status')).toContainText('Last read 4 Dec 2026, 09:30 WIB (in full 4 Dec 2026, 07:00 WIB).')
+  await expect(page.getByTestId('sites-events-status')).toContainText('41 disasters and incidents kept.')
+  await expect(page.getByTestId('sites-events-status')).toContainText('2 buildings the last read named aren\'t in BCM Tools.')
+  await expect(page.getByTestId('sites-events-not-configured')).toHaveCount(0)
   await card.getByRole('spinbutton', { name: 'Read every' }).fill('60')
   await card.getByRole('switch', { name: 'Read Sites' }).click()
   await card.getByRole('button', { name: 'Save Sites settings' }).click()
   await expect(page.getByText('Sites settings saved').first()).toBeVisible()
   expect(calls.filter((call) => call.method === 'PUT').at(-1)).toEqual({
-    method: 'PUT', path: '/api/admin/ra-config/sites-crises', body: { enabled: false, every_minutes: 60 },
+    method: 'PUT', path: '/api/admin/ra-config/sites-events', body: { enabled: false, every_minutes: 60 },
   })
 })
 
 test('Read at the next run asks for a full read, and the last error shows', async ({ page }) => {
   const calls = await mockSettings(page, undefined, { ...STATUS, error: 'The Sites app refused the key (HTTP 401).', configured: false })
   await page.goto('/admin/ra-config?tab=past-disasters')
-  await expect(page.getByTestId('sites-crises-error')).toContainText('The Sites app refused the key (HTTP 401).', { timeout: 60_000 })
-  await expect(page.getByTestId('sites-crises-not-configured')).toContainText('Set SITES_URL and the shared key')
-  await page.getByTestId('sites-crises-source').getByRole('button', { name: 'Read at the next run' }).click()
+  await expect(page.getByTestId('sites-events-error')).toContainText('The Sites app refused the key (HTTP 401).', { timeout: 60_000 })
+  await expect(page.getByTestId('sites-events-not-configured')).toContainText('Set SITES_URL and the shared key')
+  await page.getByTestId('sites-events-source').getByRole('button', { name: 'Read at the next run' }).click()
   await expect(page.getByText('Sites is read in full at the next run').first()).toBeVisible()
-  expect(calls.some((call) => call.method === 'POST' && call.path === '/api/admin/ra-config/sites-crises/read')).toBe(true)
+  expect(calls.some((call) => call.method === 'POST' && call.path === '/api/admin/ra-config/sites-events/read')).toBe(true)
 })
 
 test('without ra.config.manage the Sites section is read-only', async ({ page }) => {
   await mockSettings(page, ['ra.config.view'])
   await page.goto('/admin/ra-config?tab=past-disasters')
-  const card = page.getByTestId('sites-crises-source')
+  const card = page.getByTestId('sites-events-source')
   await expect(card.getByRole('switch', { name: 'Read Sites' })).toBeDisabled({ timeout: 60_000 })
   await expect(card.getByRole('spinbutton', { name: 'Read every' })).toBeDisabled()
   await expect(card.getByRole('button', { name: 'Save Sites settings' })).toHaveCount(0)

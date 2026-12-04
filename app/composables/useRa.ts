@@ -1274,7 +1274,7 @@ export interface RaPastDisasters {
   sites?: RaSitesHistory
 }
 
-export interface RaSitesCrisisItem {
+export interface RaSitesEventItem {
   ref_no: string
   /** Read from the Sites app, or declared in BCM Tools' own Sites menu. */
   source: 'sites' | 'bcm_tools'
@@ -1286,8 +1286,8 @@ export interface RaSitesCrisisItem {
   magnitude: number | null
   /** Its page in the Sites app. */
   url: string | null
-  /** A BCM Tools crisis: its id. */
-  crisis_id: number | null
+  /** A BCM Tools event: its id. */
+  event_id: number | null
 }
 
 export interface RaSitesHistory {
@@ -1308,7 +1308,7 @@ export interface RaSitesHistory {
     incidents: number
     rating: RaRatingValue
     last: string | null
-    items: RaSitesCrisisItem[]
+    items: RaSitesEventItem[]
     /** Declared within context_km of the building in the same years. */
     nearby: { disasters: number, incidents: number }
   }>

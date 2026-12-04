@@ -119,12 +119,12 @@ const airLate = computed(() => {
   return held && Number(held.slice(0, 4)) > (air.value?.from_year ?? 0) ? held : null
 })
 const ug = (value: number) => `${formatNumber(value, 1)} µg/m³`
-const crisisCount = (disasters: number, incidents: number) => [
+const eventCount = (disasters: number, incidents: number) => [
   disasters ? `${formatNumber(disasters, 0)} ${disasters === 1 ? 'disaster' : 'disasters'}` : '',
   incidents ? `${formatNumber(incidents, 0)} ${incidents === 1 ? 'incident' : 'incidents'}` : '',
 ].filter(Boolean).join(' and ')
 /** BCM Tools' own disaster or incident page. */
-const ownCrisisPath = (item: { type: string, crisis_id: number | null }) => `/${item.type === 'incident' ? 'incidents' : 'disasters'}/${item.crisis_id}`
+const ownEventPath = (item: { type: string, event_id: number | null }) => `/${item.type === 'incident' ? 'incidents' : 'disasters'}/${item.event_id}`
 </script>
 
 <template>
@@ -189,7 +189,7 @@ const ownCrisisPath = (item: { type: string, crisis_id: number | null }) => `/${
 
     <div
       v-if="sitesShown && sites"
-      data-testid="sites-crises"
+      data-testid="sites-events"
     >
       <template v-if="sites.hazard?.events">
         <p>
@@ -197,7 +197,7 @@ const ownCrisisPath = (item: { type: string, crisis_id: number | null }) => `/${
             name="i-lucide-siren"
             class="me-1 size-4 align-text-bottom text-muted"
           />
-          This building was affected by <span class="font-medium">{{ crisisCount(sites.hazard.disasters, sites.hazard.incidents) }}</span> of this hazard {{ span(sites.from_year, sites.to_year) }}.
+          This building was affected by <span class="font-medium">{{ eventCount(sites.hazard.disasters, sites.hazard.incidents) }}</span> of this hazard {{ span(sites.from_year, sites.to_year) }}.
         </p>
         <ul class="mt-1 space-y-1 text-xs text-muted">
           <li
@@ -215,8 +215,8 @@ const ownCrisisPath = (item: { type: string, crisis_id: number | null }) => `/${
               {{ item.ref_no }}<span class="sr-only"> (opens the Sites app in a new tab)</span>
             </ULink>
             <ULink
-              v-else-if="item.crisis_id"
-              :to="ownCrisisPath(item)"
+              v-else-if="item.event_id"
+              :to="ownEventPath(item)"
               class="font-medium text-default hover:text-highlighted hover:underline"
             >
               {{ item.ref_no }}
@@ -266,7 +266,7 @@ const ownCrisisPath = (item: { type: string, crisis_id: number | null }) => `/${
         class="mt-1 text-xs text-muted"
         data-testid="sites-context"
       >
-        {{ crisisCount(sites.hazard.nearby.disasters, sites.hazard.nearby.incidents) }} declared within {{ formatNumber(sites.context_km, 0) }} km {{ span(sites.from_year, sites.to_year) }}.
+        {{ eventCount(sites.hazard.nearby.disasters, sites.hazard.nearby.incidents) }} declared within {{ formatNumber(sites.context_km, 0) }} km {{ span(sites.from_year, sites.to_year) }}.
       </p>
       <p
         v-if="sites.failed"

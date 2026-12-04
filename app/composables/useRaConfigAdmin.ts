@@ -611,7 +611,7 @@ export interface RaGdacsInput {
 }
 
 /** RA configuration > Past disasters: the disasters and incidents read from the Sites app. */
-export interface RaSitesCrisesStatus {
+export interface RaSitesEventsStatus {
   enabled: boolean
   every_minutes: number
   /** The server has SITES_URL and the shared key. */
@@ -622,11 +622,11 @@ export interface RaSitesCrisesStatus {
   error: string | null
   /** Building ids the last read named that BCM Tools doesn't have. */
   skipped_buildings: number
-  crises: number
+  events: number
   source: string
 }
 
-export interface RaSitesCrisesInput {
+export interface RaSitesEventsInput {
   enabled: boolean
   every_minutes: number
 }
@@ -708,9 +708,9 @@ export const raLiveSourcesApi = {
   gdacs: () => $fetch<RaGdacsStatus>(`${BASE}/gdacs`),
   saveGdacs: (body: RaGdacsInput) => $fetch<RaGdacsStatus>(`${BASE}/gdacs`, { method: 'PUT', body }),
   readGdacs: () => $fetch<RaGdacsStatus>(`${BASE}/gdacs/read`, { method: 'POST' }),
-  sitesCrises: () => $fetch<RaSitesCrisesStatus>(`${BASE}/sites-crises`),
-  saveSitesCrises: (body: RaSitesCrisesInput) => $fetch<RaSitesCrisesStatus>(`${BASE}/sites-crises`, { method: 'PUT', body }),
-  readSitesCrises: () => $fetch<RaSitesCrisesStatus>(`${BASE}/sites-crises/read`, { method: 'POST' }),
+  sitesEvents: () => $fetch<RaSitesEventsStatus>(`${BASE}/sites-events`),
+  saveSitesEvents: (body: RaSitesEventsInput) => $fetch<RaSitesEventsStatus>(`${BASE}/sites-events`, { method: 'PUT', body }),
+  readSitesEvents: () => $fetch<RaSitesEventsStatus>(`${BASE}/sites-events/read`, { method: 'POST' }),
   waqi: () => $fetch<RaWaqiSettings>(`${BASE}/waqi`),
   saveWaqi: (body: RaWaqiSettingsInput) => $fetch<RaWaqiSettings>(`${BASE}/waqi`, { method: 'PUT', body }),
 }
