@@ -4,16 +4,22 @@ import type { RaDivision, RaOccupant } from '~/composables/useRa'
 
 /**
  * A division working in the building (LCP Section C) and its continuity strategy (Section F).
- * The division is picked from the division list in RA configuration, so its MTD and critical
- * rating follow it (read-only here). A division that isn't listed yet can be added from here:
- * its MTD and critical rating are then set once; BCM changes them later in RA configuration.
+ * The division is picked from the division list of the module's active RA configuration, so
+ * its MTD and critical rating follow it (read-only here). A division that isn't listed is added
+ * by BCM in a draft version (RA configuration > Divisions).
  */
-const props = defineProps<{ occupant?: RaOccupant, directorates: string[] }>()
+const props = defineProps<{
+  occupant?: RaOccupant
+  directorates: string[]
+  /** The building's module (the dialog opens outside the page, so it is told). */
+  kind?: RaKind
+}>()
 const emit = defineEmits<{ close: [occupant: RaOccupant | false] }>()
 const ra = useRaModule()
-const place = computed(() => (ra.value.kind === 'branch' ? 'branch' : 'building'))
+const moduleKind = computed(() => props.kind ?? ra.value.kind)
+const place = computed(() => (moduleKind.value === 'branch' ? 'branch' : 'building'))
 
-const { data: divisionData, status: divisionStatus } = useRaDivisions()
+const { data: divisionData, status: divisionStatus } = useRaDivisions(moduleKind)
 const divisions = computed<RaDivision[]>(() => divisionData.value?.items ?? [])
 
 const source = props.occupant
@@ -26,9 +32,6 @@ const choice = z.enum(['yes', 'no', 'unknown'])
 
 const schema = z.object({
   division_id: z.number().nullable(),
-  new_division: z.string(),
-  new_mtd: z.string(),
-  new_rating: z.string(),
   floor: z.string().optional(),
   directorate: z.string().optional(),
   company: z.string().optional(),
@@ -42,12 +45,8 @@ const schema = z.object({
   alternate_site: choice,
   remarks: z.string().optional(),
 }).superRefine((value, context) => {
-  if (value.division_id === null && !value.new_division.trim() && !legacyName) {
-    context.addIssue({ code: 'custom', path: ['division_id'], message: 'Pick the division, or add it.' })
-  }
-  if (value.division_id === null && value.new_division.trim()) {
-    if (!value.new_mtd) context.addIssue({ code: 'custom', path: ['new_mtd'], message: 'Choose the MTD of the new division.' })
-    if (!value.new_rating) context.addIssue({ code: 'custom', path: ['new_rating'], message: 'Choose its critical rating.' })
+  if (value.division_id === null && !legacyName) {
+    context.addIssue({ code: 'custom', path: ['division_id'], message: 'Pick the division.' })
   }
   for (const field of ['disabled_count', 'pregnant_count'] as const) {
     const number = value[field]
@@ -68,9 +67,6 @@ function fromChoice(value: Choice) {
 
 const state = reactive<State>({
   division_id: source?.division_id ?? null,
-  new_division: '',
-  new_mtd: '',
-  new_rating: '',
   floor: source?.floor ?? '',
   directorate: source?.directorate ?? '',
   company: source?.company ?? 'PT. CIMB Niaga',
@@ -90,64 +86,25 @@ const choices = [
   { label: 'No', value: 'no' },
   { label: 'Not recorded', value: 'unknown' },
 ]
-const mtdItems = RA_MTD_BANDS.map((value): { label: string, value: string } => ({ label: value, value }))
-const ratingItems = RA_CRITICAL_RATINGS.map((value): { label: string, value: string } => ({ label: value, value }))
 
 const directorateItems = computed(() => [...new Set(props.directorates.filter(Boolean))].sort())
-const divisionItems = computed(() => [
-  ...(state.new_division ? [{ label: `${state.new_division} (new)`, value: -1 }] : []),
-  ...divisions.value.map((item) => ({ label: item.name, value: item.id })),
-])
+const divisionItems = computed(() => divisions.value.map((item) => ({ label: item.name, value: item.id })))
 const picked = computed(() => divisions.value.find((item) => item.id === state.division_id) ?? null)
-const isNew = computed(() => state.division_id === null && Boolean(state.new_division))
 
 const divisionModel = computed<number | undefined>({
-  get: () => (isNew.value ? -1 : state.division_id ?? undefined),
+  get: () => state.division_id ?? undefined,
   set: (value) => {
-    if (value === -1) return
     state.division_id = value ?? null
-    state.new_division = ''
   },
 })
 
-/** "Add …" in the lookup: a division that isn't on the list yet. */
-function addDivision(name: string) {
-  const trimmed = name.trim()
-  if (!trimmed) return
-  const existing = divisions.value.find((item) => item.name.toLowerCase() === trimmed.toLowerCase())
-  if (existing) {
-    divisionModel.value = existing.id
-    return
-  }
-  state.division_id = null
-  state.new_division = trimmed
-}
+const mtdShown = computed(() => picked.value?.mtd ?? source?.mtd ?? null)
+const ratingShown = computed(() => picked.value?.critical_rating ?? source?.critical_rating ?? null)
 
-watch(() => state.new_rating, (rating) => {
-  if (rating && !state.new_mtd) state.new_mtd = RA_RATING_MTD[rating] ?? ''
-})
-
-const mtdShown = computed(() => picked.value?.mtd ?? (isNew.value ? null : source?.mtd ?? null))
-const ratingShown = computed(() => picked.value?.critical_rating ?? (isNew.value ? null : source?.critical_rating ?? null))
-
-const submitError = ref<string | null>(null)
-
-async function onSubmit() {
-  submitError.value = null
-  let divisionId = state.division_id
-  let unitName = picked.value?.name ?? legacyName ?? ''
-  let mtd = picked.value?.mtd ?? source?.mtd ?? null
-  if (isNew.value) {
-    try {
-      const created = await raApi.createDivision({ name: state.new_division, mtd: state.new_mtd, critical_rating: state.new_rating })
-      divisionId = created.id
-      unitName = created.name
-      mtd = created.mtd
-    } catch (error) {
-      submitError.value = apiErrorMessage(error)
-      return
-    }
-  }
+function onSubmit() {
+  const divisionId = state.division_id
+  const unitName = picked.value?.name ?? legacyName ?? ''
+  const mtd = picked.value?.mtd ?? source?.mtd ?? null
   const occupant = blankToNull({
     division_id: divisionId,
     floor: state.floor,
@@ -184,14 +141,6 @@ async function onSubmit() {
         class="space-y-6"
         @submit="onSubmit"
       >
-        <UAlert
-          v-if="submitError"
-          color="error"
-          variant="subtle"
-          icon="i-lucide-circle-alert"
-          title="Couldn't add the division"
-          :description="submitError"
-        />
         <section class="space-y-4">
           <h3 class="font-semibold">
             Division
@@ -211,20 +160,18 @@ async function onSubmit() {
               label="Division name"
               name="division_id"
               required
-              :help="legacyName && !state.division_id && !isNew
-                ? `Typed as “${legacyName}” before: pick it from the division list, or add it.`
-                : 'Pick it from the division list, or type a new name and add it.'"
+              :help="legacyName && !state.division_id
+                ? `Typed as “${legacyName}” before: pick it from the division list.`
+                : 'Pick it from the division list. BCM adds divisions in RA configuration.'"
             >
               <USelectMenu
                 v-model="divisionModel"
                 value-key="value"
                 :items="divisionItems"
                 :loading="divisionStatus === 'pending'"
-                create-item
-                placeholder="Search or add a division"
+                placeholder="Search a division"
                 aria-label="Division name"
                 class="w-full"
-                @create="addDivision"
               />
             </UFormField>
           </div>
@@ -327,43 +274,7 @@ async function onSubmit() {
           <h3 class="font-semibold">
             Continuity strategy
           </h3>
-          <div
-            v-if="isNew"
-            class="grid gap-4 sm:grid-cols-2"
-          >
-            <UFormField
-              label="Critical rating"
-              name="new_rating"
-              required
-              help="Set once for the new division."
-            >
-              <USelect
-                v-model="state.new_rating"
-                :items="ratingItems"
-                placeholder="Choose"
-                aria-label="Critical rating"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField
-              label="MTD"
-              name="new_mtd"
-              required
-              help="Maximum tolerable downtime, from the division's BIA."
-            >
-              <USelect
-                v-model="state.new_mtd"
-                :items="mtdItems"
-                placeholder="Choose"
-                aria-label="MTD"
-                class="w-full"
-              />
-            </UFormField>
-          </div>
-          <div
-            v-else
-            class="grid gap-4 sm:grid-cols-2"
-          >
+          <div class="grid gap-4 sm:grid-cols-2">
             <UFormField
               label="Critical rating"
               help="Follows the division (RA configuration)."

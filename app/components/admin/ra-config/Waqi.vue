@@ -1,15 +1,15 @@
 <script setup lang="ts">
 /**
- * Sites configuration > Past disasters. WAQI's air quality stations on the building map, read
+ * RA configuration > Past disasters. WAQI's air quality stations on the building map, read
  * live and never kept: the area around a station and the AQI from which a building inside it is
  * affected. Says when the server has no WAQI token.
  */
-import type { RaWaqiSettingsInput } from '~/composables/useSitesConfigAdmin'
+import type { RaWaqiSettingsInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
-const editable = computed(() => can('sites.config.manage'))
-const { data, error, refresh } = useAsyncData('sites-config-waqi', () => sitesConfigApi.waqi())
+const editable = computed(() => can('ra.config.manage'))
+const { data, error, refresh } = useAsyncData('ra-config-waqi', () => raLiveSourcesApi.waqi())
 
 const form = reactive<RaWaqiSettingsInput>({ radius_km: 5, threshold: 101 })
 watch(data, (value) => {
@@ -24,7 +24,7 @@ async function save() {
   errors.value = {}
   busy.value = true
   try {
-    data.value = await sitesConfigApi.saveWaqi({ ...form })
+    data.value = await raLiveSourcesApi.saveWaqi({ ...form })
     toast.add({ title: 'WAQI settings saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details

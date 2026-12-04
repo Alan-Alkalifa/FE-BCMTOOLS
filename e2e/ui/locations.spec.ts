@@ -172,10 +172,9 @@ test('an RA of a building waiting for approval is signed by the building approve
 test('without a building approver step, an RA of a building waiting for approval can\'t be submitted yet', async ({ page }) => {
   await mockRa(page, { pendingLocation: true, ready: true, noPendingStep: true })
   await page.goto('/ra/manage/1?tab=signoff')
-  await expect(page.getByText('This RA can\'t be submitted yet')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText('The building is waiting for approval. Submit this RA once someone approves it.')).toBeVisible()
+  await expect(page.getByTestId('ra-approval-checks')).toContainText('The building is waiting for approval. Submit this RA once someone approves it.', { timeout: 60_000 })
   await expect(page.getByText('Building approved by')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Submit for sign-off' })).toBeDisabled()
 })
 
 test('Building map and Input building data sit in the top bar', async ({ page }) => {

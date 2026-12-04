@@ -206,20 +206,7 @@ export interface SccaAssessmentFields {
 }
 
 /** An assessment window as the SCCA pages see it (GET /api/scca/windows/current). */
-export interface SccaWindow {
-  id: number
-  key: string
-  name: string
-  reasons: string[]
-  starts_on: string
-  ends_on: string
-  grace_days: number
-  grace_ends_on: string
-  reminder_days: number[]
-  due_by: string | null
-  /** A yearly window: these are this run's dates, and the name ends with its year. */
-  repeat_yearly?: boolean
-}
+export type SccaWindow = WindowView
 
 export interface SccaWindowException {
   id: number
@@ -238,15 +225,8 @@ export interface SccaWindowException {
   active: boolean
 }
 
-export interface SccaReasonWindow {
-  code: string
-  label: string
-  availability: SccaAvailability
+export interface SccaReasonWindow extends ReasonWindow {
   kind: 'annual' | 'change' | 'new' | null
-  /** Can be started today (all year, or a window is open). */
-  open: boolean
-  window: SccaWindow | null
-  next_window: SccaWindow | null
 }
 
 /** What an SCCA started under when its reason is Windows only, or under an exception. */

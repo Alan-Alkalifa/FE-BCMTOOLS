@@ -11,6 +11,8 @@ import LOCATION from './ra/location.json' with { type: 'json' }
 import BRANCH_RAW from './ra/branch-assessment.json' with { type: 'json' }
 import BRANCH_FORMULA from './ra/branch-formula.json' with { type: 'json' }
 import BRANCH_LOCATION_RAW from './ra/branch-location.json' with { type: 'json' }
+import { mockRaLookups } from './lookups'
+import { mockUserSearch } from './users'
 
 export const BRANCH_ID = 11
 export const BRANCH_ASSESSMENT_ID = 12
@@ -289,6 +291,8 @@ function setStatus(assessment: MockAssessment, status: string, role: string | nu
 }
 
 export interface RaMockLog {
+  /** `mockRa`'s `renewals` option, for the Monitoring mock. */
+  renewals?: { window: Record<string, unknown>, problem: string | null }
   ratings: unknown[][]
   /** Bodies of POST /api/ra/assessments and /api/ra/locations. */
   created: Record<string, unknown>[]
@@ -361,9 +365,39 @@ export const REGION_DIRECTORY = [
   },
 ]
 
+const RA_REASON_NAMES = { new_building: 'New building', annual_review: 'Annual review', structural_change: 'Structural change' }
+
+/** GET /api/ra/windows/current: every reason open all year (the default), changed per reason
+ *  by `overrides`. */
+export function raWindowsCurrent(overrides: Partial<Record<keyof typeof RA_REASON_NAMES, Record<string, unknown>>> = {}, kind = 'head_office') {
+  return {
+    today: '2026-12-03',
+    kind,
+    reasons: (Object.keys(RA_REASON_NAMES) as (keyof typeof RA_REASON_NAMES)[]).map((code) => ({
+      code, label: RA_REASON_NAMES[code], availability: 'all_year', open: true, window: null, next_window: null, ...overrides[code],
+    })),
+  }
+}
+
+/** The reasons, availability and windows of an RA configuration version, as the API sends them. */
+export const RA_VERSION_WINDOWS = {
+  reasons: Object.entries(RA_REASON_NAMES).map(([code, label]) => ({ code, label })),
+  availability: { new_building: 'all_year', annual_review: 'all_year', structural_change: 'all_year' } as Record<string, string>,
+  windows: [] as Record<string, unknown>[],
+}
+
 export async function mockRa(
   page: Page,
   options: {
+    /** The assessment windows today (default: every reason open all year). */
+    windows?: ReturnType<typeof raWindowsCurrent>
+    /** Fields put on the RA records, e.g. its window state. */
+    record?: Record<string, unknown>
+    /** Renewals while Annual review is Windows only: the window bar, and why the building that
+     *  can otherwise be generated can't (null: it can). */
+    renewals?: { window: Record<string, unknown>, problem: string | null }
+    /** The assessments already have a sign-off history (submitted, returned, approved). */
+    history?: boolean
     locationInUse?: boolean
     ready?: boolean
     status?: 'in_signoff' | 'approved'
@@ -408,22 +442,38 @@ export async function mockRa(
     })
   }
   if (options.status === 'in_signoff') setStatus(current, 'in_signoff', 'prepared_by')
-  if (options.status === 'approved') setStatus(current, 'approved')
+  if (options.status === 'approved') {
+    setStatus(current, 'approved')
+    Object.assign(current, { approved_at: NOW })
+  }
+  if (options.history) {
+    for (const assessment of [current, branchCurrent]) {
+      assessment.signoff_history.push(
+        { action: 'submitted', role: null, user: 'Test User', comment: null, at: NOW },
+        { action: 'returned', role: 'reviewed_by', user: 'Rina', comment: 'Floor wardens are out of date.', at: NOW },
+      )
+    }
+  }
   const actForSigner = (assessment: MockAssessment) => {
     if (!options.actForSigner) return
     assessment.can_act_for_signer = assessment.status === 'in_signoff'
     assessment.can_approve = false
   }
   actForSigner(current)
+  if (options.record) {
+    Object.assign(current, options.record)
+    Object.assign(branchCurrent, options.record)
+  }
+  log.renewals = options.renewals
   await signIn(page, options.permissions ? { permissions: options.permissions } : {})
+  await page.route(/\/api\/ra\/windows\/current/, (route) => route.fulfill({
+    json: { ...(options.windows ?? raWindowsCurrent()), kind: new URL(route.request().url()).searchParams.get('kind') ?? 'head_office' },
+  }))
   await page.route('**/api/tasks/summary', (route) => route.fulfill({ json: { modules: [] } }))
   await page.route('**/api/ra/regions', (route) => route.fulfill({ json: { items: options.regions ? REGION_DIRECTORY : [] } }))
   // The building form's organization lists (the user master's values).
   await page.route('**/api/ra/org-values', (route) => route.fulfill({ json: ORG_VALUES }))
-  await page.route('**/api/users**', (route) => {
-    const term = (new URL(route.request().url()).searchParams.get('q') ?? '').toLowerCase()
-    return route.fulfill({ json: { items: USERS.filter((user) => user.display_name.toLowerCase().includes(term)) } })
-  })
+  await mockUserSearch(page, USERS)
   // Map tiles: a blank 1x1 PNG from a local path, so tests never reach a real tile server.
   await page.route('**/api/ra/map-settings', (route) =>
     route.fulfill({ json: { tile_url: '/e2e-tiles/{z}/{x}/{y}.png', attribution: 'Test tiles', max_zoom: 19, waqi_enabled: false } }),
@@ -804,6 +854,9 @@ export async function mockRa(
     await route.fulfill({ json: assessment })
   })
   await mockRaWorkflow(page, log)
+  // The building forms' lookups: typed address, Organization picked by hand and no nearby
+  // places, unless a test mocks them (mockRaLookups) after this.
+  await mockRaLookups(page, { wilayahDown: true, noStructure: true, nearby: 'off' })
   return log
 }
 
@@ -925,11 +978,12 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
       })
     } else if (name === 'monitoring/renewals') {
       // Griya's renewal is a draft already; Menara's can be generated.
+      const problem = log.renewals?.problem ?? null
       const rows = [
         { ...locations[0], renewal_status: 'draft', can_generate: false },
-        { ...renewable(branch), renewal_status: 'not_started', can_generate: true },
+        { ...renewable(branch), renewal_status: 'not_started', can_generate: !problem, window_problem: problem },
       ]
-      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, later: 0 }, contributor_levels: ['D-2'] }) })
+      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, later: 0 }, contributor_levels: ['D-2'], window: log.renewals?.window ?? null }) })
     } else if (name === 'renewals/contributors') {
       await route.fulfill({ json: { levels: ['D-2'], items: [{ id: 7, display_name: 'Sari Dewi', email: 'sari.dewi@example.co.id', job_title: null, division: null, directorate: 'FIN', org_level: 'D-2' }, { id: 8, display_name: 'Dede Kurnia', email: 'dede@example.co.id', job_title: null, division: null, directorate: 'OPS', org_level: 'D-2' }] } })
     } else if (name === 'renewals/generate') {

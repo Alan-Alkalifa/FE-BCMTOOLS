@@ -1,10 +1,18 @@
 <script setup lang="ts">
 import type { RaUserRef } from '~/composables/useRa'
+import type { UserFilterValues } from '~/composables/useUserFilters'
 
 /**
  * Picks the BCM Tools user who signs a role; the model is their users.id. Only active users who
- * hold `ra.access` (and so can open the assessment to approve it) are listed.
+ * hold `ra.access` (and so can open the assessment to approve it) are listed. The Filters button
+ * narrows the list by organization and place.
  */
+// The class sizes the picker with its Filters button; the other attributes name the select.
+defineOptions({ inheritAttrs: false })
+const attrs = useAttrs()
+const selectAttrs = computed(() => Object.fromEntries(Object.entries(attrs).filter(([name]) => name !== 'class')))
+const subject = computed(() => attrs['aria-label'] as string | undefined)
+
 const model = defineModel<number | null>({ required: true })
 
 const props = withDefaults(defineProps<{
@@ -40,6 +48,9 @@ interface Item {
 const search = ref('')
 const found = ref<Item[]>([])
 let timer: ReturnType<typeof setTimeout> | undefined
+const filters = ref<UserFilterValues>({})
+const total = ref<number>()
+const hint = computed(() => userSearchHint(found.value.length, total.value))
 
 function toItem(user: RaUserRef & { department?: string | null }): Item {
   return {
@@ -57,9 +68,15 @@ const items = computed(() => {
   return [...current, ...found.value]
 })
 
+let latest = 0
 async function load(term: string) {
+  const mine = ++latest
   try {
-    const data = await $fetch<{ items: DirectoryUser[] }>('/api/users', { query: { q: term, permission: ra.value.perm.access } })
+    const data = await $fetch<{ items: DirectoryUser[], total?: number }>('/api/users', {
+      query: { q: term, permission: ra.value.perm.access, ...userFilterQuery(filters.value) },
+    })
+    if (mine !== latest) return
+    total.value = data.total
     found.value = data.items.map((user) => toItem({
       id: user.id,
       name: user.display_name,
@@ -69,13 +86,19 @@ async function load(term: string) {
       mobile_phone: user.mobile_phone ?? null,
     }))
   } catch {
+    if (mine !== latest) return
     found.value = []
+    total.value = undefined
   }
 }
 
 watch(search, (term) => {
   clearTimeout(timer)
   timer = setTimeout(() => load(term), 300)
+})
+watch(filters, () => {
+  clearTimeout(timer)
+  load(search.value)
 })
 onMounted(() => load(''))
 onBeforeUnmount(() => clearTimeout(timer))
@@ -90,14 +113,35 @@ const selected = computed({
 </script>
 
 <template>
-  <USelectMenu
-    v-model="selected"
-    v-model:search-term="search"
-    :items="items"
-    value-key="value"
-    ignore-filter
+  <UserFilterField
+    v-model="filters"
+    :permission="ra.perm.access"
     :disabled="disabled"
-    :placeholder="placeholder"
-    class="w-full"
-  />
+    :subject="subject"
+    :class="attrs.class"
+  >
+    <USelectMenu
+      v-bind="selectAttrs"
+      v-model="selected"
+      v-model:search-term="search"
+      :items="items"
+      value-key="value"
+      ignore-filter
+      :disabled="disabled"
+      :placeholder="placeholder"
+      class="w-full"
+    >
+      <template
+        v-if="hint"
+        #content-bottom
+      >
+        <p
+          role="status"
+          class="border-t border-default px-2.5 py-1.5 text-xs text-muted"
+        >
+          {{ hint }}
+        </p>
+      </template>
+    </USelectMenu>
+  </UserFilterField>
 </template>

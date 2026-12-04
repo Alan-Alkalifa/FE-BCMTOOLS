@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import type { BcpEligible, BcpMovePreview, BcpPlan, BcpPlanSummary, BcpSyncPreview } from '../../app/composables/useBcp'
 import { signIn, ALL_PERMISSIONS } from './auth'
+import { mockUserSearch } from './users'
 
 export const BCP_USER_PERMISSIONS = [...ALL_PERMISSIONS, 'bcp.access', 'bcp.create', 'bcp.report.download']
 
@@ -240,6 +241,6 @@ export async function mockBcp(page: Page, options: { drafts?: BcpPlanSummary[], 
     if (/\/api\/bcp\/plans\/\d+$/.test(path)) return route.fulfill({ json: plan })
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
-  await page.route('**/api/users**', (route) => route.fulfill({ json: { items: BCP_USERS } }))
+  await mockUserSearch(page, BCP_USERS)
   return { calls }
 }

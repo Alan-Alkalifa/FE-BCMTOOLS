@@ -1,18 +1,18 @@
 <script setup lang="ts">
 /**
- * Sites configuration > Past disasters. NASA FIRMS's fire hotspots: on the building map, those of
+ * RA configuration > Past disasters. NASA FIRMS's fire hotspots: on the building map, those of
  * the last 7 days over Indonesia (read every hour), with the buildings within the radius; on the
  * hazard page (one hazard, H09 by default), each building's hotspots per day, the past year read
  * once and then every N days. BCM switches it on or off, sets the radius, the hazard, the map's
  * satellites, the lowest confidence kept and the interval, and can read again. FIRMS needs a
  * MAP_KEY on the server: without one the card says so.
  */
-import type { RaFirmsInput } from '~/composables/useSitesConfigAdmin'
+import type { RaFirmsInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
-const editable = computed(() => can('sites.config.manage'))
-const { data, error, refresh } = useAsyncData('sites-config-firms', () => sitesConfigApi.firms())
+const editable = computed(() => can('ra.config.manage'))
+const { data, error, refresh } = useAsyncData('ra-config-firms', () => raLiveSourcesApi.firms())
 const { data: hazardTypes } = useRaHazardTypes()
 const hazardItems = computed(() => (hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })))
 const SOURCE_LABELS: Record<string, string> = {
@@ -49,7 +49,7 @@ async function save() {
   errors.value = {}
   busy.value = true
   try {
-    data.value = await sitesConfigApi.saveFirms({ ...form, sources: [...form.sources] })
+    data.value = await raLiveSourcesApi.saveFirms({ ...form, sources: [...form.sources] })
     toast.add({ title: 'NASA FIRMS settings saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
@@ -62,7 +62,7 @@ async function save() {
 async function readAgain() {
   reading.value = true
   try {
-    data.value = await sitesConfigApi.readFirms()
+    data.value = await raLiveSourcesApi.readFirms()
     toast.add({ title: 'NASA FIRMS will be read again', description: 'The map within 2 minutes, buildings that failed at the next history run.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     toast.add({ title: adminErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })

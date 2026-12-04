@@ -382,28 +382,7 @@ function renewalActions(row: SccaRenewalRow): DropdownMenuItem[] {
 }
 
 /** The Annual review window bar (only when Annual review is Windows only). */
-const annualWindow = computed(() => {
-  const info = renewals.data.value?.window
-  if (!info || info.availability !== 'windows') return null
-  if (info.open && info.window) {
-    const window = info.window
-    const cutoff = window.due_by ?? window.ends_on
-    return {
-      color: 'info' as const,
-      icon: 'i-lucide-calendar-check',
-      title: `${info.label} window ${window.name} is open until ${formatDate(window.ends_on)}.`,
-      description: `It covers applications due by ${formatDate(cutoff)}, overdue ones too. Start or generate their annual reviews before it closes${window.grace_days ? `; drafts can be submitted until ${formatDate(window.grace_ends_on)}` : ''}.`,
-    }
-  }
-  return {
-    color: 'warning' as const,
-    icon: 'i-lucide-calendar-x',
-    title: `${info.label} can only be started in an assessment window.`,
-    description: info.next_window
-      ? `The next window, ${info.next_window.name}, opens on ${formatDate(info.next_window.starts_on)} and closes on ${formatDate(info.next_window.ends_on)}. Until then Generate is off, except for applications BCM Admin granted a window exception.`
-      : 'No window is planned. Generate is off, except for applications BCM Admin granted a window exception.',
-  }
-})
+const annualWindow = computed(() => windowRenewalBar(renewals.data.value?.window, 'applications'))
 
 function openHistory(row: SccaRegisterRow) {
   historyDialog.open({ row })

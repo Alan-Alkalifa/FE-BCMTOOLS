@@ -46,6 +46,7 @@ const items = computed<NavigationMenuItem[]>(() => (menu.value ?? []).map(toItem
 
 <template>
   <UDashboardGroup
+    data-app-shell
     unit="rem"
     class="print:static print:block print:overflow-visible"
   >
