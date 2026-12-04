@@ -93,38 +93,32 @@ function selectCategoryPill(tab: BiancaGapTab) {
 
 <template>
   <div
-    class="rounded-md border px-3 py-2"
-    :class="gapCount ? 'border-warning/40 bg-warning/5' : 'border-default bg-default'"
+    v-if="gapCount > 0"
+    class="rounded-md border border-warning/40 bg-warning/5 px-3 py-2"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-        <p
-          class="flex items-center gap-1.5 text-xs font-medium"
-          :class="gapCount ? 'text-warning' : 'text-success'"
-        >
+        <p class="flex items-center gap-1.5 text-xs font-medium text-warning">
           <UIcon
-            :name="gapCount ? 'i-lucide-triangle-alert' : 'i-lucide-circle-check'"
+            name="i-lucide-triangle-alert"
             class="size-3.5 shrink-0"
           />
-          <span>{{ gapCount ? `Gap check: ${gapCount} gap${gapCount === 1 ? '' : 's'}` : 'Gap check: no gaps' }}</span>
+          <span>{{ `Gap check: ${gapCount} gap${gapCount === 1 ? '' : 's'}` }}</span>
         </p>
 
-        <template v-if="gapCount">
-          <UButton
-            v-for="tab in tabCounts"
-            :key="tab.value"
-            type="button"
-            size="xs"
-            :color="expanded && activeTab === tab.value ? 'warning' : 'neutral'"
-            :variant="expanded && activeTab === tab.value ? 'subtle' : 'soft'"
-            :label="`${tab.shortLabel} (${tab.count})`"
-            @click="selectCategoryPill(tab.value)"
-          />
-        </template>
+        <UButton
+          v-for="tab in tabCounts"
+          :key="tab.value"
+          type="button"
+          size="xs"
+          :color="expanded && activeTab === tab.value ? 'warning' : 'neutral'"
+          :variant="expanded && activeTab === tab.value ? 'subtle' : 'soft'"
+          :label="`${tab.shortLabel} (${tab.count})`"
+          @click="selectCategoryPill(tab.value)"
+        />
       </div>
 
       <UButton
-        v-if="gapCount"
         type="button"
         size="xs"
         color="neutral"

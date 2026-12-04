@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { signIn } from '../fixtures/auth'
+import { signIn, type TestUser } from '../fixtures/auth'
 
 test.setTimeout(90_000)
 
@@ -21,9 +21,11 @@ const TASKS = [
 const WAITING = ['signoff', 'disaster', 'incident']
 
 /** BCM sees every module (with Sites); an RA HO / Branch user only their sign-offs and renewals. */
-async function mockTasks(page: Page, options: { bcm?: boolean } = {}) {
+async function mockTasks(page: Page, options: { bcm?: boolean, roles?: TestUser['roles'] } = {}) {
   const bcm = options.bcm !== false
-  await signIn(page, bcm ? {} : { permissions: ['ra.access', 'ra_branch.access'] })
+  await signIn(page, bcm
+    ? (options.roles ? { roles: options.roles } : {})
+    : { permissions: ['ra.access', 'ra_branch.access'] })
   const tabs: Module[] = bcm ? ['scca', 'ra', 'ra_branch', 'bia', 'sites'] : ['ra', 'ra_branch']
   const visible = TASKS.filter((row) => tabs.includes(row.module as Module) && (bcm || row.mine || row.involved))
   const calls: string[] = []
@@ -201,4 +203,26 @@ test('Task Management has one tab per module, no My tasks / Everything, and noth
   await page.goto('/tasks?module=location')
   await expect(page.getByRole('tab', { name: /Sites/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
   expect(calls.some((call) => call.includes('/remind'))).toBe(false)
+})
+
+test('BIA Overview Administrator and Admin Task are hidden for non-admin roles and shown for BCM Administrator', async ({ page }) => {
+  await mockTasks(page, { bcm: true, roles: [{ code: 'bcm_management', name: 'BCM Management' }] })
+  await page.goto('/')
+  const overview = page.getByRole('region', { name: 'Overview', exact: true })
+  await expect(overview.getByRole('tab', { name: /BIA/ })).toBeVisible({ timeout: 60_000 })
+  await expect(overview.getByRole('region', { name: /Overview Administrator/ })).toBeVisible()
+  await overview.getByRole('tab', { name: /BIA/ }).click()
+  await expect(overview.getByRole('heading', { name: /Overview Administrator/ })).toHaveCount(0)
+
+  await page.goto('/tasks?module=bia')
+  await expect(page.getByRole('tab', { name: /BIA/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Admin Task' })).toHaveCount(0)
+
+  await mockTasks(page, { bcm: true, roles: [{ code: 'bcm_admin', name: 'BCM Administrator' }] })
+  await page.goto('/')
+  await overview.getByRole('tab', { name: /BIA/ }).click()
+  await expect(overview.getByRole('region', { name: /Overview Administrator/ })).toBeVisible()
+  await page.goto('/tasks?module=bia')
+  await expect(page.getByRole('tab', { name: /BIA/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Admin Task' })).toBeVisible()
 })

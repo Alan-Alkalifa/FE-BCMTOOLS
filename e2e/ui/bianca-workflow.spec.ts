@@ -1053,7 +1053,7 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
 
   // Open BIA from All BIA -> breadcrumb & back button return to All BIA (not directorate drilldown)
   await listPanel.getByRole('link', { name: 'BIA-2026-0002' }).click()
-  await expect(page).toHaveURL(/\/bianca\/monitoring\/4\?from=assessments/)
+  await expect(page).toHaveURL(/\/bianca\/monitoring\/4\?from=assessments/, { timeout: 45_000 })
   await expect(page.getByRole('link', { name: 'Back to All BIA' })).toBeVisible({ timeout: 45_000 })
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'All BIA' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Retail Banking' })).toHaveCount(0)
@@ -1090,9 +1090,11 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   await expect(approvalPanel.getByRole('columnheader', { name: 'Assess since' })).toHaveAttribute('aria-sort', 'descending')
   await expect(approvalPanel.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/monitoring/export.xlsx?tab=bottlenecks')
 
-  // Detail page loads KPI summary, compact Gap check banner (collapsed by default), and follows Add-new-BIA tab mapping
+  // Detail page loads streamlined header, conditional Gap check banner (collapsed by default), and follows Add-new-BIA tab mapping
   await page.goto('/bianca/monitoring/4')
-  await expect(page.getByRole('button', { name: /Business functions/ })).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByRole('button', { name: 'Export Excel' })).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByText('IT DAAT gaps')).toHaveCount(0)
+  await expect(page.getByText('BCP seat shortage')).toHaveCount(0)
   await expect(page.getByText('Gap check: 4 gaps')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(0)
 
@@ -1161,70 +1163,41 @@ test('Monitoring detail supports Excel export for each section and all sections'
   await setupBiancaMocks(page)
 
   await page.goto('/bianca/monitoring/4')
-  const exportAllSectionsBtn = page.getByRole('button', { name: 'Export all sections' })
-  await expect(exportAllSectionsBtn).toBeVisible({ timeout: 45_000 })
+  const exportMenuBtn = page.getByRole('button', { name: 'Export Excel' })
+  await expect(exportMenuBtn).toBeVisible({ timeout: 45_000 })
 
-  const allSectionsReq = page.waitForRequest((req) => req.url().includes('/api/bianca/monitoring/assessments/4/export?section=all'))
-  await exportAllSectionsBtn.click()
-  await allSectionsReq
-
-  const topTabSections = [
-    { tab: /Sign off page/, panel: 'Sign off page', section: 'details' },
-    { tab: /RA questionnaire/, panel: 'RA questionnaire', section: 'details' },
-    { tab: /Approval template/, panel: 'Approval template', section: 'signoff' },
+  const menuSections = [
+    { item: 'Export all sections', section: 'all' },
+    { item: 'Sign-off & RA details', section: 'details' },
+    { item: 'Part 1 · Impact assessment', section: 'impact' },
+    { item: 'Part 2 · IT & non-IT dependencies', section: 'dependencies' },
+    { item: 'Part 3 · Recovery strategies', section: 'recovery' },
+    { item: 'Part 4 · Critical timings', section: 'timings' },
+    { item: 'Appendix summary', section: 'appendix' },
+    { item: 'Approval template', section: 'signoff' },
   ] as const
 
-  for (const item of topTabSections) {
-    await page.getByRole('tab', { name: item.tab }).click()
-    const panel = page.getByRole('tabpanel', { name: item.panel })
-    const btn = panel.getByRole('button', { name: 'Export to Excel' })
-    await expect(btn).toBeVisible()
+  for (const entry of menuSections) {
+    await exportMenuBtn.click()
     const reqPromise = page.waitForRequest((req) =>
-      req.url().includes(`/api/bianca/monitoring/assessments/4/export?section=${item.section}`),
+      req.url().includes(`/api/bianca/monitoring/assessments/4/export?section=${entry.section}`),
     )
-    await btn.click()
+    await page.getByRole('menuitem', { name: entry.item }).click()
     await reqPromise
   }
 
-  // Business functions sub-parts (Part 1 - Part 4)
+  // Dependencies with issues filter appends issues_only=1 via the Export Excel dropdown
   await page.getByRole('tab', { name: /Business functions/ }).click()
   const functionsPanel = page.getByRole('tabpanel', { name: /Business functions/ })
   const fnTabList = page.getByRole('tablist', { name: 'Business function parts' })
-  const partSections = [
-    { label: /Part 1 · Impact assessment/, section: 'impact' },
-    { label: /Part 2 · IT & non-IT dependencies/, section: 'dependencies' },
-    { label: /Part 3 · Recovery strategies/, section: 'recovery' },
-    { label: /Part 4 · Critical timings/, section: 'timings' },
-  ] as const
-
-  for (const part of partSections) {
-    await fnTabList.getByRole('tab', { name: part.label }).click()
-    const btn = functionsPanel.getByRole('button', { name: 'Export to Excel' })
-    await expect(btn).toBeVisible()
-    const reqPromise = page.waitForRequest((req) =>
-      req.url().includes(`/api/bianca/monitoring/assessments/4/export?section=${part.section}`),
-    )
-    await btn.click()
-    await reqPromise
-  }
-
-  // Dependencies with issues filter appends issues_only=1
   await fnTabList.getByRole('tab', { name: /Part 2 · IT & non-IT dependencies/ }).click()
   await functionsPanel.getByRole('button', { name: /With gaps \/ alerts/ }).click()
+  await exportMenuBtn.click()
   const issuesReq = page.waitForRequest((req) =>
     req.url().includes('/api/bianca/monitoring/assessments/4/export?section=dependencies&issues_only=1'),
   )
-  await functionsPanel.getByRole('button', { name: 'Export to Excel' }).click()
+  await page.getByRole('menuitem', { name: 'Part 2 · Dependencies (gaps only)' }).click()
   await issuesReq
-
-  // Appendix section summary export
-  await page.getByRole('tab', { name: /Appendix/ }).click()
-  const appendixPanel = page.getByRole('tabpanel', { name: 'Appendix' })
-  const appendixSummaryReq = page.waitForRequest((req) =>
-    req.url().includes('/api/bianca/monitoring/assessments/4/export?section=appendix'),
-  )
-  await appendixPanel.getByRole('button', { name: 'Export section summary' }).click()
-  await appendixSummaryReq
 
   expect(pageErrors).toEqual([])
 })
@@ -1418,7 +1391,7 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
   })
 
   await page.goto('/bianca/monitoring/4')
-  await expect(page.getByRole('button', { name: 'Export all sections' })).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByRole('button', { name: 'Export Excel' })).toBeVisible({ timeout: 45_000 })
   await expect(page.locator('#main-content').getByRole('link', { name: 'Audit log' })).toHaveCount(0)
 
   await page.getByRole('tab', { name: /Activity history/ }).click()
