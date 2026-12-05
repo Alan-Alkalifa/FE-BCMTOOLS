@@ -71,6 +71,7 @@ const STATES = [
   'escalated',
   'expired',
   'cancelled',
+  'invalid',
   'none',
   'not_started',
 ] as const
@@ -196,6 +197,7 @@ const stateItems = [
   { label: 'In Approval: Escalated', value: 'escalated' },
   { label: 'Final: Expired', value: 'expired' },
   { label: 'Final: Cancelled', value: 'cancelled' },
+  { label: 'Invalid (organization change)', value: 'invalid' },
   { label: 'No final BIA yet', value: 'none' },
 ]
 
@@ -400,6 +402,7 @@ const statusGroupColors: Record<string, string> = {
   in_approval: '#f59e0b',
   final: '#16a34a',
   in_renewal: '#dc2626',
+  invalid: '#64748b',
 }
 
 const statusGroupTarget = computed<Record<string, Record<string, string | undefined>>>(() => {

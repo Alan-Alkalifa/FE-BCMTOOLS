@@ -228,7 +228,7 @@ const statusMessage = computed(() => {
     }
   }
   if (value.status === 'invalid') {
-    return { color: 'error' as const, icon: 'i-lucide-octagon-x', title: 'Invalid', description: `${value.invalid_reason ?? 'The Group changed.'} It stays read-only for reference; make a new BCP for the Group from Waiting to start.` }
+    return { color: 'error' as const, icon: 'i-lucide-octagon-x', title: 'Invalid', description: `${formatSentence(value.invalid_reason ?? 'The Group changed.')} It stays read-only for reference; make a new BCP for the Group from Waiting to start.` }
   }
   if (value.status === 'draft' && !value.permissions.can_edit) {
     return { color: 'neutral' as const, icon: 'i-lucide-eye', title: 'Read-only', description: 'Only the Group\'s BCM coordinator and alternate can change this BCP.' }

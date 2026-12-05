@@ -915,6 +915,28 @@ test('Manage -> Edit/Submit -> Report PDF & Excel buttons work without regressio
   expect(pageErrors).toEqual([])
 })
 
+test('an organization change shows the BIA as Invalid in Manage, read-only, with its reason', async ({ page }) => {
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  const reason = 'Organization change: Retail Banking / Digital Banking renamed on 05 Dec 2026 (SK-12/2026)'
+  const invalid = makeAssessment({ status: 'invalid', invalid_reason: reason, pending_role: null, can_edit: false })
+  invalid.signoffs = invalid.signoffs.map((step) => (step.status === 'pending' ? { ...step, status: 'closed', current: false } : step))
+  await setupBiancaMocks(page, invalid)
+
+  const listed = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/bianca/assessments')
+  await page.goto('/bianca/manage')
+  const query = new URL((await listed).url()).searchParams
+  expect(query.get('status')).toBe('draft')
+  expect(query.get('include')).toBe('invalid')
+  const row = page.getByRole('row', { name: /BIA-2026-0001/ })
+  await expect(row.getByText('Invalid', { exact: true })).toBeVisible({ timeout: 60_000 })
+
+  await page.goto('/bianca/manage/1')
+  await expect(page.getByText('Invalid after an organization change')).toBeVisible({ timeout: 45_000 })
+  // The reason has no full stop of its own; the next sentence must not run into it.
+  await expect(page.getByText(`${reason}. It stays read-only`, { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save sign off page' })).toHaveCount(0)
+})
+
 test('Business functions Table view: paste template rows, Part 1 first, duplicate and set value', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))

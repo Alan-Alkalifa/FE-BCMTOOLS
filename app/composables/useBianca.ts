@@ -124,6 +124,8 @@ export interface BiancaSummary {
   sub_directorate: string | null
   org_group: string | null
   status: BiancaStatus
+  /** Why the BIA is invalid: the organization change that ended its unit (newer backends). */
+  invalid_reason?: string | null
   pending_role: string | null
   in_revision: boolean
   input_method: 'web' | 'excel'
@@ -253,6 +255,8 @@ export interface BiancaPage<T> { items: T[], page: number, per_page: number, tot
 export interface BiancaListQuery {
   q?: string
   status?: BiancaStatus
+  /** With `status: 'draft'`: the invalid BIAs too (Manage). Older backends ignore it. */
+  include?: 'invalid'
   mine?: '1'
   /** Manage: your drafts and your Group's. */
   scope?: 'manage'

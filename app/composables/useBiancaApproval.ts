@@ -50,7 +50,7 @@ export interface BiancaSignoffRow {
   name: string | null
   designation: string | null
   user_id: number | null
-  status: 'pending' | 'approved' | 'rejected' | null
+  status: 'pending' | 'approved' | 'rejected' | 'closed' | null
   /** The step the BIA waits on now. */
   current: boolean
   decided_at: string | null
@@ -265,17 +265,19 @@ export const biancaHistoryAction = defineStatusScale<BiancaHistoryAction>({
   rejected: { label: 'Returned', color: 'warning', icon: 'i-lucide-undo-2' },
 })
 
-export const biancaSignoffStatus = defineStatusScale<'pending' | 'approved' | 'rejected' | 'waiting' | 'skipped'>({
+export const biancaSignoffStatus = defineStatusScale<'pending' | 'approved' | 'rejected' | 'closed' | 'waiting' | 'skipped'>({
   pending: { label: 'Waiting for sign-off', color: 'warning', icon: 'i-lucide-hourglass' },
   approved: { label: 'Approved', color: 'success', icon: 'i-lucide-badge-check' },
   rejected: { label: 'Returned', color: 'error', icon: 'i-lucide-undo-2' },
   waiting: { label: 'Not yet', color: 'neutral', icon: 'i-lucide-clock' },
   skipped: { label: 'No signer', color: 'neutral', icon: 'i-lucide-minus' },
+  // A step still waiting when an organization change made the BIA invalid.
+  closed: { label: 'Closed', color: 'neutral', icon: 'i-lucide-circle-slash' },
 })
 
 /** A sign-off box's badge: the current step waits, a later one hasn't had its turn yet. */
 export function biancaSignoffKey(row: BiancaSignoffRow) {
   if (row.status === 'pending') return row.current ? 'pending' : 'waiting'
-  if (row.status === 'approved' || row.status === 'rejected') return row.status
+  if (row.status === 'approved' || row.status === 'rejected' || row.status === 'closed') return row.status
   return row.user_id ? 'waiting' : 'skipped'
 }

@@ -453,6 +453,7 @@ export interface BiaMonitoringFilters {
     | 'full_approved'
     | 'expired'
     | 'cancelled'
+    | 'invalid'
     | 'in_renewal'
     | 'valid'
     | 'draft_group'
@@ -531,6 +532,8 @@ export interface BiaOverviewResponse {
     full_approved?: number
     expired?: number
     cancelled?: number
+    /** BIAs made invalid by an organization change (newer backends). */
+    invalid?: number
     overdue_renewals: number
     due_30?: number
     due_60?: number

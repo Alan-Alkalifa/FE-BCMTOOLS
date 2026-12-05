@@ -1449,7 +1449,15 @@ const people = [
       :ui="{ description: 'whitespace-pre-line' }"
     />
     <UAlert
-      v-if="!editable && saved"
+      v-if="saved?.status === 'invalid'"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-octagon-x"
+      title="Invalid after an organization change"
+      :description="`${formatSentence(saved.invalid_reason ?? 'Its unit changed in the organization structure.')} It stays read-only for reference; start a new BIA for the unit.`"
+    />
+    <UAlert
+      v-else-if="!editable && saved"
       color="neutral"
       variant="subtle"
       icon="i-lucide-lock"

@@ -192,9 +192,11 @@ test('workflow history lists the events', async ({ page }) => {
 test('an invalid BCP shows its reason read-only', async ({ page }) => {
   await mockBcp(page, { plan: bcpPlan({ status: 'invalid', can_submit: false, permissions: { can_edit: false, can_view: true }, invalid_reason: 'Organization change: Operations / Central Operations renamed on 28 Nov 2026' }) })
   await page.goto('/bcp/manage/7')
-  await expect(page.getByText('Organization change: Operations / Central Operations renamed on 28 Nov 2026', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('Organization change: Operations / Central Operations renamed on 28 Nov 2026. It stays read-only', { exact: false })).toBeVisible({ timeout: 30000 })
   await expect(page.getByRole('button', { name: 'Save summary' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Submit for approval' })).toHaveCount(0)
+  // Disabled through its fieldset, so the input's own `disabled` property stays false.
+  await expect(page.getByRole('textbox', { name: 'BCP name' })).toBeDisabled()
 })
 
 test('a BCP no longer required shows a warning', async ({ page }) => {
