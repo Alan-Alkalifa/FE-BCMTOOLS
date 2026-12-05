@@ -35,6 +35,43 @@ test('New BCP is hidden without bcp.create', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'New BCP' })).toHaveCount(0)
 })
 
+test('BCM Admin starts a BCP of any Group with bcp.manage_all only', async ({ page }) => {
+  await mockBcp(page, { eligible: [ELIGIBLE], permissions: [...ALL_PERMISSIONS, 'bcp.access', 'bcp.view_all', 'bcp.manage_all'] })
+  await page.goto('/bcp/manage')
+  await expect(page.getByText('Every Group\'s BCP', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('button', { name: 'Create BCP for Trade Operations' })).toBeVisible()
+  await page.getByRole('link', { name: 'New BCP' }).first().click()
+  // The page guard lets bcp.manage_all in without bcp.create.
+  await expect(page.getByRole('heading', { name: 'New BCP' })).toBeVisible({ timeout: 30000 })
+})
+
+test('the steps of a draft show the order of work and open their tab', async ({ page }) => {
+  await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.'], locations: [], recovery: [], teams: ['Enter the director of the unit (Lampiran 5).'], staff: [], contacts: [], readiness: [], document: [] } }) })
+  await page.goto('/bcp/manage/7')
+  const guide = page.getByRole('list', { name: 'Steps to complete this BCP' })
+  await expect(page.getByRole('heading', { name: 'How to complete this BCP' })).toBeVisible({ timeout: 30000 })
+  const steps = guide.getByRole('listitem')
+  await expect(steps).toHaveCount(11)
+  await expect(steps.nth(1)).toContainText('1 to fill')
+  // Sign-off waits for the Ketua of Crisis teams, so it doesn't count as a step to do yet.
+  await expect(steps.nth(2)).toContainText('Waiting')
+  await expect(steps.nth(2)).toContainText('Finish step 2 first')
+  await expect(steps.nth(3)).toContainText('Done')
+  await expect(steps.nth(6)).toContainText('Template ver.23: Lampiran 3, 4, 14')
+  await guide.getByRole('button', { name: 'Open Crisis teams' }).click()
+  await expect(page).toHaveURL(/tab=teams/)
+  await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
+  await page.getByRole('button', { name: 'Hide steps' }).click()
+  await expect(guide).toBeHidden()
+})
+
+test('the steps are not shown on a BCP the user only reads', async ({ page }) => {
+  await mockBcp(page, { plan: bcpPlan({ permissions: { can_edit: false, can_view: true }, can_submit: false }) })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('or BCM Admin, can change this BCP', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('heading', { name: 'How to complete this BCP' })).toHaveCount(0)
+})
+
 test('summary saves the BCP name', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7')
@@ -121,16 +158,16 @@ async function pickUser(page: Page, field: string, name: string) {
   await expect(page.getByRole('listbox')).toHaveCount(0)
 }
 
-test('uploads and removes the attachment', async ({ page }) => {
+test('uploads and removes the supporting document', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7')
-  await expect(page.getByRole('button', { name: 'Upload attachment' })).toBeVisible({ timeout: 30000 })
-  await page.getByLabel('BCP attachment file').setInputFiles({ name: 'Lampiran BCP.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK') })
+  await expect(page.getByRole('button', { name: 'Upload supporting document' })).toBeVisible({ timeout: 30000 })
+  await page.getByLabel('Supporting document file').setInputFiles({ name: 'Lampiran BCP.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('PK') })
   await expect(page.getByRole('link', { name: 'Lampiran BCP.docx' })).toBeVisible()
   expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/attachment'))).toBe(true)
-  await page.getByRole('button', { name: 'Remove the attachment' }).click()
+  await page.getByRole('button', { name: 'Remove the supporting document' }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Upload attachment' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Upload supporting document' })).toBeVisible()
 })
 
 test('picks signers and saves the summary', async ({ page }) => {
@@ -326,9 +363,9 @@ test('list shows the inquiry columns, filters by sub directorate and exports', a
 test('crisis teams pick a user and save', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7?tab=teams')
-  await expect(page.getByRole('heading', { name: /Lampiran 1/ })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('heading', { name: 'Incident Management Team (IMT)' })).toBeVisible({ timeout: 30000 })
   await page.getByRole('button', { name: 'Add a user' }).first().click()
-  await pickUser(page, 'Person 1 in Lampiran 1 · Incident Management Team (IMT)', 'Sari Signer')
+  await pickUser(page, 'Person 1 in Incident Management Team (IMT)', 'Sari Signer')
   await page.getByRole('textbox', { name: 'Director of the unit' }).fill('Direktur Operations')
   await page.getByRole('button', { name: 'Save crisis teams' }).click()
   await expect.poll(() => calls.find((call) => call.path.endsWith('/sections/teams'))?.body).toMatchObject({
@@ -350,11 +387,11 @@ test('recovery priority saves the order', async ({ page }) => {
 test('uploads a lampiran image', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7?tab=locations')
-  await page.getByLabel('Lampiran 8 · Map of the alternate location file').setInputFiles({
+  await page.getByLabel('Map of the alternate location file', { exact: true }).setInputFiles({
     name: 'peta.png', mimeType: 'image/png',
     buffer: Buffer.from('89504e470d0a1a0a', 'hex'),
   })
-  await expect(page.getByRole('img', { name: 'Lampiran 8 · Map of the alternate location' })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('img', { name: 'Map of the alternate location', exact: true })).toBeVisible({ timeout: 30000 })
   expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/images/alt_site_map'))).toBe(true)
 })
 
@@ -388,9 +425,9 @@ test('sign-off shows ketua from crisis teams', async ({ page }) => {
 test('a new team member is not ketua by default and takes the new user details', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7?tab=teams')
-  await expect(page.getByRole('heading', { name: /Lampiran 2/ })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('heading', { name: 'Recovery Task Force (RTF)' })).toBeVisible({ timeout: 30000 })
   await page.getByRole('button', { name: 'Add a user' }).nth(1).click()
-  const field = 'Person 2 in Lampiran 2 · Recovery Task Force (RTF)'
+  const field = 'Person 2 in Recovery Task Force (RTF)'
   await pickUser(page, field, 'Sari Signer')
   await pickUser(page, field, 'Nina Noprofile')
   await page.getByRole('button', { name: 'Save crisis teams' }).click()

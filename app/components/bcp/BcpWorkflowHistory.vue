@@ -23,8 +23,8 @@ function activity(event: BcpEventRow) {
   switch (event.action) {
     case 'created': return 'Created'
     case 'saved': return `Saved ${section(event.detail.section)}`
-    case 'attachment_added': return 'Attachment uploaded'
-    case 'attachment_removed': return 'Attachment removed'
+    case 'attachment_added': return 'Supporting document uploaded'
+    case 'attachment_removed': return 'Supporting document removed'
     case 'submitted': return 'Submitted for approval'
     case 'approved': return `Approved · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
     case 'rejected': return `Returned for changes · ${event.detail.title ?? event.detail.step ?? ''}`.trim()

@@ -49,8 +49,9 @@ const CHANGES: BcpColumn[] = [
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Histori dokumen
+          Document history
         </h2>
+        <BcpTemplateRef part="Histori dokumen" />
         <p class="mt-1 text-sm text-muted">
           The first row is made with the BCP; a sync from the BIA adds one.
         </p>
@@ -70,6 +71,7 @@ const CHANGES: BcpColumn[] = [
         <h2 class="font-semibold text-highlighted">
           Proposal for Approval
         </h2>
+        <BcpTemplateRef part="Proposal for Approval" />
         <p class="mt-1 text-sm text-muted">
           Objective, reasons and background come from BCP configuration.
         </p>

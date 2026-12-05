@@ -297,7 +297,7 @@ export interface BcpReadinessRow { id?: number, kind?: 'need' | 'checklist', cat
 export interface BcpHistoryRow { id?: number, version_label: string, date: string, changed_sections: string, revised_by: string }
 export interface BcpChangeRow { before: string, after: string, rationale: string }
 export interface BcpPlanCrisisRole { code: string, label: string, min_level: string | null, required: boolean, min_count: number }
-export type BcpImagePurpose = 'alt_site_map' | 'alt_layout' | 'assembly_main' | 'assembly_alt' | 'workaround_flow'
+export type BcpImagePurpose = 'alt_site_map' | 'main_site_map' | 'alt_layout' | 'assembly_main' | 'assembly_alt' | 'workaround_flow'
 export type BcpTemplateSection = 'locations' | 'recovery' | 'teams' | 'staff' | 'contacts' | 'readiness' | 'document'
 
 export const bcpApi = {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BcpLocations, BcpPlan, BcpSite } from '~/composables/useBcp'
 
-/** Bab 3 Lokasi with Lampiran 8-10: the main and alternate locations (building and address from
+/** Template Bab 3 Lokasi with Lampiran 8-10: the main and alternate locations (building and address from
  * the BIA, refreshed by a sync), the unit's room and numbers, and the lampiran images. */
 const props = defineProps<{ plan: BcpPlan }>()
 const emit = defineEmits<{ saved: [plan: BcpPlan], images: [plan: BcpPlan] }>()
@@ -21,8 +21,8 @@ const { draft, error, submit } = useBcpSection(() => props.plan, 'locations', fr
 // The building link stays on the server (location_id is not sent back).
 const editable = (site: BcpSite) => Object.fromEntries(Object.entries(site).filter(([key]) => key !== 'location_id'))
 const SITES = [
-  { key: 'main', title: 'Main location (3.1)' },
-  { key: 'alt', title: 'Alternate location (3.2)' },
+  { key: 'main', title: 'Main location', part: 'Bab 3.1' },
+  { key: 'alt', title: 'Alternate location', part: 'Bab 3.2' },
 ] as const
 const FIELDS = [
   { key: 'building', label: 'Building' },
@@ -61,6 +61,7 @@ const FIELDS = [
           <h2 class="font-semibold text-highlighted">
             {{ site.title }}
           </h2>
+          <BcpTemplateRef :part="site.part" />
           <p class="mt-1 text-sm text-muted">
             Building, address and floor come from the BIA{{ plan.bia.ref_no ? ` (${plan.bia.ref_no})` : '' }}; a sync refreshes them.
           </p>
@@ -86,8 +87,9 @@ const FIELDS = [
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 8–10: maps, floor layout and assembly areas
+          Maps, floor layout and assembly areas
         </h2>
+        <BcpTemplateRef part="Lampiran 8, 9 and 10" />
         <p class="mt-1 text-sm text-muted">
           PNG or JPEG, 5 MB at most. Saved at once.
         </p>
@@ -96,15 +98,24 @@ const FIELDS = [
         <BcpImageField
           :plan="plan"
           purpose="alt_site_map"
-          label="Lampiran 8 · Map of the alternate location"
+          label="Map of the alternate location"
+          part="Lampiran 8"
           required
+          @changed="(value) => emit('images', value)"
+        />
+        <BcpImageField
+          :plan="plan"
+          purpose="main_site_map"
+          label="Map of the main location (optional)"
+          part="Lampiran 8"
           @changed="(value) => emit('images', value)"
         />
         <div class="space-y-2">
           <BcpImageField
             :plan="plan"
             purpose="alt_layout"
-            label="Lampiran 9 · Floor layout of the alternate location"
+            label="Floor layout of the alternate location"
+            part="Lampiran 9"
             required
             @changed="(value) => emit('images', value)"
           />
@@ -123,7 +134,8 @@ const FIELDS = [
           <BcpImageField
             :plan="plan"
             purpose="assembly_main"
-            label="Lampiran 10 · Assembly area of the main location"
+            label="Assembly area of the main location"
+            part="Lampiran 10"
             required
             @changed="(value) => emit('images', value)"
           />
@@ -142,7 +154,8 @@ const FIELDS = [
           <BcpImageField
             :plan="plan"
             purpose="assembly_alt"
-            label="Lampiran 10 · Assembly area of the alternate location"
+            label="Assembly area of the alternate location (optional)"
+            part="Lampiran 10"
             @changed="(value) => emit('images', value)"
           />
           <UFormField label="Assembly area note (alternate)">

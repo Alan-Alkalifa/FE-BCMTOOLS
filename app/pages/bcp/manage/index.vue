@@ -11,6 +11,13 @@ import type { BcpEligible, BcpListQuery, BcpPlanSummary } from '~/composables/us
 definePageMeta({ permission: 'bcp.access' })
 
 const { can } = useAuth()
+// BCM Admin (bcp.manage_all) starts and edits any Group's BCP, beside its coordinator.
+const managesAll = computed(() => can('bcp.manage_all'))
+const canCreate = computed(() => can('bcp.create', 'bcp.manage_all'))
+const pageDescription = computed(() => [
+  managesAll.value ? 'Every Group\'s BCP' : 'The BCPs of the Groups you coordinate',
+  ': start one from Waiting to start, fill in its tabs following the steps shown in it, then submit it for approval. BCPs in approval or invalid stay here to read.',
+].join(''))
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -127,12 +134,12 @@ async function create(item: BcpEligible) {
   <AppPage
     title="Manage BCPs"
     icon="i-lucide-list-checks"
-    description="The BCPs of the Groups you coordinate: drafts to fill in, and those in approval or invalid to read. Groups with a final BIA that still need a BCP are listed first."
+    :description="pageDescription"
     :crumbs="[{ label: 'BCP' }, { label: 'Manage' }]"
   >
     <template #actions>
       <UButton
-        v-if="can('bcp.create')"
+        v-if="canCreate"
         to="/bcp/manage/new"
         icon="i-lucide-plus"
         label="New BCP"
@@ -149,7 +156,7 @@ async function create(item: BcpEligible) {
             Waiting to start
           </h2>
           <p class="mt-1 text-sm text-muted">
-            Groups you coordinate whose latest final BIA has a business critical function and no BCP yet.
+            {{ managesAll ? 'Groups' : 'Groups you coordinate' }} whose latest final BIA has a business critical function and no BCP yet.
           </p>
         </template>
         <div class="overflow-x-auto">
@@ -198,7 +205,7 @@ async function create(item: BcpEligible) {
                 </td>
                 <td class="px-4 py-2 text-right">
                   <UButton
-                    v-if="can('bcp.create')"
+                    v-if="canCreate"
                     size="sm"
                     color="neutral"
                     variant="outline"
@@ -407,7 +414,7 @@ async function create(item: BcpEligible) {
             {{ filtered ? 'No BCPs match these filters.' : 'You have no BCPs yet. Create one from your Group\'s final BIA.' }}
           </p>
           <UButton
-            v-if="can('bcp.create') && !filtered"
+            v-if="canCreate && !filtered"
             class="mt-3"
             to="/bcp/manage/new"
             icon="i-lucide-plus"

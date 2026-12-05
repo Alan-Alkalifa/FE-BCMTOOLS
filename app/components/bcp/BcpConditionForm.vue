@@ -312,7 +312,7 @@ async function submit() {
     >
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Business functions (form BIA)
+          Business functions (from the BIA)
         </h2>
         <p class="mt-1 text-sm text-muted">
           {{ fieldsHelp }}

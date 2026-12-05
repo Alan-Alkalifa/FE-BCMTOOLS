@@ -3,11 +3,13 @@ import type { BcpCommentRow, BcpPlan } from '~/composables/useBcp'
 
 /**
  * One BCP, laid out as SCCA's record (SccaRecord.vue): status, Activity and the open tab's Save
- * in the top bar, one form per tab. The tabs follow the production BCP: Summary BIA, then one
- * tab per active workaround condition of the BCP's configuration version, then Workflow History.
- * Submit for approval sits after Save; tab badges count what each tab misses before Submit.
+ * in the top bar, one form per tab. The tabs follow D78: Summary BIA, Locations, Recovery
+ * priority, one tab per active workaround condition of the BCP's configuration version, the other
+ * template tabs (Crisis teams … Document), then Workflow History. Submit for approval sits after
+ * Save; tab badges count what each tab misses before Submit.
  *
- * - `manage`: the Group's BCM coordinator edits a draft; anyone else allowed in reads it.
+ * - `manage`: the Group's BCM coordinator or alternate, or a holder of `bcp.manage_all` (BCM
+ *   Admin), edits a draft, guided by BcpWorkGuide (the order of work); anyone else reads it.
  * - `monitoring`: always read-only, as BIA Monitoring's record.
  */
 const props = defineProps<{ section: BcpSection }>()
@@ -231,7 +233,7 @@ const statusMessage = computed(() => {
     return { color: 'error' as const, icon: 'i-lucide-octagon-x', title: 'Invalid', description: `${formatSentence(value.invalid_reason ?? 'The Group changed.')} It stays read-only for reference; make a new BCP for the Group from Waiting to start.` }
   }
   if (value.status === 'draft' && !value.permissions.can_edit) {
-    return { color: 'neutral' as const, icon: 'i-lucide-eye', title: 'Read-only', description: 'Only the Group\'s BCM coordinator and alternate can change this BCP.' }
+    return { color: 'neutral' as const, icon: 'i-lucide-eye', title: 'Read-only', description: 'Only the Group\'s BCM coordinator and alternate, or BCM Admin, can change this BCP.' }
   }
   return null
 })
@@ -395,6 +397,12 @@ const statusMessage = computed(() => {
         :dirty="dirty || saving"
         :reload="refresh"
         @saved="onSaved"
+      />
+      <BcpWorkGuide
+        v-if="section === 'manage' && displayPlan.status === 'draft' && displayPlan.permissions.can_edit"
+        :plan="displayPlan"
+        :current="tab"
+        @open="selectTab"
       />
       <UTabs
         :model-value="tab"

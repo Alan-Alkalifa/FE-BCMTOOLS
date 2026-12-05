@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BcpPlan } from '~/composables/useBcp'
 
-definePageMeta({ permission: 'bcp.create' })
+definePageMeta({ permission: ['bcp.create', 'bcp.manage_all'] })
 
 useHead({ title: 'New BCP · BCM Tools' })
 

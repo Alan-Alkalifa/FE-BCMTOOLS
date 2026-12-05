@@ -44,8 +44,9 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 11 · Needs at the alternate location
+          Needs at the alternate location
         </h2>
+        <BcpTemplateRef part="Lampiran 11" />
         <p class="mt-1 text-sm text-muted">
           Categories from BCP configuration; the applications come from the BIA. Adjust them to the unit.
         </p>
@@ -63,8 +64,9 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 12 · Readiness checklist
+          Readiness checklist
         </h2>
+        <BcpTemplateRef part="Lampiran 12" />
         <p class="mt-1 text-sm text-muted">
           The items to check at the main or alternate location; their status is filled in at a test or an incident.
         </p>
@@ -82,8 +84,9 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 15 · Workaround workflow
+          Workaround workflow
         </h2>
+        <BcpTemplateRef part="Lampiran 15" />
         <p class="mt-1 text-sm text-muted">
           Optional: a diagram of the workaround procedure.
         </p>
@@ -92,6 +95,7 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
         :plan="plan"
         purpose="workaround_flow"
         label="Workaround workflow"
+        part="Lampiran 15"
         @changed="(value) => emit('images', value)"
       />
     </UCard>
