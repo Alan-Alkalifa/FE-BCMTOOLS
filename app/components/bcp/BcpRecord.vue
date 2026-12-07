@@ -212,6 +212,53 @@ async function submitPlan() {
   }
 }
 
+// --- Renewal (pengkinian, 7 Dec 2026): a new draft copied from the final BCP --------------------
+const renewing = ref(false)
+async function startRenewal() {
+  const value = plan.value
+  if (!value) return
+  const ok = await confirm({
+    title: `Start the renewal of ${value.ref_no}?`,
+    description: `A new draft BCP, version ${value.doc_version + 1}.0, is made with a copy of everything in ${value.ref_no}. ${value.ref_no} stays in force until the renewal is final.`,
+    confirmLabel: 'Start renewal',
+  })
+  if (!ok) return
+  renewing.value = true
+  try {
+    const draft = await bcpApi.renew(value.id, value.revision)
+    toast.add({ title: `${draft.ref_no} started`, description: `The renewal of ${value.ref_no}. Update what changed, write the summary of changes, then submit it.`, color: 'success', icon: 'i-lucide-circle-check' })
+    await navigateTo(bcpPath('manage', draft.id))
+  } catch (failure) {
+    toast.add({ title: 'Couldn\'t start the renewal', description: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert', duration: 10000 })
+    await refresh()
+  } finally {
+    renewing.value = false
+  }
+}
+async function discardRenewal() {
+  const value = plan.value
+  if (!value) return
+  const ok = await confirm({
+    title: `Discard the renewal ${value.ref_no}?`,
+    description: `What was changed in it is not kept for a next renewal. ${value.renewal_of?.ref_no ?? 'The final BCP'} stays in force.`,
+    confirmLabel: 'Discard renewal',
+    destructive: true,
+  })
+  if (!ok) return
+  renewing.value = true
+  try {
+    await bcpApi.discardRenewal(value.id, value.revision)
+    dirty.value = false
+    toast.add({ title: `${value.ref_no} discarded`, color: 'success', icon: 'i-lucide-circle-check' })
+    await navigateTo(value.renewal_of ? bcpPath('manage', value.renewal_of.id) : BCP_SECTIONS.manage.to)
+  } catch (failure) {
+    toast.add({ title: 'Couldn\'t discard the renewal', description: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert', duration: 10000 })
+    await refresh()
+  } finally {
+    renewing.value = false
+  }
+}
+
 /** What the BCP's status means, above the tabs (SCCA's lock message). */
 const statusMessage = computed(() => {
   const value = plan.value
@@ -387,6 +434,68 @@ const statusMessage = computed(() => {
         title="No longer required"
         :description="`${displayPlan.no_longer_required.bia_ref_no ?? 'The latest final BIA'} has no business critical function. This BCP stays for reference.`"
       />
+      <UAlert
+        v-if="section === 'manage' && displayPlan.status === 'final'"
+        class="mb-6"
+        color="success"
+        variant="subtle"
+        icon="i-lucide-badge-check"
+        :title="`In force: version ${displayPlan.doc_version}.0${displayPlan.finalised_at ? `, final since ${formatDate(displayPlan.finalised_at)}` : ''}`"
+        :description="displayPlan.renewal
+          ? `It is being renewed in ${displayPlan.renewal.ref_no} and stays in force until that one is final.`
+          : 'A final BCP is not changed. Renew it once a year, or sooner when the business, the organization, key people or the rules change: the renewal is a new draft with a copy of this BCP.'"
+      >
+        <template
+          v-if="displayPlan.renewal || displayPlan.can_renew"
+          #actions
+        >
+          <UButton
+            v-if="displayPlan.renewal"
+            :to="bcpPath('manage', displayPlan.renewal.id)"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :label="`Open ${displayPlan.renewal.ref_no}`"
+          />
+          <UButton
+            v-else
+            size="sm"
+            icon="i-lucide-refresh-ccw"
+            label="Start renewal"
+            :loading="renewing"
+            @click="startRenewal"
+          />
+        </template>
+      </UAlert>
+      <UAlert
+        v-if="section === 'manage' && displayPlan.renewal_of && displayPlan.status === 'draft'"
+        class="mb-6"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-refresh-ccw"
+        :title="`Renewal of ${displayPlan.renewal_of.ref_no}: version ${displayPlan.doc_version}.0`"
+        :description="`${displayPlan.renewal_of.ref_no} stays in force until this one is final. Update what changed and write the summary of changes in Document.`"
+      >
+        <template #actions>
+          <UButton
+            :to="bcpPath('manage', displayPlan.renewal_of.id)"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :label="`Open ${displayPlan.renewal_of.ref_no}`"
+          />
+          <UButton
+            v-if="displayPlan.can_discard"
+            color="error"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-trash-2"
+            label="Discard renewal"
+            :loading="renewing"
+            @click="discardRenewal"
+          />
+        </template>
+      </UAlert>
       <UAlert
         v-if="section !== 'approval' && displayPlan.needs_fill && displayPlan.permissions.can_edit"
         class="mb-6"

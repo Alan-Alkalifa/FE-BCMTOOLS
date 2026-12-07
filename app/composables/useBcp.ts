@@ -24,8 +24,24 @@ export interface BcpPlanSummary {
   /** As the production Inquiry BCP (D61): the BIA as the Group's n-th final BIA, from 1. */
   bia_version: number | null
   doc_version: number
+  /** For the row actions that need the latest revision (optional until that backend is in PROD). */
+  revision?: number
   submitted_by: string | null
   submitted_at: string | null
+  /** Renewal (optional until that backend is in PROD): the final BCP this one renews. */
+  renewal_of?: BcpPlanRef | null
+  /** On a final BCP: its renewal being written or approved. */
+  renewal?: BcpPlanRef | null
+  can_renew?: boolean
+  can_discard?: boolean
+}
+
+/** Another BCP of the same Group, as a renewal links them. */
+export interface BcpPlanRef {
+  id: number
+  ref_no: string
+  doc_version: number
+  status: BcpStatus
 }
 
 export interface BcpEligible {
@@ -180,6 +196,13 @@ export interface BcpPlan {
   in_revision: boolean
   /** Need revision (unchanged since it was returned) or In revision; optional until that backend is in PROD. */
   revision_state?: BcpRevisionState | null
+  /** Renewal (optional until that backend is in PROD). */
+  renewal_of?: BcpPlanRef | null
+  renewal?: BcpPlanRef | null
+  can_renew?: boolean
+  /** Why this user can't renew this final BCP now. */
+  renewal_refusal?: string | null
+  can_discard?: boolean
   last_rejection: { step_code: string, title: string, by: string | null, note: string | null, at: string | null } | null
   signoffs: BcpSignoff[]
   pending_step: string | null
@@ -306,6 +329,10 @@ export type BcpTemplateSection = 'locations' | 'recovery' | 'teams' | 'staff' | 
 
 export const bcpApi = {
   create: (biaId: number) => $fetch<BcpPlan>('/api/bcp/plans', { method: 'POST', body: { bia_id: biaId } }),
+  /** A new draft with the next document version, copied from this final BCP. */
+  renew: (id: number, revision: number) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/renew`, { method: 'POST', body: { revision } }),
+  /** Cancel a renewal draft; the final BCP stays in force. */
+  discardRenewal: (id: number, revision: number) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/discard`, { method: 'POST', body: { revision } }),
   saveSummary: (id: number, body: { revision: number, name: string, signoff_users?: Record<string, number | null> }) =>
     $fetch<BcpPlan>(`/api/bcp/plans/${id}/summary`, { method: 'PUT', body }),
   saveCondition: (id: number, code: string, body: { revision: number, rows: BcpWorkaroundRow[], fields: { function_id: number, values: Record<string, string> }[], priority_unit?: boolean }) =>

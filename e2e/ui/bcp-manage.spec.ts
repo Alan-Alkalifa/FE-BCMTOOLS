@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { ALL_PERMISSIONS } from '../fixtures/auth'
-import { BEHIND, ELIGIBLE, bcpPlan, bcpSummary, mockBcp } from '../fixtures/bcp'
+import { BEHIND, ELIGIBLE, bcpPlan, bcpSummary, finalBcpPlan, mockBcp, renewalBcpPlan } from '../fixtures/bcp'
 
 test.describe.configure({ timeout: 60000 })
 
@@ -13,26 +13,50 @@ test('lists groups waiting to start and drafts', async ({ page }) => {
   await expect(page.getByRole('row', { name: /BCP-2026-0001/ }).getByText('Draft')).toBeVisible()
 })
 
-test('create from waiting to start opens the record', async ({ page }) => {
+test('create from waiting to start asks first, then opens the record', async ({ page }) => {
   const { calls } = await mockBcp(page, { eligible: [ELIGIBLE] })
   await page.goto('/bcp/manage')
   await page.getByRole('button', { name: 'Create BCP for Trade Operations' }).click({ timeout: 30000 })
+  const dialog = page.getByRole('dialog', { name: 'Create the BCP of Trade Operations?' })
+  await expect(dialog.getByText('It starts from BIA-2026-0001', { exact: false })).toBeVisible()
+  await expect(dialog.getByText('1 business critical function of 2', { exact: false })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Create BCP' }).click()
   await expect(page).toHaveURL(/\/bcp\/manage\/7$/, { timeout: 30000 })
   expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ bia_id: 11 })
 })
 
-test('new BCP without eligible groups explains why', async ({ page }) => {
-  await mockBcp(page, { eligible: [] })
-  await page.goto('/bcp/manage/new')
-  await expect(page.getByText('No final BIA with a business critical function for your Group yet.')).toBeVisible({ timeout: 30000 })
-  await expect(page.getByRole('button', { name: 'Create BCP' })).toBeDisabled()
+test('cancelling the create dialog makes no BCP', async ({ page }) => {
+  const { calls } = await mockBcp(page, { eligible: [ELIGIBLE] })
+  await page.goto('/bcp/manage')
+  await page.getByRole('button', { name: 'Create BCP for Trade Operations' }).click({ timeout: 30000 })
+  const dialog = page.getByRole('dialog', { name: 'Create the BCP of Trade Operations?' })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(calls.filter((call) => call.method === 'POST')).toEqual([])
 })
 
-test('New BCP is hidden without bcp.create', async ({ page }) => {
+test('waiting to start explains when no Group is waiting, and there is no New BCP', async ({ page }) => {
+  await mockBcp(page, { eligible: [] })
+  await page.goto('/bcp/manage')
+  await expect(page.getByRole('heading', { name: 'Waiting to start' })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('No Group is waiting to start a BCP.')).toBeVisible()
+  await expect(page.getByText('Start one from Waiting to start above.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'New BCP' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'New BCP' })).toHaveCount(0)
+})
+
+test('the old New BCP address opens Manage', async ({ page }) => {
+  await mockBcp(page, { eligible: [ELIGIBLE] })
+  await page.goto('/bcp/manage/new')
+  await expect(page).toHaveURL(/\/bcp\/manage$/, { timeout: 30000 })
+  await expect(page.getByRole('heading', { name: 'Waiting to start' })).toBeVisible()
+})
+
+test('waiting to start is hidden without bcp.create', async ({ page }) => {
   await mockBcp(page, { permissions: [...ALL_PERMISSIONS, 'bcp.access'] })
   await page.goto('/bcp/manage')
   await expect(page.getByRole('heading', { name: 'Manage BCPs' })).toBeVisible({ timeout: 30000 })
-  await expect(page.getByRole('link', { name: 'New BCP' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Waiting to start' })).toHaveCount(0)
 })
 
 test('BCM Admin starts a BCP of any Group with bcp.manage_all only', async ({ page }) => {
@@ -40,9 +64,6 @@ test('BCM Admin starts a BCP of any Group with bcp.manage_all only', async ({ pa
   await page.goto('/bcp/manage')
   await expect(page.getByText('Every Group\'s BCP', { exact: false })).toBeVisible({ timeout: 30000 })
   await expect(page.getByRole('button', { name: 'Create BCP for Trade Operations' })).toBeVisible()
-  await page.getByRole('link', { name: 'New BCP' }).first().click()
-  // The page guard lets bcp.manage_all in without bcp.create.
-  await expect(page.getByRole('heading', { name: 'New BCP' })).toBeVisible({ timeout: 30000 })
 })
 
 test('the steps of a draft show the order of work and open their tab', async ({ page }) => {
@@ -465,4 +486,71 @@ test('the list marks a returned BCP as need revision with its next step', async 
   const row = page.getByRole('row', { name: /BCP-2026-0001/ })
   await expect(row.getByText('Need revision')).toBeVisible({ timeout: 30000 })
   await expect(row.getByText('Revise as the approver asked')).toBeVisible()
+})
+
+test('a final BCP is renewed from its row after a confirmation', async ({ page }) => {
+  const { calls } = await mockBcp(page, { drafts: [{ ...bcpSummary(finalBcpPlan()), next_step: 'In force' }], plan: finalBcpPlan() })
+  await page.goto('/bcp/manage')
+  const row = page.getByRole('row', { name: /BCP-2026-0001/ })
+  await expect(row.getByText('In force')).toBeVisible({ timeout: 30000 })
+  await row.getByRole('button', { name: 'Actions for Trade Operations' }).click()
+  await page.getByRole('menuitem', { name: 'Start renewal' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Start the renewal of BCP-2026-0001?' })
+  await expect(dialog.getByText('version 2.0', { exact: false })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Start renewal' }).click()
+  await expect(page).toHaveURL(/\/bcp\/manage\/8$/, { timeout: 30000 })
+  expect(calls.find((call) => call.path.endsWith('/renew'))?.body).toEqual({ revision: 3 })
+  await expect(page.getByText('Renewal of BCP-2026-0001: version 2.0')).toBeVisible()
+})
+
+test('a final BCP says it is in force and offers Start renewal', async ({ page }) => {
+  await mockBcp(page, { plan: finalBcpPlan() })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('In force: version 1.0', { exact: false })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Start renewal' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Start renewal' }).click()
+  await expect(page).toHaveURL(/\/bcp\/manage\/8$/, { timeout: 30000 })
+})
+
+test('a final BCP being renewed links its renewal instead of Start renewal', async ({ page }) => {
+  await mockBcp(page, { plan: finalBcpPlan({ can_renew: false, renewal: { id: 8, ref_no: 'BCP-2026-0002', doc_version: 2, status: 'draft' } }) })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('It is being renewed in BCP-2026-0002', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('link', { name: 'Open BCP-2026-0002' })).toHaveAttribute('href', '/bcp/manage/8')
+  await expect(page.getByRole('button', { name: 'Start renewal' })).toHaveCount(0)
+})
+
+test('a final BCP someone only reads has no Start renewal', async ({ page }) => {
+  await mockBcp(page, { plan: finalBcpPlan({ can_renew: false, renewal_refusal: 'Only the Group\'s BCM coordinator or alternate, or BCM Admin, can renew its BCP.' }) })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('In force: version 1.0', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('button', { name: 'Start renewal' })).toHaveCount(0)
+})
+
+test('a renewal draft is discarded after a confirmation and the final one opens', async ({ page }) => {
+  const { calls } = await mockBcp(page, { plan: renewalBcpPlan() })
+  await page.goto('/bcp/manage/8')
+  await expect(page.getByText('BCP-2026-0001 stays in force until this one is final', { exact: false })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Discard renewal' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Discard the renewal BCP-2026-0002?' })
+  await dialog.getByRole('button', { name: 'Discard renewal' }).click()
+  await expect(page).toHaveURL(/\/bcp\/manage\/7$/, { timeout: 30000 })
+  expect(calls.find((call) => call.path.endsWith('/discard'))?.body).toEqual({ revision: 3 })
+})
+
+test('the list marks a renewal and the final BCP it renews', async ({ page }) => {
+  const renewing = { id: 8, ref_no: 'BCP-2026-0002', doc_version: 2, status: 'draft' as const }
+  await mockBcp(page, {
+    drafts: [
+      bcpSummary(renewalBcpPlan()),
+      { ...bcpSummary(finalBcpPlan({ can_renew: false, renewal: renewing })), next_step: 'Being renewed in BCP-2026-0002' },
+    ],
+  })
+  await page.goto('/bcp/manage')
+  await expect(page.getByRole('row', { name: /BCP-2026-0002/ }).getByText('Renews BCP-2026-0001')).toBeVisible({ timeout: 30000 })
+  const final = page.getByRole('row', { name: /Being renewed in BCP-2026-0002/ })
+  await expect(final.getByText('Being renewed', { exact: true })).toBeVisible()
+  await final.getByRole('button', { name: /Actions for/ }).click()
+  await expect(page.getByRole('menuitem', { name: 'Open renewal BCP-2026-0002' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Start renewal' })).toHaveCount(0)
 })
