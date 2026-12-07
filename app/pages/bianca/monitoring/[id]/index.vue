@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import type { TableColumn } from '@nuxt/ui'
 import type { BiaDetailSection, BiaFunctionItem } from '~/composables/useBiaWorkflow'
 import type { BiancaGapTab } from '~/components/bianca/BiancaGapSummary.vue'
 
@@ -540,6 +540,7 @@ const impactTableMeta = computed(() => ({
 
 const exporter = useBiancaExport()
 const sectionExporter = useBiancaDownload()
+const activeExportSection = ref<BiaDetailSection | null>(null)
 const appendixPicked = ref<number[]>([])
 const allAppendixPicked = computed(() =>
   (detail.value?.functions.length ?? 0) > 0 && appendixPicked.value.length === detail.value?.functions.length,
@@ -566,73 +567,22 @@ async function exportAppendixFunctions(seqNos?: number[]) {
 
 async function exportDetailSection(section: BiaDetailSection) {
   if (!detail.value) return
-  const url = biaDetailSectionExportUrl(
-    detail.value.id,
-    section,
-    section === 'dependencies' && depsFilter.value === 'issues',
-  )
-  const safeRef = (detail.value.ref_no || `BIA-${detail.value.id}`).replace(/[^A-Za-z0-9._-]+/g, '-')
-  const fallback = section === 'all'
-    ? `${safeRef}-monitoring-all-sections.xlsx`
-    : `${safeRef}-monitoring-${section}.xlsx`
-  await sectionExporter.download(url, fallback, 'Excel file downloaded')
+  activeExportSection.value = section
+  try {
+    const url = biaDetailSectionExportUrl(
+      detail.value.id,
+      section,
+      section === 'dependencies' && depsFilter.value === 'issues',
+    )
+    const safeRef = (detail.value.ref_no || `BIA-${detail.value.id}`).replace(/[^A-Za-z0-9._-]+/g, '-')
+    const fallback = section === 'all'
+      ? `${safeRef}-monitoring-all-sections.xlsx`
+      : `${safeRef}-monitoring-${section}.xlsx`
+    await sectionExporter.download(url, fallback, 'Excel file downloaded')
+  } finally {
+    activeExportSection.value = null
+  }
 }
-
-const exportMenuItems = computed<DropdownMenuItem[][]>(() => [
-  [
-    {
-      label: 'Export all sections',
-      icon: 'i-lucide-layers',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('all'),
-    },
-  ],
-  [
-    { type: 'label', label: 'Export by section' },
-    {
-      label: 'Sign-off & RA details',
-      icon: 'i-lucide-signature',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('details'),
-    },
-    {
-      label: 'Part 1 · Impact assessment',
-      icon: 'i-lucide-chart-column',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('impact'),
-    },
-    {
-      label: depsFilter.value === 'issues' ? 'Part 2 · Dependencies (gaps only)' : 'Part 2 · IT & non-IT dependencies',
-      icon: 'i-lucide-network',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('dependencies'),
-    },
-    {
-      label: 'Part 3 · Recovery strategies',
-      icon: 'i-lucide-life-buoy',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('recovery'),
-    },
-    {
-      label: 'Part 4 · Critical timings',
-      icon: 'i-lucide-calendar',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('timings'),
-    },
-    {
-      label: 'Appendix summary',
-      icon: 'i-lucide-table-2',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('appendix'),
-    },
-    {
-      label: 'Approval template',
-      icon: 'i-lucide-badge-check',
-      disabled: sectionExporter.busy.value,
-      onSelect: () => exportDetailSection('signoff'),
-    },
-  ],
-])
 
 const appendixColumns: TableColumn<BiaFunctionItem>[] = [
   { id: 'select', header: '', meta: { class: { th: 'w-10', td: 'w-10' } } },
@@ -973,101 +923,109 @@ const highestCategoryTooltip = computed(() => {
   <AppPage
     v-else
     :title="`${detail.group.name} (${detail.ref_no})`"
+    :tab-title="`${detail.ref_no} · ${detail.group.name}`"
     icon="i-lucide-chart-column"
-    :description="pageDescription"
-    :crumbs="pageCrumbs"
   >
     <template #actions>
-      <UTooltip :text="primaryStatusTooltip">
-        <span class="inline-flex">
-          <UBadge
-            v-if="hasDistinctStatusDetail"
-            :color="detail.status_detail === 'overdue' || detail.status_detail === 'need_revision' || detail.status_detail === 'escalated'
-              ? 'error'
-              : detail.status_detail === 'due_30' || detail.status_detail === 'in_revision'
-                ? 'warning'
-                : 'neutral'"
-            variant="subtle"
-            :label="detail.status_detail_label!"
-          />
-          <StatusBadge
-            v-else-if="detail.status_group"
-            :scale="biaStatusGroup"
-            :value="detail.status_group"
-          />
-          <StatusBadge
-            v-else
-            :scale="biaStatus"
-            :value="biaStatusKey(detail)"
-          />
-        </span>
-      </UTooltip>
-      <UTooltip
-        v-if="detail.highest_category"
-        :text="highestCategoryTooltip"
-      >
-        <span class="inline-flex">
-          <StatusBadge
-            :scale="biaCategory"
-            :value="detail.highest_category"
-          />
-        </span>
-      </UTooltip>
-      <UTooltip
-        v-if="detail.renewal_of"
-        :text="`Annual renewal of ${detail.renewal_of.ref_no}. Click to open the previous assessment.`"
-      >
+      <UButton
+        :to="`/bianca/report/${detail.id}`"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-text"
+        label="View report"
+      />
+    </template>
+
+    <div class="flex flex-wrap items-start justify-between gap-3 print:hidden">
+      <div class="min-w-0 space-y-1.5">
+        <UBreadcrumb :items="[{ label: 'Home', to: '/' }, ...pageCrumbs]" />
+        <div class="flex flex-wrap items-center gap-2">
+          <UTooltip :text="primaryStatusTooltip">
+            <span class="inline-flex">
+              <UBadge
+                v-if="hasDistinctStatusDetail"
+                :color="detail.status_detail === 'overdue' || detail.status_detail === 'need_revision' || detail.status_detail === 'escalated'
+                  ? 'error'
+                  : detail.status_detail === 'due_30' || detail.status_detail === 'in_revision'
+                    ? 'warning'
+                    : 'neutral'"
+                variant="subtle"
+                :label="detail.status_detail_label!"
+              />
+              <StatusBadge
+                v-else-if="detail.status_group"
+                :scale="biaStatusGroup"
+                :value="detail.status_group"
+              />
+              <StatusBadge
+                v-else
+                :scale="biaStatus"
+                :value="biaStatusKey(detail)"
+              />
+            </span>
+          </UTooltip>
+          <UTooltip
+            v-if="detail.highest_category"
+            :text="highestCategoryTooltip"
+          >
+            <span class="inline-flex">
+              <StatusBadge
+                :scale="biaCategory"
+                :value="detail.highest_category"
+              />
+            </span>
+          </UTooltip>
+          <UTooltip
+            v-if="detail.renewal_of"
+            :text="`Annual renewal of ${detail.renewal_of.ref_no}. Click to open the previous assessment.`"
+          >
+            <UButton
+              :to="`/bianca/monitoring/${detail.renewal_of.id}`"
+              color="neutral"
+              variant="subtle"
+              size="xs"
+              icon="i-lucide-history"
+              :label="`Renewing ${detail.renewal_of.ref_no}`"
+            />
+          </UTooltip>
+          <p
+            v-if="pageDescription"
+            class="text-sm text-muted"
+          >
+            {{ pageDescription }}
+          </p>
+        </div>
+      </div>
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
         <UButton
-          :to="`/bianca/monitoring/${detail.renewal_of.id}`"
+          v-if="detail.can_edit"
+          :to="biaPath('manage', detail.id)"
           color="neutral"
-          variant="subtle"
+          variant="outline"
           size="xs"
-          icon="i-lucide-history"
-          :label="`Renewing ${detail.renewal_of.ref_no}`"
+          icon="i-lucide-file-pen"
+          label="Edit draft in Manage"
         />
-      </UTooltip>
-      <UDropdownMenu
-        :items="exportMenuItems"
-        :content="{ align: 'end', sideOffset: 6 }"
-        :ui="{ content: 'w-64' }"
-      >
         <UButton
           color="neutral"
           variant="outline"
           size="xs"
           icon="i-lucide-file-spreadsheet"
-          trailing-icon="i-lucide-chevron-down"
-          label="Export Excel"
-          :loading="sectionExporter.busy.value"
+          label="Export all sections"
+          :loading="sectionExporter.busy.value && activeExportSection === 'all'"
           :disabled="sectionExporter.busy.value"
+          @click="exportDetailSection('all')"
         />
-      </UDropdownMenu>
-      <UButton
-        :to="`/bianca/report/${detail.id}`"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        icon="i-lucide-file-text"
-        label="View report / PDF"
-      />
-      <UButton
-        v-if="detail.can_edit"
-        :to="biaPath('manage', detail.id)"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        icon="i-lucide-file-pen"
-        label="Edit draft in Manage"
-      />
-      <UButton
-        :to="backNavigation.to"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        icon="i-lucide-arrow-left"
-        :label="backNavigation.label"
-      />
-    </template>
+        <UButton
+          :to="backNavigation.to"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-arrow-left"
+          :label="backNavigation.label"
+        />
+      </div>
+    </div>
 
     <BiancaGapSummary
       v-if="totalGapCount > 0"
@@ -1132,6 +1090,17 @@ const highestCategoryTooltip = computed(() => {
                 />
               </button>
             </div>
+            <UButton
+              v-if="signPart === 'details'"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-file-spreadsheet"
+              label="Export to Excel"
+              :loading="sectionExporter.busy.value && activeExportSection === 'details'"
+              :disabled="sectionExporter.busy.value"
+              @click="exportDetailSection('details')"
+            />
           </div>
 
           <div
@@ -1421,9 +1390,21 @@ const highestCategoryTooltip = computed(() => {
       </template>
 
       <template #ra>
-        <p class="mt-4 text-sm text-muted">
-          Group personnel breakdown, risk assessment questionnaire responses, and justification.
-        </p>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <p class="text-sm text-muted">
+            Group personnel breakdown, risk assessment questionnaire responses, and justification.
+          </p>
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="xs"
+            icon="i-lucide-file-spreadsheet"
+            label="Export to Excel"
+            :loading="sectionExporter.busy.value && activeExportSection === 'details'"
+            :disabled="sectionExporter.busy.value"
+            @click="exportDetailSection('details')"
+          />
+        </div>
         <UCard
           class="mt-3"
           :ui="DETAIL_CARD_UI"
@@ -1657,6 +1638,16 @@ const highestCategoryTooltip = computed(() => {
                       MTD mismatches ({{ filteredFunctions.filter(fnHasImpactIssue).length }})
                     </button>
                   </div>
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-file-spreadsheet"
+                    label="Export to Excel"
+                    :loading="sectionExporter.busy.value && activeExportSection === 'impact'"
+                    :disabled="sectionExporter.busy.value"
+                    @click="exportDetailSection('impact')"
+                  />
                 </div>
               </div>
               <UTable
@@ -2182,6 +2173,16 @@ const highestCategoryTooltip = computed(() => {
                       With gaps / alerts ({{ detail.functions.filter(fnHasDepIssue).length }})
                     </button>
                   </div>
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-file-spreadsheet"
+                    label="Export to Excel"
+                    :loading="sectionExporter.busy.value && activeExportSection === 'dependencies'"
+                    :disabled="sectionExporter.busy.value"
+                    @click="exportDetailSection('dependencies')"
+                  />
                 </div>
               </div>
               <div
@@ -2802,6 +2803,16 @@ const highestCategoryTooltip = computed(() => {
                     />
                     <span>Scroll horizontally · Function pinned</span>
                   </span>
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-file-spreadsheet"
+                    label="Export to Excel"
+                    :loading="sectionExporter.busy.value && activeExportSection === 'recovery'"
+                    :disabled="sectionExporter.busy.value"
+                    @click="exportDetailSection('recovery')"
+                  />
                 </div>
               </div>
               <div
@@ -3153,10 +3164,20 @@ const highestCategoryTooltip = computed(() => {
             class="space-y-3.5"
           >
             <UCard :ui="TABLE_CARD_UI">
-              <div class="border-b border-default px-3.5 py-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-3.5 py-2.5">
                 <p class="text-xs text-muted">
                   Part 4: critical timing, frequency and activities that must be performed at the deadline.
                 </p>
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-file-spreadsheet"
+                  label="Export to Excel"
+                  :loading="sectionExporter.busy.value && activeExportSection === 'timings'"
+                  :disabled="sectionExporter.busy.value"
+                  @click="exportDetailSection('timings')"
+                />
               </div>
               <UTable
                 :data="pagedTimingFunctions"
@@ -3233,9 +3254,21 @@ const highestCategoryTooltip = computed(() => {
 
       <template #approval>
         <div class="mt-3 space-y-3.5">
-          <p class="text-xs text-muted">
-            Management attestation, approval sign-off steps, review comments, and approval history.
-          </p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-muted">
+              Management attestation, approval sign-off steps, review comments, and approval history.
+            </p>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-file-spreadsheet"
+              label="Export to Excel"
+              :loading="sectionExporter.busy.value && activeExportSection === 'signoff'"
+              :disabled="sectionExporter.busy.value"
+              @click="exportDetailSection('signoff')"
+            />
+          </div>
           <UCard
             v-if="detail.guides?.attestation"
             :ui="DETAIL_CARD_UI"
@@ -3404,6 +3437,16 @@ const highestCategoryTooltip = computed(() => {
                     variant="subtle"
                     size="xs"
                     label="For BCM Use Only"
+                  />
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-file-spreadsheet"
+                    label="Export section summary"
+                    :loading="sectionExporter.busy.value && activeExportSection === 'appendix'"
+                    :disabled="sectionExporter.busy.value"
+                    @click="exportDetailSection('appendix')"
                   />
                   <UButton
                     color="neutral"
