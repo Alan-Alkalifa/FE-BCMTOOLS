@@ -14,7 +14,7 @@ const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !data
 
 function onDecided(updated: BiancaAssessment) {
   data.value = updated
-  refreshNuxtData(['bianca-approvals-inbox', 'bianca-approvals-upcoming', 'bianca-approvals-history'])
+  refreshNuxtData(['bianca-approvals-inbox', 'bianca-approvals-upcoming', 'bianca-approvals-history', 'bianca-approvals-board'])
 }
 /** Where BiancaForm puts its buttons: this page's top bar. */
 const actionsId = `bianca-actions-${useId()}`

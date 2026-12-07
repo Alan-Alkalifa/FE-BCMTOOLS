@@ -1,4 +1,5 @@
 import type { BiancaAssessment, BiancaPage } from '~/composables/useBianca'
+import type { BcmOperationalRole } from '~/utils/bianca-bcm-roles'
 import type { BiancaStatus } from '~/utils/bianca'
 
 /** A BIA in approval, as the inbox and Coming up list it. */
@@ -23,7 +24,7 @@ export interface BiancaWaiting {
   working_days_waiting: number | null
 }
 
-export type BiancaHistoryAction = 'submitted' | 'approved' | 'rejected'
+export type BiancaHistoryAction = 'submitted' | 'approved' | 'rejected' | 'approved_on_behalf' | 'reassigned'
 
 export interface BiancaHistoryRow {
   id: number
@@ -47,6 +48,7 @@ export interface BiancaHistoryRow {
 export interface BiancaSignoffRow {
   role: string
   title: string
+  bcm_role?: BcmOperationalRole | null
   name: string | null
   designation: string | null
   user_id: number | null
@@ -132,11 +134,12 @@ export interface BiancaBoardQuery extends PageQuery {
   approver_id?: number
   q?: string
   sort?: string
+  dir?: 'asc' | 'desc'
   direction?: 'asc' | 'desc'
 }
 
 export function useBiancaBoard(query: MaybeRefOrGetter<BiancaBoardQuery>) {
-  return useFetch<BiancaPage<BiancaBoardRow>>('/api/bianca/approvals/board', {
+  return useFetch<BiancaPage<BiancaBoardRow> & { steps?: Array<{ code: string, title: string }> }>('/api/bianca/approvals/board', {
     key: 'bianca-approvals-board',
     query: computed(() => toValue(query)),
   })
@@ -144,9 +147,9 @@ export function useBiancaBoard(query: MaybeRefOrGetter<BiancaBoardQuery>) {
 
 export const biancaApprovalApi = {
   approve: (id: number, note?: string | null) =>
-    $fetch<BiancaAssessment>(`/api/bianca/assessments/${id}/approve`, { method: 'POST', body: { note: note || null } }),
+    $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/approve`, { method: 'POST', body: { note: note || null } }),
   reject: (id: number, note: string) =>
-    $fetch<BiancaAssessment>(`/api/bianca/assessments/${id}/reject`, { method: 'POST', body: { note } }),
+    $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/reject`, { method: 'POST', body: { note } }),
 }
 
 export interface BiancaEmailActionPreview {
@@ -192,6 +195,7 @@ export interface BiancaEmailActionResult {
   next_step_title: string | null
   next_signer_name: string | null
   portal_url: string
+  email_sent?: boolean
 }
 
 export const biancaEmailActionApi = {
@@ -263,6 +267,8 @@ export const biancaHistoryAction = defineStatusScale<BiancaHistoryAction>({
   submitted: { label: 'Submitted', color: 'info', icon: 'i-lucide-send' },
   approved: { label: 'Approved', color: 'success', icon: 'i-lucide-badge-check' },
   rejected: { label: 'Returned', color: 'warning', icon: 'i-lucide-undo-2' },
+  approved_on_behalf: { label: 'Approved on behalf', color: 'success', icon: 'i-lucide-stamp' },
+  reassigned: { label: 'Reassigned', color: 'neutral', icon: 'i-lucide-arrow-left-right' },
 })
 
 export const biancaSignoffStatus = defineStatusScale<'pending' | 'approved' | 'rejected' | 'waiting' | 'skipped'>({

@@ -19,6 +19,7 @@ const ICONS: Record<string, string> = {
   commented: 'i-lucide-message-square',
   submitted: 'i-lucide-send',
   approved: 'i-lucide-circle-check',
+  approved_on_behalf: 'i-lucide-stamp',
   rejected: 'i-lucide-undo-2',
   finalised: 'i-lucide-badge-check',
   reassigned: 'i-lucide-user-round-cog',
@@ -26,6 +27,7 @@ const ICONS: Record<string, string> = {
 }
 const TONE: Record<string, string> = {
   approved: 'text-success',
+  approved_on_behalf: 'text-success',
   finalised: 'text-success',
   rejected: 'text-error',
   submitted: 'text-primary',

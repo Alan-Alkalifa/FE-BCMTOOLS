@@ -84,7 +84,7 @@ function openReview(_event: Event, row: { original: { id: number } }) {
 
 // --- my history -----------------------------------------------------------------------------
 
-const ACTIONS = ['submitted', 'approved', 'rejected'] as const
+const ACTIONS = ['submitted', 'approved', 'rejected', 'approved_on_behalf', 'reassigned'] as const
 const action = computed<BiancaHistoryAction | 'all'>({
   get: () => (ACTIONS.includes(route.query.action as BiancaHistoryAction) ? route.query.action as BiancaHistoryAction : 'all'),
   set: (value) => setQuery({ action: value === 'all' ? undefined : value, page: undefined }),
@@ -93,6 +93,8 @@ const actionItems = [
   { label: 'All actions', value: 'all' as const },
   { label: 'Approved', value: 'approved' as const },
   { label: 'Returned for changes', value: 'rejected' as const },
+  { label: 'Approved on behalf', value: 'approved_on_behalf' as const },
+  { label: 'Reassigned', value: 'reassigned' as const },
   { label: 'Submitted', value: 'submitted' as const },
 ]
 
@@ -114,7 +116,13 @@ const filtered = computed(() => Boolean(
 ))
 function clearFilters() {
   search.value = ''
-  router.replace({ query: { tab: route.query.tab } })
+  router.replace({
+    query: {
+      tab: route.query.tab,
+      sort: route.query.sort,
+      dir: route.query.dir,
+    },
+  })
 }
 
 const historyPage = computed(() => (tab.value === 'history' ? number('page') : 1))
@@ -134,7 +142,10 @@ const historyColumns: TableColumn<BiancaHistoryRow>[] = [
 
 // --- BCM board ------------------------------------------------------------------------------
 
-const { header: boardSortHeader, query: sortQuery } = useTableSort(['waiting_since', 'working_days_waiting', 'reminders_sent', 'escalated_at'])
+const { header: boardSortHeader, query: sortQuery, sorting } = useTableSort(
+  ['waiting_since', 'working_days_waiting', 'reminders_sent', 'escalated_at'],
+  { ariaSort: true },
+)
 const boardPage = computed(() => (tab.value === 'board' ? number('page') : 1))
 const boardStep = computed<string>({
   get: () => text('step') ?? 'all',
@@ -171,7 +182,11 @@ const board = bcm.value
 
 const boardRows = computed(() => board?.data.value?.items ?? [])
 const stepItems = computed(() => {
+  const fromConfig = board?.data.value?.steps ?? []
   const seen = new Map<string, string>()
+  for (const s of fromConfig) {
+    if (s.code && !seen.has(s.code)) seen.set(s.code, s.title || s.code)
+  }
   for (const row of boardRows.value) {
     if (row.step && !seen.has(row.step)) seen.set(row.step, row.step_title || row.step)
   }
@@ -233,7 +248,7 @@ function pick(row: BiancaBoardRow, value: boolean | 'indeterminate') {
 
 const nudgingBulk = ref(false)
 async function refreshAll() {
-  await Promise.all([inbox.refresh(), upcoming.refresh(), board?.refresh()])
+  await Promise.all([inbox.refresh(), upcoming.refresh(), history.refresh(), board?.refresh()])
 }
 
 async function nudgeMany() {
@@ -423,6 +438,8 @@ const tabs = computed(() => [
               :data="upcoming.data.value?.items ?? []"
               :columns="comingColumns"
               :loading="upcoming.status.value === 'pending'"
+              class="cursor-pointer"
+              :on-select="openReview"
               :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
             >
               <template #bia-cell="{ row }">
@@ -546,7 +563,7 @@ const tabs = computed(() => [
             </template>
             <template #empty>
               <p class="py-8 text-center text-sm text-muted">
-                {{ action === 'all' ? 'You haven\'t submitted, approved or returned a BIA yet.' : 'Nothing of this kind.' }}
+                {{ filtered ? 'No approval history matches these filters.' : 'You haven\'t submitted, approved or returned a BIA yet.' }}
               </p>
             </template>
           </UTable>
@@ -588,7 +605,10 @@ const tabs = computed(() => [
             category: categoryFilter === 'all' ? undefined : categoryFilter,
             approver_id: boardApprover ?? undefined,
             q: text('q'),
+            ...sortQuery,
           })"
+          :sorting="sorting"
+          :sorting-options="SERVER_SORTING"
           :nudging-bulk="nudgingBulk"
           :picked="picked"
           :all-picked="allPicked"
