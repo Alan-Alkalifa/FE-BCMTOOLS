@@ -1283,6 +1283,10 @@ export interface RaSitesEventItem {
   started_at: string
   closed_at: string | null
   distance_km: number
+  /** The radius of the affected area, to 0.1 km. */
+  radius_km: number
+  /** As stored, at most 500 characters. */
+  description: string | null
   magnitude: number | null
   /** Its page in the Sites app. */
   url: string | null
@@ -1579,6 +1583,8 @@ export interface RaAirSuggestion {
 export function useRaPastDisasters(locationId: MaybeRefOrGetter<number>, years: MaybeRefOrGetter<{ from: number | null, to: number | null }> = { from: null, to: null }) {
   return useFetch<RaPastDisasters>(() => `/api/ra/locations/${toValue(locationId)}/past-disasters`, {
     key: computed(() => `ra-past-disasters-${toValue(locationId)}-${toValue(years).from ?? ''}-${toValue(years).to ?? ''}`),
+    // The hint and the Sites events card ask at once: one request answers both.
+    dedupe: 'defer',
     query: computed(() => ({ from: toValue(years).from ?? undefined, to: toValue(years).to ?? undefined })),
   })
 }

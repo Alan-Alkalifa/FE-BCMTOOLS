@@ -2,16 +2,18 @@ import { expect, test, type Page } from '@playwright/test'
 import { signIn } from '../fixtures/auth'
 import { BRANCH_ASSESSMENT_ID, mockRa } from '../fixtures/ra'
 
-/** The RA hazard page's "Declared in Sites" part (the Sites app's disasters and incidents that
- *  affected the building) and RA configuration > Past disasters > Disasters and incidents from
- *  Sites. The API is mocked; the clock is fixed. */
+/** The RA hazard page's "Disasters and incidents" card (the Sites app's disasters and incidents,
+ *  and BCM Tools' own, that affected the building) and RA configuration > Past disasters >
+ *  Disasters and incidents from Sites. The API is mocked; the clock is fixed. */
 
 test.setTimeout(90_000)
 test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2026-12-04T03:00:00Z')))
 
+const LONG = 'Heavy rain from the night before raised the river past its banks, and the water reached the ground floor and the basement parking of the building. The generator room was switched off for safety and the staff worked from the second floor until the water went down.'
+
 const event = (fields: Record<string, unknown>) => ({
-  source: 'sites', type: 'disaster', status: 'closed', closed_at: '2026-03-05T00:00:00Z', distance_km: 0,
-  magnitude: null, url: null, event_id: null, ...fields,
+  source: 'sites', type: 'disaster', status: 'closed', closed_at: '2026-03-05T00:00:00Z', distance_km: 0, radius_km: 5,
+  description: null, magnitude: null, url: null, event_id: null, ...fields,
 })
 
 const SITES = {
@@ -19,99 +21,165 @@ const SITES = {
   context_km: 25, source: 'BCM Sites',
   hazards: {
     H01: {
-      events: 2, disasters: 2, incidents: 0, rating: 2, last: '2026-11-20T02:00:00Z',
-      nearby: { disasters: 5, incidents: 0 },
+      events: 3, disasters: 3, incidents: 0, rating: 2, last: '2026-11-20T02:00:00Z',
+      nearby: { disasters: 5, incidents: 1 },
       items: [
-        event({ ref_no: 'DS-2026-0012', status: 'open', started_at: '2026-11-20T02:00:00Z', closed_at: null, url: 'https://sites.example.co.id/disasters/12' }),
-        event({ ref_no: 'DS-2026-0003', started_at: '2026-03-02T02:00:00Z', distance_km: 1.25, magnitude: 5.6, source: 'bcm_tools', event_id: 3 }),
+        event({ ref_no: 'DS-2026-0012', status: 'open', started_at: '2026-11-20T02:00:00Z', closed_at: null, radius_km: 3.5, description: LONG, url: 'https://sites.example.co.id/disasters/12' }),
+        event({ ref_no: 'DS-2026-0003', started_at: '2026-03-02T02:00:00Z', distance_km: 1.25, radius_km: 1.2, magnitude: 5.6, description: 'Felt strongly.', source: 'bcm_tools', event_id: 3 }),
+        event({ ref_no: 'DS-2026-0001', started_at: '2026-01-10T02:00:00Z', closed_at: '2026-01-12T00:00:00Z' }),
       ],
     },
     H17: {
       events: 1, disasters: 0, incidents: 1, rating: 1, last: '2026-06-01T00:00:00Z', nearby: { disasters: 0, incidents: 3 },
-      items: [event({ ref_no: 'IC-2026-0007', type: 'incident', started_at: '2026-06-01T00:00:00Z', url: 'https://sites.example.co.id/incidents/7' })],
+      items: [event({ ref_no: 'IC-2026-0007', type: 'incident', started_at: '2026-06-01T00:00:00Z', source: 'bcm_tools', event_id: 7 })],
     },
     H03: { events: 0, disasters: 0, incidents: 0, rating: null, last: null, items: [], nearby: { disasters: 2, incidents: 0 } },
   },
 }
 
-async function hint(page: Page, path = '/ra/manage/1?tab=hazards&hazard=H01') {
+async function card(page: Page, path = '/ra/manage/1?tab=hazards&hazard=H01') {
   await page.goto(path)
   const part = page.getByTestId('sites-events')
   await expect(part).toBeVisible({ timeout: 60_000 })
   return part
 }
 
-test('the hazard page lists the disasters that affected the building, with links to Sites', async ({ page }) => {
+test('the card lists each disaster with its reference, start, status, radius, distance and description', async ({ page }) => {
   await mockRa(page, { sites: SITES })
-  const part = await hint(page)
-  await expect(part).toContainText('This building was affected by 2 disasters of this hazard from 2017 to 2026.')
+  const part = await card(page)
+  await expect(part.getByRole('heading', { name: 'Disasters and incidents' })).toBeVisible()
+  await expect(part).toContainText('From 2017 to 2026')
+  await expect(part.getByRole('columnheader')).toHaveText(['Reference', 'Started', 'Status', 'Radius', 'Distance', 'Description'])
+  // Newest first.
+  const rows = part.locator('tbody').getByRole('row')
+  await expect(rows).toHaveCount(3)
+  const open = rows.nth(0)
+  await expect(open.getByRole('cell').nth(0)).toContainText('DS-2026-0012')
+  await expect(open.getByRole('cell').nth(1)).toContainText('20 Nov 2026')
+  await expect(open.getByRole('cell').nth(2)).toHaveText('Open')
+  await expect(open.getByRole('cell').nth(3)).toHaveText('3,5 km')
+  await expect(open.getByRole('cell').nth(4)).toHaveText('0 km')
+  await expect(open.getByRole('cell').nth(3)).toHaveClass(/text-right/)
+  await expect(open.getByRole('cell').nth(4)).toHaveClass(/text-right/)
+  // A closed one shows its closed date under it; an earthquake its magnitude after the reference.
+  const closed = rows.nth(1)
+  await expect(closed.getByRole('cell').nth(2)).toContainText('Closed')
+  await expect(closed.getByRole('cell').nth(2)).toContainText('5 Mar 2026')
+  await expect(closed.getByRole('cell').nth(0)).toContainText('M5,6')
+  await expect(closed.getByRole('cell').nth(4)).toHaveText('1,3 km')
+  await expect(closed.getByRole('cell').nth(5)).toHaveText('Felt strongly.')
+  await expect(part.getByRole('columnheader', { name: 'Type' })).toHaveCount(0)
+  // No description: empty.
+  await expect(rows.nth(2).getByRole('cell').nth(5)).toHaveText('')
+})
+
+test('a Sites event links to its page in Sites and a BCM Tools one to its own page', async ({ page }) => {
+  await mockRa(page, { sites: SITES })
+  const part = await card(page)
   const link = part.getByRole('link', { name: /DS-2026-0012/ })
   await expect(link).toHaveAttribute('href', 'https://sites.example.co.id/disasters/12')
   await expect(link).toHaveAttribute('target', '_blank')
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   await expect(link).toHaveAccessibleName('DS-2026-0012 (opens the Sites app in a new tab)')
-  const items = part.getByRole('listitem')
-  await expect(items.nth(0)).toContainText('DS-2026-0012')
-  await expect(items.nth(0)).toContainText('Disaster')
-  await expect(items.nth(0)).toContainText('Started 20 Nov 2026')
-  await expect(items.nth(0)).toContainText('still open')
-  await expect(items.nth(0)).toContainText('· 0 km away')
-  // A BCM Tools event opens here; an earthquake says its magnitude.
-  await expect(items.nth(1).getByRole('link', { name: 'DS-2026-0003' })).toHaveAttribute('href', '/disasters/3')
-  await expect(items.nth(1)).toContainText('closed 5 Mar 2026')
-  await expect(items.nth(1)).toContainText('1,3 km away')
-  await expect(items.nth(1)).toContainText('magnitude 5,6')
-  await expect(page.getByTestId('sites-context')).toHaveText('5 disasters declared within 25 km from 2017 to 2026.')
-  await expect(part).toContainText('Source: Declared in Sites')
-  await expect(page.getByTestId('sites-failed')).toHaveCount(0)
+  await expect(part.getByRole('link', { name: 'DS-2026-0003' })).toHaveAttribute('href', '/disasters/3')
+  // Neither a link nor a page: plain text.
+  await expect(part.getByRole('link', { name: 'DS-2026-0001' })).toHaveCount(0)
+  await expect(part.getByRole('cell', { name: 'DS-2026-0001' })).toBeVisible()
 })
 
-test('an incident hazard, and one with only nearby events, say so', async ({ page }) => {
+test('a long description is clamped to two lines and Show more opens it', async ({ page }) => {
   await mockRa(page, { sites: SITES })
-  const part = await hint(page, '/ra/manage/1?tab=hazards&hazard=H17')
-  await expect(part).toContainText('This building was affected by 1 incident of this hazard')
-  await expect(part.getByRole('listitem').first()).toContainText('Incident')
-  await expect(page.getByTestId('sites-context')).toContainText('3 incidents declared within 25 km')
-  const none = await hint(page, '/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(none).toContainText('No disaster or incident of this hazard affected this building from 2017 to 2026.')
-  await expect(page.getByTestId('sites-context')).toContainText('2 disasters declared within 25 km')
+  const part = await card(page)
+  const text = part.getByText(LONG)
+  await expect(text).toHaveClass(/line-clamp-2/)
+  const more = part.getByRole('button', { name: 'Show more' })
+  await expect(more).toHaveCount(1)
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await more.click()
+  await expect(text).not.toHaveClass(/line-clamp-2/)
+  await part.getByRole('button', { name: 'Show less' }).click()
+  await expect(text).toHaveClass(/line-clamp-2/)
+  // A short one has no toggle: the other description fits.
+  await expect(part.getByRole('button', { name: /^Show/ })).toHaveCount(1)
+})
+
+test('the description is plain text, never HTML', async ({ page }) => {
+  const markup = '<img src=x onerror="window.__xss = 1"><b>bold</b>'
+  await mockRa(page, { sites: { ...SITES, hazards: { ...SITES.hazards, H01: { ...SITES.hazards.H01, items: [event({ ref_no: 'DS-2026-0020', status: 'open', closed_at: null, started_at: '2026-11-20T02:00:00Z', description: markup })] } } } })
+  const part = await card(page)
+  await expect(part.getByText(markup)).toBeVisible()
+  await expect(part.locator('img, b')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined()
+})
+
+test('the table scrolls sideways on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  await mockRa(page, { sites: SITES })
+  const part = await card(page)
+  const region = part.getByRole('region', { name: 'Disasters and incidents that affected this building' })
+  const { scroll, client } = await region.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }))
+  expect(scroll).toBeGreaterThan(client)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('under the table: the disasters and incidents within 25 km and the last read', async ({ page }) => {
+  await mockRa(page, { sites: SITES })
+  const part = await card(page)
+  await expect(page.getByTestId('sites-context')).toHaveText('5 disasters and 1 incident declared within 25 km from 2017 to 2026. · Last read 4 Dec 2026, 09:30 WIB.')
+  await expect(part.getByTestId('sites-failed')).toHaveCount(0)
+  await expect(page.getByTestId('past-disasters')).not.toContainText('Declared in Sites')
+  await expect(page.getByTestId('past-disasters')).not.toContainText('This building was affected by')
+})
+
+test('an incident hazard shows its BCM Tools page', async ({ page }) => {
+  await mockRa(page, { sites: SITES })
+  const part = await card(page, '/ra/manage/1?tab=hazards&hazard=H17')
+  await expect(part.getByRole('link', { name: 'IC-2026-0007' })).toHaveAttribute('href', '/incidents/7')
+  await expect(page.getByTestId('sites-context')).toContainText('0 disasters and 3 incidents declared within 25 km')
+})
+
+test('a hazard no event affected shows the empty state and the 25 km line', async ({ page }) => {
+  await mockRa(page, { sites: SITES })
+  const part = await card(page, '/ra/manage/1?tab=hazards&hazard=H03')
+  await expect(part).toContainText('No disasters or incidents affected this building from 2017 to 2026.')
+  await expect(part.locator('tbody').getByRole('row')).toHaveCount(1)
+  await expect(page.getByTestId('sites-context')).toContainText('2 disasters and 0 incidents declared within 25 km')
   await expect(page.getByTestId('sites-suggestion')).toHaveCount(0)
 })
 
-test('the Sites suggestion fills an empty Historical of occurrence when DIBI has none', async ({ page }) => {
+test('the events fill an empty Historical of occurrence when DIBI has none, and show no suggestion line', async ({ page }) => {
   await mockRa(page, { sites: SITES, noDibi: true, emptyHistorical: 'H01' })
-  await hint(page)
+  const part = await card(page)
   const historical = page.getByRole('combobox', { name: '1 - Historical of occurrence' })
   await expect(historical).toContainText('2')
-  await expect(page.getByTestId('dibi-suggestion')).toHaveCount(0)
+  await expect(part).not.toContainText('Suggested')
+  await expect(part.getByRole('button', { name: /^Use/ })).toHaveCount(0)
 })
 
-test('with DIBI and Sites both suggesting, each has Use and the assessor picks', async ({ page }) => {
+test('The DIBI rating fills an empty Historical of occurrence first, and a rating already set is kept', async ({ page }) => {
   await mockRa(page, { sites: SITES, emptyHistorical: 'H01' })
-  await hint(page)
-  const historical = page.getByRole('combobox', { name: '1 - Historical of occurrence' })
-  // DIBI's (4) fills the empty field; Sites' (2) waits for a click.
-  await expect(historical).toContainText('4')
-  await expect(page.getByTestId('dibi-suggestion')).toContainText('Suggested Historical of occurrence from DIBI: 4')
-  await expect(page.getByTestId('sites-suggestion')).toContainText('Suggested Historical of occurrence from Sites: 2')
-  await page.getByRole('button', { name: 'Use 2 from Sites for Historical of occurrence' }).click()
-  await expect(historical).toContainText('2')
-  await page.getByRole('button', { name: 'Use 4 from DIBI for Historical of occurrence' }).click()
-  await expect(historical).toContainText('4')
-})
-
-test('a rating already set is not changed until Use is clicked', async ({ page }) => {
+  await card(page)
+  await expect(page.getByRole('combobox', { name: '1 - Historical of occurrence' })).toContainText('4')
   await mockRa(page, { sites: SITES, noDibi: true })
-  await hint(page)
+  await card(page)
   const historical = page.getByRole('combobox', { name: '1 - Historical of occurrence' })
-  const before = await historical.textContent()
-  expect(before).not.toBe('2')
-  await page.getByRole('button', { name: 'Use 2 from Sites for Historical of occurrence' }).click()
-  await expect(historical).toContainText('2')
+  expect(await historical.textContent()).not.toBe('2')
 })
 
-test('nothing shows while the source is off or never read, and a failed read says so', async ({ page }) => {
-  await mockRa(page, { sites: { ...SITES, enabled: false } })
+test('the hint and the card share one past-disasters request', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/past-disasters')) requests.push(request.url())
+  })
+  await mockRa(page, { sites: SITES })
+  await card(page)
+  await expect(page.getByTestId('past-disasters')).toBeVisible()
+  expect(requests).toHaveLength(1)
+})
+
+test('the card is hidden while the source is off or never read, and a failed read says so', async ({ page }) => {
+  // The API sends no events while the source is off or was never read.
+  await mockRa(page, { sites: { ...SITES, enabled: false, hazards: {} } })
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
   await expect(page.getByTestId('past-disasters')).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('sites-events')).toHaveCount(0)
@@ -122,14 +190,35 @@ test('nothing shows while the source is off or never read, and a failed read say
   await expect(page.getByTestId('sites-events')).toHaveCount(0)
 
   await mockRa(page, { sites: { ...SITES, failed: true, tried_at: '2026-12-04T02:30:00Z' } })
-  await hint(page)
-  await expect(page.getByTestId('sites-failed')).toHaveText('Sites couldn\'t be read: 4 Dec 2026, 09:30 WIB.')
+  const part = await card(page)
+  await expect(part.getByTestId('sites-failed')).toHaveText('Sites couldn\'t be read: 4 Dec 2026, 09:30 WIB.')
+  await expect(part.locator('tbody').getByRole('row')).toHaveCount(3)
+})
+
+test('BCM Tools own events show even when the Sites source is off', async ({ page }) => {
+  await mockRa(page, { sites: { ...SITES, enabled: false, read_at: null } })
+  const part = await card(page)
+  await expect(part.getByRole('link', { name: 'DS-2026-0003' })).toHaveAttribute('href', '/disasters/3')
+  await expect(page.getByTestId('sites-context')).not.toContainText('Last read')
+})
+
+test('the hint no longer shows the Sites part', async ({ page }) => {
+  await mockRa(page, { sites: SITES })
+  await card(page)
+  const hint = page.getByTestId('past-disasters')
+  await expect(hint).toContainText('BNPB recorded it 12 times')
+  await expect(hint).not.toContainText('Sites')
+  await expect(hint.getByRole('link', { name: /DS-2026/ })).toHaveCount(0)
+  await expect(hint.getByTestId('sites-events')).toHaveCount(0)
+  await expect(hint).not.toContainText('Suggested')
+  await expect(hint.getByRole('button', { name: /^Use/ })).toHaveCount(0)
 })
 
 test('RA Branch shows the events that affected the branch', async ({ page }) => {
   await mockRa(page, { sites: SITES })
-  const part = await hint(page, `/ra-branch/manage/${BRANCH_ASSESSMENT_ID}?tab=hazards&hazard=H01`)
-  await expect(part).toContainText('This building was affected by 2 disasters of this hazard')
+  const part = await card(page, `/ra-branch/manage/${BRANCH_ASSESSMENT_ID}?tab=hazards&hazard=H01`)
+  await expect(part.locator('tbody').getByRole('row')).toHaveCount(3)
+  await expect(part.getByRole('link', { name: /DS-2026-0012/ })).toBeVisible()
 })
 
 // --- RA configuration > Past disasters ------------------------------------------------------------

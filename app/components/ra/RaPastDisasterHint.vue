@@ -14,32 +14,24 @@ import type { RaRatingValue } from '~/utils/ra'
  * - GDACS (each hazard an event type counts for). Alerts within the radius of the building.
  * - Media Cloud (each incident hazard with keywords). Indonesian stories since 2016 whose headline
  *   names the hazard and the building's city.
- * - The Sites app (each hazard). The disasters and incidents declared there, and in BCM Tools' own
- *   Sites menu, that affected the building, and how many were declared within 25 km.
  * RA configuration > Past disasters sets them. A source shows nothing until it has been read.
+ * The disasters and incidents from the Sites app have a card of their own (RaSitesEventsCard).
  *
- * DIBI's suggested Historical of occurrence (else the Sites one) fills an empty rating; when both
- * suggest one, each has a Use button so the assessor picks (`use`), and a rating already set is
- * never changed without that click.
+ * DIBI's suggested Historical of occurrence fills an empty rating (`suggested`); a rating already
+ * set is never changed.
  */
-const props = defineProps<{ locationId: number, code: string, fromYear: number | null, toYear: number | null, locked?: boolean }>()
-const emit = defineEmits<{ suggested: [rating: RaRatingValue], use: [rating: RaRatingValue] }>()
+const props = defineProps<{ locationId: number, code: string, fromYear: number | null, toYear: number | null }>()
+const emit = defineEmits<{ suggested: [rating: RaRatingValue] }>()
 
 const { data } = useRaPastDisasters(() => props.locationId, () => ({ from: props.fromYear, to: props.toYear }))
 const found = computed(() => data.value?.hazards[props.code] ?? null)
-/** The Sites app's disasters and incidents for this hazard, once it has been read and is on. */
-const sites = computed(() => {
-  const value = data.value?.sites
-  if (!value?.enabled || !value.read_at) return null
-  return { ...value, hazard: value.hazards[props.code] ?? null }
-})
-/** Something to say for this hazard: its crises, or that the last read failed. */
-const sitesShown = computed(() => (sites.value && (sites.value.hazard || sites.value.failed) ? sites.value : null))
 const dibiRating = computed(() => (data.value?.synced_at && found.value ? found.value.rating : null))
-const sitesRating = computed(() => sites.value?.hazard?.rating ?? null)
-/** Both suggest a rating: the assessor picks one with Use. */
-const bothSuggest = computed(() => dibiRating.value !== null && sitesRating.value !== null)
-watch(() => dibiRating.value ?? sitesRating.value, (rating) => {
+/** The Sites events card speaks for this hazard too: DIBI's "recorded none" line is left out. */
+const sitesRating = computed(() => {
+  const value = data.value?.sites
+  return value?.enabled && value.read_at ? value.hazards[props.code]?.rating ?? null : null
+})
+watch(dibiRating, (rating) => {
   if (rating !== null && rating !== undefined) emit('suggested', rating)
 }, { immediate: true })
 const period = computed(() => (data.value ? span(data.value.from_year, data.value.to_year) : ''))
@@ -105,7 +97,7 @@ const newsLate = computed(() => {
 const dibi = computed(() => {
   if (!data.value?.synced_at) return false
   // Another source speaks for this hazard: DIBI's "none" would only add noise.
-  return found.value || !(who.value || air.value || warned.value || news.value || fires.value || alerts.value || archive.value || sites.value?.hazard)
+  return found.value || !(who.value || air.value || warned.value || news.value || fires.value || alerts.value || archive.value || sitesRating.value !== null)
 })
 /** BMKG's warnings are kept from a later day than the review starts. */
 const warnedLate = computed(() => {
@@ -119,17 +111,11 @@ const airLate = computed(() => {
   return held && Number(held.slice(0, 4)) > (air.value?.from_year ?? 0) ? held : null
 })
 const ug = (value: number) => `${formatNumber(value, 1)} µg/m³`
-const eventCount = (disasters: number, incidents: number) => [
-  disasters ? `${formatNumber(disasters, 0)} ${disasters === 1 ? 'disaster' : 'disasters'}` : '',
-  incidents ? `${formatNumber(incidents, 0)} ${incidents === 1 ? 'incident' : 'incidents'}` : '',
-].filter(Boolean).join(' and ')
-/** BCM Tools' own disaster or incident page. */
-const ownEventPath = (item: { type: string, event_id: number | null }) => `/${item.type === 'incident' ? 'incidents' : 'disasters'}/${item.event_id}`
 </script>
 
 <template>
   <div
-    v-if="data && (dibi || who || air || warned || news || fires || alerts || archive || sitesShown)"
+    v-if="data && (dibi || who || air || warned || news || fires || alerts || archive)"
     class="space-y-2 rounded-md border border-default bg-elevated/40 px-3 py-2 text-sm"
     data-testid="past-disasters"
   >
@@ -156,22 +142,6 @@ const ownEventPath = (item: { type: string, event_id: number | null }) => `/${it
         <span class="text-muted">BNPB recorded none in {{ data.regency }} {{ period }}.</span>
       </p>
       <p
-        v-if="bothSuggest && found"
-        class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted"
-        data-testid="dibi-suggestion"
-      >
-        Suggested Historical of occurrence from DIBI: <span class="font-medium text-default">{{ found.rating }}</span>
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          label="Use"
-          :aria-label="`Use ${found.rating} from DIBI for Historical of occurrence`"
-          :disabled="locked"
-          @click="emit('use', found.rating)"
-        />
-      </p>
-      <p
         v-if="data.regency && (found?.kinds.length || dibiLate)"
         class="mt-1 text-xs text-muted"
       >
@@ -184,102 +154,6 @@ const ownEventPath = (item: { type: string, event_id: number | null }) => `/${it
           DIBI records are kept from {{ dibiLate }} ·
         </template>
         Source: BNPB DIBI
-      </p>
-    </div>
-
-    <div
-      v-if="sitesShown && sites"
-      data-testid="sites-events"
-    >
-      <template v-if="sites.hazard?.events">
-        <p>
-          <UIcon
-            name="i-lucide-siren"
-            class="me-1 size-4 align-text-bottom text-muted"
-          />
-          This building was affected by <span class="font-medium">{{ eventCount(sites.hazard.disasters, sites.hazard.incidents) }}</span> of this hazard {{ span(sites.from_year, sites.to_year) }}.
-        </p>
-        <ul class="mt-1 space-y-1 text-xs text-muted">
-          <li
-            v-for="item in sites.hazard.items"
-            :key="item.ref_no"
-            class="flex flex-wrap items-center gap-x-2 gap-y-1"
-          >
-            <ULink
-              v-if="item.url"
-              :to="item.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium text-default hover:text-highlighted hover:underline"
-            >
-              {{ item.ref_no }}<span class="sr-only"> (opens the Sites app in a new tab)</span>
-            </ULink>
-            <ULink
-              v-else-if="item.event_id"
-              :to="ownEventPath(item)"
-              class="font-medium text-default hover:text-highlighted hover:underline"
-            >
-              {{ item.ref_no }}
-            </ULink>
-            <span
-              v-else
-              class="font-medium text-default"
-            >{{ item.ref_no }}</span>
-            <UBadge
-              :label="item.type === 'incident' ? 'Incident' : 'Disaster'"
-              :color="item.type === 'incident' ? 'warning' : 'error'"
-              variant="subtle"
-              size="sm"
-            />
-            <span>Started {{ formatDate(item.started_at) }}</span>
-            <span>· {{ item.closed_at ? `closed ${formatDate(item.closed_at)}` : 'still open' }}</span>
-            <span>· {{ formatNumber(item.distance_km, 1) }} km away</span>
-            <span v-if="item.magnitude !== null">· magnitude {{ formatNumber(item.magnitude, 1) }}</span>
-          </li>
-        </ul>
-        <p
-          v-if="sites.hazard.rating !== null"
-          class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted"
-          data-testid="sites-suggestion"
-        >
-          Suggested Historical of occurrence from Sites: <span class="font-medium text-default">{{ sites.hazard.rating }}</span>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="outline"
-            label="Use"
-            :aria-label="`Use ${sites.hazard.rating} from Sites for Historical of occurrence`"
-            :disabled="locked"
-            @click="emit('use', sites.hazard.rating)"
-          />
-        </p>
-      </template>
-      <p v-else-if="sites.hazard">
-        <UIcon
-          name="i-lucide-siren"
-          class="me-1 size-4 align-text-bottom text-muted"
-        />
-        <span class="text-muted">No disaster or incident of this hazard affected this building {{ span(sites.from_year, sites.to_year) }}.</span>
-      </p>
-      <p
-        v-if="sites.hazard && (sites.hazard.nearby.disasters || sites.hazard.nearby.incidents)"
-        class="mt-1 text-xs text-muted"
-        data-testid="sites-context"
-      >
-        {{ eventCount(sites.hazard.nearby.disasters, sites.hazard.nearby.incidents) }} declared within {{ formatNumber(sites.context_km, 0) }} km {{ span(sites.from_year, sites.to_year) }}.
-      </p>
-      <p
-        v-if="sites.failed"
-        class="mt-1 text-xs text-muted"
-        data-testid="sites-failed"
-      >
-        Sites couldn't be read: {{ formatDateTime(sites.tried_at) }}.
-      </p>
-      <p
-        v-if="sites.hazard"
-        class="mt-1 text-xs text-muted"
-      >
-        Last read {{ formatDateTime(sites.read_at) }} · Source: Declared in Sites
       </p>
     </div>
 
