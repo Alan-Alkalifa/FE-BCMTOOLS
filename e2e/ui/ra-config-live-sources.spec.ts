@@ -158,6 +158,10 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
       return route.fulfill({ json: mediacloudStatus })
     }
     if (path.endsWith('/mediacloud') && request.method() === 'PUT') {
+      const sent = body as { enabled: boolean, collections: unknown[] }
+      if (sent.enabled && !sent.collections.length) {
+        return route.fulfill({ status: 422, json: { error: 'validation_failed', details: { collections: 'Pick at least one collection.' } } })
+      }
       mediacloudStatus = { ...mediacloudStatus, ...(body as object) }
       return route.fulfill({ json: mediacloudStatus })
     }
@@ -573,7 +577,7 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   await expect(card).toContainText('A story then counts for each of Indonesia\'s 514 regencies and cities its headline names')
   await expect(page.getByTestId('mediacloud-status')).toContainText('2 incident hazards across Indonesia: 1 read up to date, 1 due (history read up to 31 Mar 2019). 48.210 stories read, 31.877 naming a regency or city, counted from 1 Jan 2016.')
   await expect(page.getByTestId('mediacloud-no-key')).toHaveCount(0)
-  await expect(card).toContainText('No collection picked: every source in Indonesian is searched.')
+  await expect(card.getByText('Pick at least one collection.', { exact: true })).toBeVisible()
 
   // Select collections…: Media Cloud's directory searched by name.
   for (const name of ['Indonesia - National', 'Indonesia - State & Local', 'Indonesia Election Study']) {
@@ -586,6 +590,17 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   await expect(picked.getByRole('link', { name: 'Indonesia - National' })).toHaveAttribute('href', 'https://search.mediacloud.org/collections/34412118')
   await picked.getByRole('button', { name: 'Remove Indonesia Election Study' }).click()
 
+  // Saved with no collection: the backend refuses and the reason shows by the collections.
+  await picked.getByRole('button', { name: 'Remove Indonesia - National' }).click()
+  await picked.getByRole('button', { name: 'Remove Indonesia - State & Local' }).click()
+  await card.getByRole('button', { name: 'Save Media Cloud settings' }).click()
+  await expect(card.getByText('Pick at least one collection.', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('Media Cloud settings saved')).toHaveCount(0)
+  for (const name of ['Indonesia - National', 'Indonesia - State & Local']) {
+    await card.getByRole('button', { name: 'Select Media Cloud collections' }).click()
+    await page.getByRole('combobox').last().fill('Indonesia')
+    await page.getByRole('option', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click()
+  }
   await card.getByRole('spinbutton', { name: 'Read each hazard again every (days)' }).fill('7')
   await card.getByRole('spinbutton', { name: 'Read each hazard again every (days)' }).blur()
   await card.getByRole('button', { name: 'Save Media Cloud settings' }).click()
@@ -640,4 +655,19 @@ test('a link cannot choose where the redirect goes', async ({ page }) => {
   await page.goto('/admin/sites-config?tab=past-disasters&redirect=https://example.org/&to=//example.org')
   await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/admin\/ra-config\?tab=past-disasters&/, { timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Past disasters from BNPB (DIBI)' })).toBeVisible()
+})
+
+test('Media Cloud: the reason of the last HTTP error is shown as Media Cloud gave it', async ({ page }) => {
+  await mockLiveSources(page)
+  const reason = 'H16: HTTP 422 from Media Cloud: Must have at least one of \'ss\' or \'cs\' parameters'
+  await page.route(/\/api\/admin\/ra-config\/mediacloud$/, (route) => route.fulfill({ json: {
+    enabled: true, switched_on: true, configured: true, key_url: 'https://search.mediacloud.org/', every_days: 1,
+    collections: [{ id: 34412118, name: 'Indonesia - National' }], history_start: '2016-01-01', hazards: ['H16'], example_query: null,
+    history: { cities: 514, hazards: 1, complete: 0, read_until: null, due: 1, failing: 1, stories: 0, tagged: 0, held_from: null, ran_at: '2026-11-24T03:30:00Z', error: reason },
+    source: 'Media Cloud', source_url: 'https://www.mediacloud.org/',
+  } }))
+  await page.goto('/admin/ra-config?tab=past-disasters')
+  const card = page.getByTestId('mediacloud-source')
+  await expect(card.getByText('The last read had a problem')).toBeVisible({ timeout: 60_000 })
+  await expect(card).toContainText(reason)
 })

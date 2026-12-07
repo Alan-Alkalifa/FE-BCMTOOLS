@@ -8,7 +8,8 @@
  * picks the Media Cloud collections searched by name (as in Media Cloud's own search: "Select
  * collections…" searches its directory, e.g. Indonesia - National, Indonesia - State & Local),
  * and can read everything again. Media Cloud needs a key on
- * the server: without one the card says so.
+ * the server and at least one collection (it refuses a search without one): without them the card
+ * says so and nothing is read.
  */
 import type { RaMediacloudCollection, RaMediacloudFound, RaMediacloudInput } from '~/composables/useRaConfigAdmin'
 
@@ -218,7 +219,7 @@ async function readAgain() {
           v-else
           class="text-sm text-muted"
         >
-          No collection picked: every source in Indonesian is searched.
+          Pick at least one collection.
         </p>
         <USelectMenu
           v-if="editable"

@@ -497,8 +497,10 @@ export interface RaMediacloudStatus {
   configured: boolean
   key_url: string
   every_days: number
-  /** The collections searched; empty is every source (Indonesian language). */
+  /** The collections searched: at least one, or nothing is read. */
   collections: RaMediacloudCollection[]
+  /** "Pick at least one collection." while none is picked. */
+  note?: string | null
   history_start: string
   /** The incident hazards with keywords: the ones searched. */
   hazards: string[]
