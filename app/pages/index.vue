@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { MenuNode } from '~/composables/useAuth'
-import type { TaskCardFilter, TaskModule } from '~/composables/useTasks'
+import { canSeeModuleAdminTasks, type TaskCardFilter, type TaskModule } from '~/composables/useTasks'
 
-const { user, menu } = useAuth()
+const { user, menu, hasRole } = useAuth()
 
 const subtitle = computed(() =>
   [user.value?.job_title, user.value?.department].filter(Boolean).join(' · '),
@@ -64,12 +64,15 @@ function tasksLink(module: TaskModule, filter: TaskCardFilter) {
   return `/tasks?${new URLSearchParams(query).toString()}`
 }
 const glances = computed(() =>
-  (summary.value?.modules ?? []).map((glance) => ({
-    module: glance.module,
-    oversees: glance.oversees,
-    mine: glance.mine ?? 0,
-    ...taskCards(glance.module, glance, glance.oversees),
-  })),
+  (summary.value?.modules ?? []).map((glance) => {
+    const oversees = canSeeModuleAdminTasks(glance.module, glance.oversees, hasRole)
+    return {
+      module: glance.module,
+      oversees,
+      mine: glance.mine ?? 0,
+      ...taskCards(glance.module, glance, oversees),
+    }
+  }),
 )
 const overviewTab = ref<TaskModule>()
 const glance = computed(

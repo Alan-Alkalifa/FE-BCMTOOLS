@@ -142,6 +142,17 @@ export interface TaskCard {
 }
 
 const RECORD: Record<TaskModule, string> = { scca: 'SCCA', ra: 'RA', ra_branch: 'RA', bia: 'BIA', sites: 'disaster and incident' }
+const BIA_ADMIN_ROLES = ['administrator', 'bcm_admin'] as const
+
+/** On BIA, only Administrator and BCM Administrator see Overview Administrator / Admin Task. */
+export function canSeeModuleAdminTasks(
+  module: TaskModule,
+  oversees: boolean,
+  hasRole: (...codes: string[]) => boolean,
+): boolean {
+  if (!oversees) return false
+  return module === 'bia' ? hasRole(...BIA_ADMIN_ROLES) : true
+}
 
 /**
  * A module's cards, the same on Home and in Task Management. `basic` for everyone (Waiting for

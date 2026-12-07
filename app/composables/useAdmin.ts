@@ -762,6 +762,30 @@ export const BIANCA_ACTIVITY_GROUPS = [
   { label: 'Settings & BCM roles', value: 'settings' },
 ]
 
+export const BIANCA_ACTIVITY_STATUSES = [
+  { label: 'All statuses', value: 'all' },
+  { label: 'Status changes', value: 'changed' },
+  { label: 'Draft', value: 'draft' },
+  { label: 'Returned for changes', value: 'returned' },
+  { label: 'In approval', value: 'in_approval' },
+  { label: 'Final', value: 'final' },
+  { label: 'Deleted', value: 'deleted' },
+]
+
+const BIANCA_ACTIVITY_STATUS_LABELS: Record<string, string> = {
+  draft: 'Draft',
+  returned: 'Returned for changes',
+  in_approval: 'In approval',
+  final: 'Final',
+  deleted: 'Deleted',
+  cancelled: 'Cancelled',
+}
+
+function formatBiancaAuditStatus(value: unknown): string {
+  const key = String(value)
+  return BIANCA_ACTIVITY_STATUS_LABELS[key] ?? key.replaceAll('_', ' ')
+}
+
 export function biancaActivity(event: string) {
   const action = event.replace(/^bianca\./, '')
   return BIANCA_ACTIVITY[action] ?? { label: action.replaceAll('_', ' '), icon: 'i-lucide-dot', tone: 'neutral' as const }
@@ -825,6 +849,11 @@ export function biancaActivityDetail(row: AuditEvent): string {
   const detail = (row.detail ?? {}) as Record<string, unknown>
   const action = row.event.replace(/^bianca\./, '')
   const parts: string[] = []
+  if (detail.status_from && detail.status_to) {
+    parts.push(`Status ${formatBiancaAuditStatus(detail.status_from)} → ${formatBiancaAuditStatus(detail.status_to)}`)
+  } else if (detail.status_to) {
+    parts.push(`Status: ${formatBiancaAuditStatus(detail.status_to)}`)
+  }
   if (Array.isArray(detail.sections) && detail.sections.length) {
     parts.push(`Changed ${detail.sections.map((s) => BIANCA_SECTION_NAMES[String(s)] ?? String(s)).join(', ')}`)
   }
@@ -844,7 +873,13 @@ export function biancaActivityDetail(row: AuditEvent): string {
   if (detail.renewal_of) parts.push(`Renews ${detail.renewal_of}`)
   if (detail.draft_ref) parts.push(`Draft ${detail.draft_ref}`)
   if (typeof detail.working_days === 'number') parts.push(`${detail.working_days} working days waiting`)
-  if (typeof detail.days_left === 'number') parts.push(`${detail.days_left} days left`)
+  if (typeof detail.days_left === 'number') {
+    parts.push(detail.days_left < 0 ? `${-detail.days_left} days overdue` : `${detail.days_left} days left`)
+  } else if (detail.kind === 'overdue') {
+    parts.push('Overdue')
+  }
+  if (typeof detail.renewal_date === 'string' && detail.renewal_date) parts.push(`Due ${detail.renewal_date}`)
+  if (detail.via === 'email' && !action.startsWith('email_')) parts.push('Via email')
   if (detail.note) parts.push(`“${detail.note}”`)
   return parts.join(' · ')
 }
@@ -854,12 +889,159 @@ export function biancaAuditExportUrl(
   filters: {
     assessment_id?: number
     group?: string
+    status?: string
+    event?: string
     q?: string
     from?: string
     to?: string
   },
 ) {
   const query = new URLSearchParams({ kind: 'bianca' })
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== '') query.set(key, String(value))
+  }
+  return `/api/admin/audit/events.${format}?${query.toString()}`
+}
+
+// --- BCP activity (Administration > Audit log > BCP activity) -----------------------------
+
+export const BCP_ACTIVITY: Record<string, { label: string, icon: string, tone: ActivityTone }> = {
+  created: { label: 'Created BCP', icon: 'i-lucide-file-plus', tone: 'primary' },
+  saved: { label: 'Saved BCP tab', icon: 'i-lucide-pencil', tone: 'neutral' },
+  function_removed: { label: 'Removed business function', icon: 'i-lucide-trash-2', tone: 'warning' },
+  attachment_added: { label: 'Uploaded attachment', icon: 'i-lucide-paperclip', tone: 'neutral' },
+  attachment_removed: { label: 'Removed attachment', icon: 'i-lucide-trash-2', tone: 'warning' },
+  image_added: { label: 'Uploaded diagram/image', icon: 'i-lucide-file-up', tone: 'neutral' },
+  image_removed: { label: 'Removed diagram/image', icon: 'i-lucide-trash-2', tone: 'warning' },
+  template_filled: { label: 'Filled template tabs', icon: 'i-lucide-wand-sparkles', tone: 'info' },
+  synced: { label: 'Synced with BIA', icon: 'i-lucide-refresh-cw', tone: 'info' },
+  moved_version: { label: 'Moved configuration version', icon: 'i-lucide-rotate-ccw', tone: 'info' },
+  invalidated: { label: 'Invalidated', icon: 'i-lucide-circle-x', tone: 'error' },
+  submitted: { label: 'Submitted for approval', icon: 'i-lucide-send', tone: 'info' },
+  approved: { label: 'Approved step', icon: 'i-lucide-circle-check', tone: 'success' },
+  rejected: { label: 'Returned for changes', icon: 'i-lucide-undo-2', tone: 'warning' },
+  finalised: { label: 'Final approved', icon: 'i-lucide-badge-check', tone: 'success' },
+  reassigned: { label: 'Step reassigned', icon: 'i-lucide-user-round-cog', tone: 'warning' },
+  approved_on_behalf: { label: 'Approved on behalf', icon: 'i-lucide-badge-check', tone: 'warning' },
+  commented: { label: 'Added review comment', icon: 'i-lucide-message-square', tone: 'neutral' },
+  approval_reminded: { label: 'Approval reminder sent', icon: 'i-lucide-bell-ring', tone: 'info' },
+  approval_escalated: { label: 'Approval escalated', icon: 'i-lucide-siren', tone: 'error' },
+  renewal_reminded: { label: 'Manual review reminder sent', icon: 'i-lucide-bell-ring', tone: 'info' },
+  renewal_notice: { label: 'Review notice sent', icon: 'i-lucide-calendar-clock', tone: 'neutral' },
+  exported: { label: 'Exported BCP', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
+  settings_updated: { label: 'Reminder settings changed', icon: 'i-lucide-sliders-horizontal', tone: 'neutral' },
+}
+
+export const BCP_ACTIVITY_GROUPS = [
+  { label: 'All BCP activity', value: 'all' },
+  { label: 'Plans & edits', value: 'plans' },
+  { label: 'Sign-off & approvals', value: 'signoff' },
+  { label: 'Reminders & renewals', value: 'reminders' },
+  { label: 'Exports & reports', value: 'exports' },
+  { label: 'Settings', value: 'settings' },
+]
+
+export function bcpActivity(event: string) {
+  const action = event.replace(/^bcp\./, '')
+  return BCP_ACTIVITY[action] ?? { label: action.replaceAll('_', ' '), icon: 'i-lucide-dot', tone: 'neutral' as const }
+}
+
+const BCP_SECTION_NAMES: Record<string, string> = {
+  summary: 'Summary BIA',
+  locations: 'Locations',
+  recovery: 'Recovery strategy',
+  teams: 'Crisis teams',
+  staff: 'Critical staff',
+  contacts: 'Contacts',
+  readiness: 'Readiness',
+  document: 'Document control',
+}
+
+function bcpSectionName(code: unknown) {
+  const key = String(code)
+  return BCP_SECTION_NAMES[key] ?? key.replaceAll('_', ' ')
+}
+
+export function bcpActivityRecord(row: AuditEvent): { label: string, ref: string | null, to: string | null } {
+  const detail = (row.detail ?? {}) as Record<string, unknown>
+  const orgGroup = (detail.org_group as string | undefined) ?? (detail.group as string | undefined) ?? null
+  const ref = (detail.ref_no as string | undefined) ?? null
+  if (row.target_type === 'bcp_plans' && row.target_id) {
+    return {
+      label: orgGroup ?? `BCP #${row.target_id}`,
+      ref,
+      to: `/bcp/monitoring/${row.target_id}`,
+    }
+  }
+  if (row.event === 'bcp.settings_updated') {
+    return { label: 'BCP reminder settings', ref: null, to: '/admin/bcp-config?tab=reminders' }
+  }
+  if (row.event === 'bcp.exported') {
+    const view = typeof detail.view === 'string' ? detail.view : ''
+    if (view.startsWith('monitoring')) return { label: 'BCP Monitoring', ref: null, to: '/bcp/monitoring' }
+    if (view.startsWith('approval')) return { label: 'BCP Approval', ref: null, to: '/bcp/approval' }
+    return { label: 'BCP Manage', ref: null, to: '/bcp/manage' }
+  }
+  return { label: orgGroup ?? 'BCP', ref, to: null }
+}
+
+export function bcpActivityDetail(row: AuditEvent): string {
+  const detail = (row.detail ?? {}) as Record<string, unknown>
+  const action = row.event.replace(/^bcp\./, '')
+  const parts: string[] = []
+  if (typeof detail.section === 'string' && detail.section) parts.push(bcpSectionName(detail.section))
+  if (Array.isArray(detail.sections) && detail.sections.length) {
+    parts.push(detail.sections.map(bcpSectionName).join(', '))
+  }
+  const tab = detail.tab_label ?? detail.tab
+  if (typeof tab === 'string' && tab) parts.push(tab)
+  const step = detail.title ?? detail.step
+  if (typeof step === 'string' && step) parts.push(step)
+  if ((action === 'reassigned' || action === 'moved_version') && (detail.from || detail.to)) {
+    parts.push(`${detail.from ?? '—'} → ${detail.to ?? '—'}`)
+  }
+  if (typeof detail.on_behalf_of === 'string' && detail.on_behalf_of) parts.push(`For ${detail.on_behalf_of}`)
+  if (action === 'synced') {
+    if (detail.from_bia && detail.to_bia && detail.from_bia !== detail.to_bia) {
+      parts.push(`${detail.from_bia} → ${detail.to_bia}`)
+    } else if (typeof detail.to_bia === 'string' && detail.to_bia) {
+      parts.push(`From ${detail.to_bia}`)
+    }
+    if (Array.isArray(detail.reasons) && detail.reasons.length) {
+      parts.push(detail.reasons.map((r) => String(r).replaceAll('_', ' ')).join(', '))
+    }
+  }
+  if (typeof detail.name === 'string' && detail.name) parts.push(detail.name)
+  if (typeof detail.purpose === 'string' && detail.purpose) parts.push(detail.purpose.replaceAll('_', ' '))
+  if (typeof detail.filename === 'string' && detail.filename) parts.push(detail.filename)
+  if (typeof detail.view === 'string' && detail.view) parts.push(detail.view.replaceAll('_', ' ').replaceAll('.', ' · '))
+  if (typeof detail.format === 'string' && detail.format) parts.push(detail.format.toUpperCase())
+  if (typeof detail.rows === 'number') parts.push(`${detail.rows} rows`)
+  if (typeof detail.working_days === 'number') parts.push(`${detail.working_days} working days waiting`)
+  if (detail.auto === true) parts.push('Automatic')
+  if (typeof detail.days_left === 'number') {
+    parts.push(detail.days_left < 0 ? `${-detail.days_left} days overdue` : `${detail.days_left} days left`)
+  } else if (detail.kind === 'overdue') {
+    parts.push('Overdue')
+  }
+  if (typeof detail.renewal_date === 'string' && detail.renewal_date) parts.push(`Due ${detail.renewal_date}`)
+  const reason = detail.reason ?? detail.note
+  if (typeof reason === 'string' && reason) parts.push(`“${reason}”`)
+  return parts.join(' · ')
+}
+
+export function bcpAuditExportUrl(
+  format: 'xlsx' | 'pdf',
+  filters: {
+    plan_id?: number
+    group?: string
+    event?: string
+    q?: string
+    from?: string
+    to?: string
+  },
+) {
+  const query = new URLSearchParams({ kind: 'bcp' })
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== '') query.set(key, String(value))
   }

@@ -42,7 +42,7 @@ const columns = computed<TableColumn<BiaMonitorGroupRow>[]>(() => [
   { id: 'functions', header: sortable('Functions', 'functions', true), meta: { class: { th: 'min-w-24 text-right', td: 'min-w-24 text-right' } } },
   { id: 'approved', header: sortable('Last final BIA', 'approved_at'), meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
   { accessorKey: 'renewal_date', header: sortable('Renewal date', 'renewal_date'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
-  { id: 'bia_users', header: sortable('BIA users & PIC', 'assessor'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
+  { id: 'bia_users', header: sortable('Assessor', 'assessor'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
   { accessorKey: 'assessment_count', header: sortable('BIA(s)', 'assessment_count', true), meta: { class: { th: 'min-w-24 text-right', td: 'min-w-24 text-right' } } },
 ])
 
@@ -236,31 +236,9 @@ function daysLeft(row: BiaMonitorGroupRow) {
       >—</span>
     </template>
     <template #bia_users-cell="{ row }">
-      <div class="space-y-1">
-        <p class="max-w-56 truncate text-sm font-medium text-highlighted">
-          {{ row.original.assessor || row.original.group_users?.[0]?.name || '—' }}
-        </p>
-        <p
-          v-if="row.original.alt_coordinator && row.original.alt_coordinator !== row.original.assessor"
-          class="max-w-56 truncate text-xs text-muted"
-        >
-          Alt: {{ row.original.alt_coordinator }}
-        </p>
-        <BiaGroupUsersPopover
-          v-if="row.original.assessor || row.original.group_users?.length || row.original.directorate_users?.length"
-          :group-name="row.original.group.name"
-          :users="row.original.group_users ?? []"
-          :directorate-users="row.original.directorate_users ?? []"
-          :coordinator="row.original.assessor"
-          :alt-coordinator="row.original.alt_coordinator"
-        />
-        <p
-          v-else-if="!row.original.assessor"
-          class="text-xs text-muted"
-        >
-          No user assigned
-        </p>
-      </div>
+      <p class="max-w-56 truncate text-sm text-highlighted">
+        {{ row.original.assessor || '—' }}
+      </p>
     </template>
     <template #functions-cell="{ row }">
       <span class="tabular-nums">{{ (row.original.approved ?? row.original.open)?.function_count ?? '—' }}</span>
