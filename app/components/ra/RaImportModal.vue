@@ -580,10 +580,14 @@ async function downloadTemplate() {
                 aria-label="Reason for assessment"
               />
             </UFormField>
-            <RaWindowNote
+            <UAlert
               v-if="reasonNote"
               class="sm:col-span-2"
-              :note="reasonNote"
+              :color="reasonNote.color"
+              variant="subtle"
+              :icon="reasonNote.icon"
+              :title="reasonNote.title"
+              :description="reasonNote.description"
               data-testid="import-window"
             />
             <UFormField

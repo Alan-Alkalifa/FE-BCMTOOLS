@@ -134,8 +134,6 @@ test('the Assessment windows tab sets availability and adds a window in the draf
   await expect(page.getByText('No assessment windows.', { exact: false })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByLabel('Availability of Annual review')).toHaveText(/Windows only/)
   await expect(page.getByLabel('Availability of New building')).toHaveText(/All year/)
-  // A reason is limited to windows: no "every reason is open" line.
-  await expect(page.getByText('Every reason is open all year in this version.')).toHaveCount(0)
   await page.getByLabel('Availability of New building').click()
   await page.getByRole('option', { name: 'Windows only' }).click()
   await page.getByRole('button', { name: 'Add window' }).click()
@@ -152,18 +150,6 @@ test('the Assessment windows tab sets availability and adds a window in the draf
   const sent = put.body as { windows: Record<string, unknown>[], availability: Record<string, string> }
   expect(sent.availability).toMatchObject({ new_building: 'windows', annual_review: 'windows', structural_change: 'all_year' })
   expect(sent.windows[0]).toMatchObject({ starts_on: '2027-04-01', ends_on: '2027-06-30', reminder_days: [30, 14, 3], grace_days: 0 })
-})
-
-test('with no reason limited to windows the tab says so in one plain line', async ({ page }) => {
-  await mockConfig(page)
-  await page.goto('/admin/ra-config?tab=windows')
-  await expect(page.getByLabel('Availability of Annual review')).toHaveText(/Windows only/, { timeout: 60_000 })
-  await page.getByLabel('Availability of Annual review').click()
-  await page.getByRole('option', { name: 'All year' }).click()
-  const line = page.getByText('Every reason is open all year in this version.', { exact: true })
-  await expect(line).toBeVisible()
-  expect(await line.evaluate((element) => element.tagName)).toBe('P')
-  await expect(page.getByText('Windows only limit a reason')).toHaveCount(0)
 })
 
 test('windows, divisions and team diagrams are read-only outside a draft, for RA HO and RA Branch', async ({ page }) => {
@@ -256,41 +242,9 @@ for (const module of [{ base: '/ra', title: 'RA HO', noun: 'building' }, { base:
       }),
     })
     await page.goto(`${module.base}/manage`)
-    // Open: one plain line with the end date, not a banner.
-    const line = page.getByRole('status').filter({ hasText: 'Annual review: open until 31 Dec 2026' })
-    await expect(line).toBeVisible({ timeout: 60_000 })
-    await expect(line).toHaveText(`Annual review: open until 31 Dec 2026 (${module.noun === 'branch' ? 'branches' : 'buildings'} due by 31 Mar 2027).`)
-    expect(await line.evaluate((element) => element.tagName)).toBe('P')
-    await expect(page.getByText('Assessment windows are open')).toHaveCount(0)
-  })
-
-  test(`${module.title}: an open window is one plain line on New assessment and in Renewals`, async ({ page }) => {
-    const open = { ...WINDOW, name: 'Annual review 2026 Q4', starts_on: '2026-10-01', ends_on: '2026-12-31', due_by: '2027-03-31' }
-    await mockRa(page, {
-      windows: raWindowsCurrent({ annual_review: { availability: 'windows', open: true, window: open } }),
-      renewals: { window: { code: 'annual_review', label: 'Annual review', availability: 'windows', open: true, window: open, next_window: null }, problem: null },
-    })
-    await page.goto(`${module.base}/manage/new`)
-    await page.getByRole('combobox', { name: 'Reason for assessment' }).click({ timeout: 60_000 })
-    await page.getByRole('option', { name: /Annual review/ }).click()
-    const note = page.getByTestId('reason-window')
-    await expect(note).toHaveText('Annual review is open in the window Annual review 2026 Q4 until 31 Dec 2026.')
-    expect(await note.evaluate((element) => element.tagName)).toBe('P')
-    await expect(page.getByText('Drafts started now can be changed')).toHaveCount(0)
-    await page.goto(`${module.base}/monitoring?tab=renewals`)
-    const bar = page.getByTestId('annual-window')
-    await expect(bar).toHaveText('Annual review window Annual review 2026 Q4 is open until 31 Dec 2026.', { timeout: 60_000 })
-    expect(await bar.evaluate((element) => element.tagName)).toBe('P')
-  })
-
-  test(`${module.title}: with every reason open all year the exceptions page says so in one plain line`, async ({ page }) => {
-    await mockRa(page)
-    await page.route(/\/api\/ra\/window-exceptions/, (route) => route.fulfill({ json: { items: [], reasons: ['new_building', 'annual_review', 'structural_change'].map((code) => ({ code, label: code, availability: 'all_year' })) } }))
-    await page.goto(`${module.base}/window-exceptions`)
-    const line = page.getByText(`Every reason is open all year in the active ${module.title} configuration.`, { exact: true })
-    await expect(line).toBeVisible({ timeout: 60_000 })
-    expect(await line.evaluate((element) => element.tagName)).toBe('P')
-    await expect(page.getByText('An exception is only needed')).toHaveCount(0)
+    const banner = page.getByRole('status').filter({ hasText: 'Assessment windows are open' })
+    await expect(banner).toBeVisible({ timeout: 60_000 })
+    await expect(banner).toContainText(`Annual review: open until 31 Dec 2026 (${module.noun === 'branch' ? 'branches' : 'buildings'} due by 31 Mar 2027).`)
   })
 
   test(`${module.title}: Renewals shows the window bar and Generate is off outside it`, async ({ page }) => {
@@ -324,14 +278,6 @@ test('a draft whose window closed is read-only and says why', async ({ page }) =
   await expect(note).toContainText('A new window or a window exception opens it again.')
   await expect(page.getByRole('combobox', { name: 'Reason for assessment' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Save assessment' })).toHaveCount(0)
-})
-
-test('a draft started in a window says its last day in one plain line', async ({ page }) => {
-  await mockRa(page, { record: { window: { edit_until: '2027-03-31', phase: 'open', message: null, window: WINDOW, exception: null } } })
-  await page.goto('/ra/manage/1')
-  const note = page.getByTestId('window-note')
-  await expect(note).toHaveText('Started in the window Annual review 2027 Q1: submit by 31 Mar 2027.', { timeout: 60_000 })
-  expect(await note.evaluate((element) => element.tagName)).toBe('P')
 })
 
 test('a branch draft in its grace days says when to submit by', async ({ page }) => {

@@ -106,12 +106,14 @@ function setAvailability(code: string, value: unknown) {
           </tbody>
         </table>
       </UCard>
-      <p
+      <UAlert
         v-if="!windowed.length"
-        class="text-sm text-muted"
-      >
-        Every reason is open all year in this version.
-      </p>
+        color="info"
+        variant="subtle"
+        icon="i-lucide-info"
+        title="Every reason is open all year in this version"
+        description="Windows only limit a reason marked Windows only. Set its availability above."
+      />
     </template>
   </AssessmentWindowsEditor>
 </template>

@@ -357,9 +357,13 @@ async function moveVersion() {
         </p>
       </div>
 
-      <RaWindowNote
+      <UAlert
         v-if="props.section !== 'approval' && windowNote"
-        :note="windowNote"
+        :color="windowNote.color"
+        variant="subtle"
+        :icon="windowNote.icon"
+        :title="windowNote.title"
+        :description="windowNote.description"
         data-testid="window-note"
       />
       <UAlert
