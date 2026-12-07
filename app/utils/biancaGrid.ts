@@ -65,12 +65,28 @@ export const GRID_PARTS: { value: BiancaPart, label: string, sheet: string }[] =
   { value: 'p4', label: 'Part 4 · Critical timings', sheet: 'Part 4 Critical Timings' },
 ]
 
-/** The rows each function takes in the sheet of `part`. */
+/** The rows each function takes in the sheet of `part` (Part 2a / 2b: the template's four). */
 export function rowsPerFunction(part: BiancaPart, lookups: BiancaLookups) {
   if (part === 'p1') return 2
   if (part === 'p2a') return lookups.it_slots
   if (part === 'p2b') return lookups.dependency_slots
   return 1
+}
+/**
+ * The rows a function takes in the table: the template's, or more when it has more IT systems or
+ * upstreams / downstreams (MoM 7 Dec: as many as wanted, up to the web's limit).
+ */
+export function rowsOfFunction(part: BiancaPart, lookups: BiancaLookups, fn: BiancaFunction) {
+  const least = rowsPerFunction(part, lookups)
+  if (part === 'p2a') return Math.max(least, fn.it_dependencies?.length ?? 0)
+  if (part === 'p2b') return Math.max(least, fn.dependencies?.length ?? 0)
+  return least
+}
+/** How many the web takes a function in Part 2a / 2b. */
+export function maxRows(part: BiancaPart, lookups: BiancaLookups) {
+  if (part === 'p2a') return lookups.max_it_systems ?? 50
+  if (part === 'p2b') return lookups.max_dependency_rows ?? 50
+  return rowsPerFunction(part, lookups)
 }
 
 // --- values -----------------------------------------------------------------------------------

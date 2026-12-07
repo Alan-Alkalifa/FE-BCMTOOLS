@@ -15,7 +15,7 @@ import type { BiancaApplication, BiancaFunction, BiancaLookups, BiancaPreview } 
 import type { EditorMove } from '~/components/bianca/BiancaGridCellEditor.vue'
 import {
   GRID_PARTS, PART_FIELDS, cellLock, cloneFunction, copyCell, displayCell, gridColumns, hasCell, isBlank, itMode,
-  listChoices, named, parseCell, part1Done, rowsPerFunction, ruleMtd, type GridColumn, type GridContext,
+  listChoices, maxRows, named, parseCell, part1Done, rowsOfFunction, rowsPerFunction, ruleMtd, type GridColumn, type GridContext,
 } from '~/utils/biancaGrid'
 import { BIANCA_PARTS, biancaPartDone, type BiancaPart } from '~/utils/biancaParts'
 
@@ -42,8 +42,95 @@ const periods = computed(() => props.lookups.periods.length)
 
 const columns = computed(() => gridColumns(part.value, props.lookups))
 const perFunction = computed(() => rowsPerFunction(part.value, props.lookups))
+/** Each function's rows: Part 2a / 2b grow past the template's four with the function's systems. */
+const counts = computed(() => functions.value.map((fn) => rowsOfFunction(part.value, props.lookups, fn)))
+const firstRows = computed(() => {
+  let at = 0
+  return counts.value.map((count) => {
+    const first = at
+    at += count
+    return first
+  })
+})
+const growing = computed(() => part.value === 'p2a' || part.value === 'p2b')
+/** One more row for the function (Part 2a / 2b), up to the web's limit. */
+function addRow(index: number) {
+  const fn = functions.value[index]
+  if (!fn || counts.value[index]! >= maxRows(part.value, props.lookups)) return
+  remember()
+  const list = part.value === 'p2a' ? fn.it_dependencies : fn.dependencies
+  while (list.length < counts.value[index]!) list.push({})
+  list.push({})
+  nextTick(() => {
+    moveTo({ r: firstRows.value[index]! + counts.value[index]! - 1, c: growing.value ? columns.value.findIndex((column) => !column.first && !isFormula(column)) : 1 })
+    scroller.value?.focus({ preventScroll: true })
+  })
+}
+type Side = 'it' | 'up' | 'down'
+/** The column a Part 2a / 2b entry is named in: where its Remove (and the + to add one) sit. */
+function handleSide(column: GridColumn): Side | null {
+  if (part.value === 'p2a' && column.key === 'application') return 'it'
+  if (part.value === 'p2b' && column.key === 'up_name') return 'up'
+  if (part.value === 'p2b' && column.key === 'down_name') return 'down'
+  return null
+}
+const addLabel = computed(() => (part.value === 'p2a' ? 'Add an IT system' : 'Add a row of upstream / downstream'))
+const blankEntry = (row: object) => Object.values(row).every((item) => item == null || item === false || item === '')
+const editable = (fn: number) => !props.disabled && !!p1Done.value[fn]
+/** The + on the function's last row, beside the IT system (Part 2a) or the upstream (Part 2b). */
+function addsHere(row: Row, column: GridColumn) {
+  const side = handleSide(column)
+  if (side !== 'it' && side !== 'up') return false
+  return editable(row.fn) && row.sub === counts.value[row.fn]! - 1 && counts.value[row.fn]! < maxRows(part.value, props.lookups)
+}
+/** Remove: on an entry filled in, or on a row added past the template's and left empty. */
+function canRemove(row: Row, side: Side) {
+  const fn = functions.value[row.fn]
+  if (!fn || !editable(row.fn)) return false
+  if (side === 'it') {
+    const entry = fn.it_dependencies[row.sub]
+    return !!entry && (!blankEntry(entry) || row.sub >= perFunction.value)
+  }
+  const entry = fn.dependencies[row.sub] as Record<string, unknown> | undefined
+  if (!entry) return false
+  if (entry[`${side}_name`] != null && entry[`${side}_name`] !== '') return true
+  // An empty row: one Remove, beside the upstream.
+  return side === 'up' && blankEntry(entry) && row.sub >= perFunction.value
+}
+function removeTitle(row: Row, side: Side) {
+  const fn = functions.value[row.fn]!
+  if (side === 'it') {
+    const entry = fn.it_dependencies[row.sub]
+    const name = entry?.application_name
+    return name ? `Remove ${name} from ${label(row.fn)}` : `Remove this empty row from ${label(row.fn)}`
+  }
+  const name = (fn.dependencies[row.sub] as Record<string, unknown> | undefined)?.[`${side}_name`]
+  return name ? `Remove ${String(name)} (${side === 'up' ? 'upstream' : 'downstream'}) from ${label(row.fn)}` : `Remove this empty row from ${label(row.fn)}`
+}
+/**
+ * Removes the IT system, or the upstream / downstream, as Remove does in the form: an IT
+ * system's row goes (the ones under it move up); an upstream goes with what was filled for it,
+ * and its row too when it has no downstream (and the other way round). Ctrl+Z brings it back.
+ */
+function removeEntry(row: Row, side: Side) {
+  const fn = functions.value[row.fn]
+  if (!fn || !canRemove(row, side)) return
+  const title = removeTitle(row, side).replace(/^Remove /, 'Removed ')
+  remember()
+  if (side === 'it') fn.it_dependencies.splice(row.sub, 1)
+  else {
+    const entry = fn.dependencies[row.sub] as Record<string, unknown>
+    for (const key of Object.keys(entry)) if (key.startsWith(`${side}_`)) Reflect.deleteProperty(entry, key)
+    if (blankEntry(entry)) fn.dependencies.splice(row.sub, 1)
+  }
+  toast.add({ id: 'bianca-table-removed', title, color: 'neutral', icon: 'i-lucide-trash-2', actions: [{ label: 'Undo', color: 'neutral', variant: 'outline', onClick: () => undo() }] })
+  nextTick(() => {
+    moveTo({ r: Math.min(active.value.r, rows.value.length - 1), c: active.value.c })
+    scroller.value?.focus({ preventScroll: true })
+  })
+}
 interface Row { fn: number, sub: number }
-const rows = computed<Row[]>(() => functions.value.flatMap((_, fn) => Array.from({ length: perFunction.value }, (__, sub) => ({ fn, sub }))))
+const rows = computed<Row[]>(() => functions.value.flatMap((_, fn) => Array.from({ length: counts.value[fn]! }, (__, sub) => ({ fn, sub }))))
 
 /** The preview leaves the functions without a name out: the n-th named function is its n-th. */
 const previewIndex = computed(() => {
@@ -74,6 +161,27 @@ function lockOf(column: GridColumn, row: Row) {
   return cellLock(column, ctxOf(row), part.value)
 }
 const isFormula = (column: GridColumn) => column.kind === 'readonly' || !column.set
+/**
+ * A cell's background, opaque (mixed with the page's): the number and the name stay on the left
+ * while scrolling across, and what scrolls under them mustn't show through.
+ */
+const BG = {
+  formula: 'bg-[color-mix(in_oklab,var(--ui-bg-elevated)_60%,var(--ui-bg))] text-muted',
+  lock: 'bg-[color-mix(in_oklab,var(--ui-bg-elevated)_30%,var(--ui-bg))] text-dimmed',
+  warning: 'bg-[color-mix(in_oklab,var(--ui-error)_10%,var(--ui-bg))]',
+  missing: 'bg-[color-mix(in_oklab,var(--ui-error)_5%,var(--ui-bg))]',
+  plain: 'bg-default group-hover/row:bg-[color-mix(in_oklab,var(--ui-bg-elevated)_50%,var(--ui-bg))]',
+  picked: '!bg-[color-mix(in_oklab,var(--ui-info)_10%,var(--ui-bg))]',
+}
+function bgOf(r: number, c: number) {
+  const cell = grid.value[r]?.[c]
+  if (!cell) return BG.plain
+  if (cell.formula) return BG.formula
+  if (cell.lock) return BG.lock
+  if (cell.warning) return BG.warning
+  if (cell.missing) return BG.missing
+  return BG.plain
+}
 
 interface Cell { exists: boolean, text: string, lock: string | null, formula: boolean, missing: boolean, warning: string | null }
 function cellOf(r: number, c: number): Cell {
@@ -102,16 +210,25 @@ const grid = computed(() => rows.value.map((_, r) => columns.value.map((__, c) =
 
 /** The headings above the columns: consecutive columns of a group share one. */
 const groups = computed(() => {
-  const found: { label: string, span: number }[] = []
-  for (const column of columns.value) {
+  // The number and the name, kept on the left, share the first (empty) one.
+  const found: { label: string, span: number, start: number }[] = [{ label: '', span: 2, start: 0 }]
+  columns.value.slice(2).forEach((column, at) => {
     const label = column.group ?? ''
-    const last = found[found.length - 1]
-    if (last && last.label === label && label) last.span += 1
-    else found.push({ label, span: 1 })
-  }
+    const last = found[found.length - 1]!
+    if (found.length > 1 && last.label === label && label) last.span += 1
+    else found.push({ label, span: 1, start: at + 2 })
+  })
   return found
 })
 const hasGroups = computed(() => groups.value.some((group) => group.label))
+/**
+ * Styled as the other tables of the app (app.config's table: muted uppercase headings, rows
+ * apart by a line). Only the borders of the groups of columns (the loss, the scores, the systems
+ * of the list and the others...) and the name kept on the left have a line down: twenty-odd
+ * columns of figures would be easy to misread without them.
+ */
+const TH = 'px-3 py-2 text-start text-xs font-semibold uppercase tracking-wide text-muted bg-muted'
+const startsGroup = (c: number) => c > 2 && (columns.value[c]?.group ?? '') !== (columns.value[c - 1]?.group ?? '')
 
 // --- picking cells ------------------------------------------------------------------------------
 
@@ -135,7 +252,10 @@ function clamp(pos: Pos): Pos {
   }
 }
 function moveTo(pos: Pos, extend = false) {
-  active.value = clamp(pos)
+  const at = clamp(pos)
+  // Into a merged cell (Part 1's row B under the loss, a slot under the function's name): its first row.
+  if (columns.value[at.c]?.first) at.r = ownerRow(at.r)
+  active.value = at
   if (!extend) anchor.value = { ...active.value }
   nextTick(() => {
     scroller.value?.querySelector<HTMLElement>(`[data-cell="${active.value.r}-${active.value.c}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -224,7 +344,7 @@ function where(r: number, c: number) {
   const row = rows.value[r]!
   const column = columns.value[c]!
   const fn = functions.value[row.fn]
-  const sub = part.value === 'p1' ? (row.sub ? ' row B' : ' row A') : perFunction.value > 1 ? ` row ${row.sub + 1}` : ''
+  const sub = part.value === 'p1' ? (row.sub ? ' row B' : ' row A') : (counts.value[row.fn] ?? 1) > 1 ? ` row ${row.sub + 1}` : ''
   return `${fn?.name || `Function ${row.fn + 1}`}${sub} · ${column.header}`
 }
 function report(outcome: Outcome, done: string) {
@@ -312,16 +432,28 @@ function onCancel() {
   editing.value = null
   scroller.value?.focus({ preventScroll: true })
 }
+/** The function's first row: a cell merged down (its name, its loss...) is that row's. */
+function ownerRow(r: number) {
+  return r - (rows.value[r]?.sub ?? 0)
+}
 function step(move: Exclude<EditorMove, null>, extend = false) {
   const { r, c } = active.value
-  const next = { down: { r: r + 1, c }, up: { r: r - 1, c }, right: { r, c: c + 1 }, left: { r, c: c - 1 } }[move]
+  const merged = !!columns.value[c]?.first
+  const next = {
+    // Down / up a merged column goes to the next / previous function.
+    down: { r: merged ? ownerRow(r) + (counts.value[rows.value[r]?.fn ?? 0] ?? 1) : r + 1, c },
+    up: { r: merged ? ownerRow(r) - 1 : r - 1, c },
+    right: { r, c: c + 1 },
+    left: { r, c: c - 1 },
+  }[move]
   moveTo(next, extend)
 }
 
 // --- keyboard -----------------------------------------------------------------------------------
 
 function onKey(event: KeyboardEvent) {
-  if (editing.value) return
+  // Only the table's own keys: not a key typed in a cell's editor or on a tick box.
+  if (editing.value || event.target !== scroller.value) return
   const ctrl = event.ctrlKey || event.metaKey
   const keys: Record<string, Exclude<EditorMove, null>> = { ArrowDown: 'down', ArrowUp: 'up', ArrowRight: 'right', ArrowLeft: 'left' }
   if (keys[event.key]) {
@@ -597,7 +729,7 @@ function useRule(indexes: number[]) {
   const outcome = newOutcome()
   for (const index of indexes) {
     const rule = ruleOf(index)
-    if (rule) fill(index * perFunction.value, column, { value: rule }, outcome)
+    if (rule) fill(firstRows.value[index]!, column, { value: rule }, outcome)
   }
   if (!outcome.filled) {
     past.value.pop()
@@ -683,7 +815,8 @@ const subChoices = computed(() => {
   const column = setTarget.value
   if (!column || column.first) return []
   if (part.value === 'p1') return [{ value: 0, label: 'Row A: regulatory impact' }, { value: 1, label: 'Row B: customer service impact' }]
-  if (perFunction.value > 1) return Array.from({ length: perFunction.value }, (_, i) => ({ value: i, label: `Row ${i + 1}` }))
+  const most = Math.max(perFunction.value, ...checkedList.value.map((index) => counts.value[index] ?? 1))
+  if (most > 1) return Array.from({ length: most }, (_, i) => ({ value: i, label: `Row ${i + 1}` }))
   return []
 })
 const setChoices = computed(() => {
@@ -712,7 +845,12 @@ function applySet() {
   remember()
   const outcome = newOutcome()
   for (const index of checkedList.value) {
-    const r = index * perFunction.value + (column.first ? 0 : setSub.value)
+    const sub = column.first ? 0 : setSub.value
+    if (sub >= (counts.value[index] ?? 1)) {
+      outcome.refused.push(`${label(index)} has no row ${sub + 1}`)
+      continue
+    }
+    const r = firstRows.value[index]! + sub
     if (column.kind === 'app') fill(r, c, { value: setApp.value ?? undefined }, outcome)
     else fill(r, c, { raw: setRaw.value }, outcome)
   }
@@ -929,10 +1067,11 @@ defineExpose({ undo, redo })
       @keydown="onKey"
     >
       <table class="border-separate border-spacing-0 text-sm">
-        <thead class="sticky top-0 z-20 bg-elevated text-xs">
+        <thead class="sticky top-0 z-20 bg-muted">
           <tr v-if="hasGroups">
             <th
-              class="z-20 border-b border-default bg-elevated"
+              class="z-20 border-b border-default"
+              :class="TH"
               :style="tickStyle"
               rowspan="2"
             >
@@ -948,8 +1087,8 @@ defineExpose({ undo, redo })
               v-for="(group, i) in groups"
               :key="i"
               :colspan="group.span"
-              class="border-b border-s border-default px-2 py-1 text-left font-medium text-muted"
-              :class="i === 0 ? 'z-20 bg-elevated' : ''"
+              class="border-b border-default whitespace-nowrap"
+              :class="[TH, i === 0 ? 'z-20 border-e' : '', startsGroup(group.start) ? 'border-s' : '']"
               :style="i === 0 ? { position: 'sticky', left: `${TICK_WIDTH}px` } : undefined"
             >
               {{ group.label }}
@@ -958,7 +1097,8 @@ defineExpose({ undo, redo })
           <tr>
             <th
               v-if="!hasGroups"
-              class="z-20 border-b border-default bg-elevated"
+              class="z-20 border-b border-default"
+              :class="TH"
               :style="tickStyle"
             >
               <UCheckbox
@@ -972,24 +1112,16 @@ defineExpose({ undo, redo })
             <th
               v-for="(column, c) in columns"
               :key="column.key"
-              class="border-b border-s border-default px-2 py-1.5 text-left align-bottom font-medium"
-              :class="c < 2 ? 'z-20 bg-elevated' : column.width"
+              class="border-b border-default align-bottom"
+              :class="[TH, c < 2 ? 'z-20' : column.width, c === 1 ? 'border-e' : '', startsGroup(c) ? 'border-s' : '']"
               :style="stuck(c)"
+              :title="column.letter ? `Column ${column.letter} of the sheet ${sheet.sheet}` : 'Not in the workbook: after its columns'"
               scope="col"
             >
-              <span class="flex items-end justify-between gap-1">
-                <span>
-                  {{ column.header }}<span
-                    v-if="column.required"
-                    class="text-error"
-                  > *</span>
-                </span>
-                <span
-                  v-if="column.letter"
-                  class="shrink-0 rounded bg-default px-1 font-mono text-[10px] text-dimmed"
-                  :title="`Column ${column.letter} of the sheet`"
-                >{{ column.letter }}</span>
-              </span>
+              {{ column.header }}<span
+                v-if="column.required"
+                class="text-error"
+              > *</span>
             </th>
           </tr>
         </thead>
@@ -997,111 +1129,150 @@ defineExpose({ undo, redo })
           <tr
             v-for="(row, r) in rows"
             :key="`${row.fn}-${row.sub}`"
-            :class="row.sub === 0 && r > 0 ? '[&>td]:border-t-2 [&>td]:border-t-accented' : ''"
+            class="group/row"
+            :class="row.sub === 0 && r > 0 ? '[&>td]:border-t-accented' : ''"
           >
             <td
+              v-if="row.sub === 0"
+              :rowspan="counts[row.fn]"
               class="z-10 border-t border-default bg-default text-center"
               :style="tickStyle"
             >
               <UCheckbox
-                v-if="row.sub === 0 && !disabled"
+                v-if="!disabled"
                 class="justify-center"
                 :model-value="checked.has(row.fn)"
                 :aria-label="`Tick ${label(row.fn)}`"
                 @update:model-value="toggleChecked(row.fn, !!$event)"
               />
             </td>
-            <td
+            <template
               v-for="(column, c) in columns"
               :key="column.key"
-              :data-cell="`${r}-${c}`"
-              role="gridcell"
-              :aria-selected="inRange(r, c) || undefined"
-              :aria-readonly="!!grid[r]?.[c]?.lock || grid[r]?.[c]?.formula || undefined"
-              :title="grid[r]?.[c]?.warning ?? grid[r]?.[c]?.lock ?? (grid[r]?.[c]?.text && grid[r]![c]!.text.length > 30 ? grid[r]![c]!.text : undefined)"
-              class="relative h-8 max-w-72 cursor-cell border-s border-t border-default px-2 py-1"
-              :class="[
-                c < 2 ? 'z-10' : column.width,
-                !grid[r]?.[c]?.exists ? 'bg-elevated/40'
-                : grid[r]?.[c]?.formula ? 'bg-elevated/60 text-muted'
-                  : grid[r]?.[c]?.lock ? 'bg-elevated/30 text-dimmed'
-                    : grid[r]?.[c]?.warning ? 'bg-error/10'
-                      : grid[r]?.[c]?.missing ? 'bg-error/5' : 'bg-default',
-                inRange(r, c) && multi ? '!bg-info/10' : '',
-                active.r === r && active.c === c ? 'outline-2 -outline-offset-2 outline-info' : '',
-                column.kind === 'number' || column.kind === 'int' || column.kind === 'score' ? 'text-right tabular-nums' : '',
-              ]"
-              :style="stuck(c)"
-              @mousedown="onCellDown($event, r, c)"
-              @mouseenter="onCellEnter(r, c)"
-              @dblclick="startEdit()"
             >
-              <!-- The number: opens the function in the form; the tick when the part is done -->
-              <div
-                v-if="c === 0 && row.sub === 0"
-                class="flex items-center gap-1"
+              <!-- What a function has once (its name, its loss...) spans its rows, as merged in the workbook -->
+              <td
+                v-if="!column.first || row.sub === 0"
+                :rowspan="column.first ? counts[row.fn] : undefined"
+                :data-cell="`${r}-${c}`"
+                role="gridcell"
+                :aria-selected="inRange(r, c) || undefined"
+                :aria-readonly="!!grid[r]?.[c]?.lock || grid[r]?.[c]?.formula || undefined"
+                :title="grid[r]?.[c]?.warning ?? grid[r]?.[c]?.lock ?? (grid[r]?.[c]?.text && grid[r]![c]!.text.length > 30 ? grid[r]![c]!.text : undefined)"
+                class="relative h-9 max-w-72 cursor-cell border-t border-default px-3 py-2 text-sm text-default"
+                :class="[
+                  c < 2 ? 'z-10' : column.width,
+                  c === 1 ? 'border-e' : '',
+                  startsGroup(c) ? 'border-s' : '',
+                  bgOf(r, c),
+                  inRange(r, c) && multi ? BG.picked : '',
+                  active.r === r && active.c === c ? 'outline-2 -outline-offset-2 outline-info' : '',
+                  column.kind === 'number' || column.kind === 'int' || column.kind === 'score' ? 'text-right tabular-nums' : '',
+                ]"
+                :style="stuck(c)"
+                @mousedown="onCellDown($event, r, c)"
+                @mouseenter="onCellEnter(r, c)"
+                @dblclick="startEdit()"
               >
-                <button
-                  type="button"
-                  class="tabular-nums text-primary hover:underline"
-                  :title="`Open ${label(row.fn)} in the form`"
-                  @mousedown.stop
-                  @click="emit('open', row.fn, part)"
+                <!-- The number: opens the function in the form; the tick when the part is done -->
+                <div
+                  v-if="c === 0 && row.sub === 0"
+                  class="flex items-center gap-1"
                 >
-                  {{ row.fn + 1 }}
-                </button>
-                <UIcon
-                  v-if="part !== 'p1' && !p1Done[row.fn]"
-                  name="i-lucide-lock"
-                  class="size-3 text-dimmed"
-                  :aria-label="`Part 1 of ${label(row.fn)} isn't filled in`"
+                  <button
+                    type="button"
+                    class="tabular-nums text-primary hover:underline"
+                    :title="`Open ${label(row.fn)} in the form`"
+                    @mousedown.stop
+                    @click="emit('open', row.fn, part)"
+                  >
+                    {{ row.fn + 1 }}
+                  </button>
+                  <UIcon
+                    v-if="part !== 'p1' && !p1Done[row.fn]"
+                    name="i-lucide-lock"
+                    class="size-3 text-dimmed"
+                    :aria-label="`Part 1 of ${label(row.fn)} isn't filled in`"
+                  />
+                  <UIcon
+                    v-else-if="partDone[row.fn]"
+                    name="i-lucide-check"
+                    class="size-3.5 text-success"
+                    aria-label="This part is filled in"
+                  />
+                </div>
+                <!-- The workbook's rule: matches, or "Use" to take it -->
+                <div
+                  v-else-if="column.key === 'rule_mtd' && grid[r]?.[c]?.text"
+                  class="flex items-center justify-between gap-2"
+                >
+                  <span class="truncate">{{ ruleLabel(grid[r]![c]!.text) }}</span>
+                  <UIcon
+                    v-if="!ruleOf(row.fn)"
+                    name="i-lucide-check"
+                    class="size-3.5 shrink-0 text-success"
+                    aria-label="Matches the Suggested MTD picked"
+                  />
+                  <UButton
+                    v-else-if="!disabled && named(functions[row.fn]!)"
+                    size="xs"
+                    variant="link"
+                    label="Use it"
+                    class="shrink-0 px-0"
+                    :aria-label="`Use ${ruleLabel(grid[r]![c]!.text)} as the Suggested MTD of ${label(row.fn)}`"
+                    @mousedown.stop
+                    @click="useRule([row.fn])"
+                  />
+                </div>
+                <!-- Part 2a / 2b: the system or the upstream / downstream, with Remove, and + on the function's last row -->
+                <div
+                  v-else-if="handleSide(column)"
+                  class="flex items-center gap-1"
+                >
+                  <span class="min-w-0 flex-1 truncate">{{ grid[r]?.[c]?.text }}</span>
+                  <UButton
+                    v-if="canRemove(row, handleSide(column)!)"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-x"
+                    class="-my-1 shrink-0 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+                    :class="active.r === r ? 'opacity-100' : ''"
+                    :title="removeTitle(row, handleSide(column)!)"
+                    :aria-label="removeTitle(row, handleSide(column)!)"
+                    @mousedown.stop
+                    @click="removeEntry(row, handleSide(column)!)"
+                  />
+                  <UButton
+                    v-if="addsHere(row, column)"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-plus"
+                    class="-my-1 shrink-0"
+                    :title="`${addLabel} to ${label(row.fn)} (the template has ${perFunction} a function; the rest go to its More sheet)`"
+                    :aria-label="`${addLabel} to ${label(row.fn)}`"
+                    @mousedown.stop
+                    @click="addRow(row.fn)"
+                  />
+                </div>
+                <span
+                  v-else
+                  class="block truncate"
+                >{{ grid[r]?.[c]?.text }}</span>
+                <BiancaGridCellEditor
+                  v-if="editing && editing.r === r && editing.c === c && editingColumn"
+                  :kind="editingColumn.kind"
+                  :initial="editing.initial"
+                  :typed="editing.typed"
+                  :choices="editingChoices"
+                  :maxlength="editingColumn.maxlength"
+                  :label="where(r, c)"
+                  @commit="onCommit"
+                  @cancel="onCancel"
                 />
-                <UIcon
-                  v-else-if="partDone[row.fn]"
-                  name="i-lucide-check"
-                  class="size-3.5 text-success"
-                  aria-label="This part is filled in"
-                />
-              </div>
-              <!-- The workbook's rule: matches, or "Use" to take it -->
-              <div
-                v-else-if="column.key === 'rule_mtd' && grid[r]?.[c]?.text"
-                class="flex items-center justify-between gap-2"
-              >
-                <span class="truncate">{{ ruleLabel(grid[r]![c]!.text) }}</span>
-                <UIcon
-                  v-if="!ruleOf(row.fn)"
-                  name="i-lucide-check"
-                  class="size-3.5 shrink-0 text-success"
-                  aria-label="Matches the Suggested MTD picked"
-                />
-                <UButton
-                  v-else-if="!disabled && named(functions[row.fn]!)"
-                  size="xs"
-                  variant="link"
-                  label="Use it"
-                  class="shrink-0 px-0"
-                  :aria-label="`Use ${ruleLabel(grid[r]![c]!.text)} as the Suggested MTD of ${label(row.fn)}`"
-                  @mousedown.stop
-                  @click="useRule([row.fn])"
-                />
-              </div>
-              <span
-                v-else
-                class="block truncate"
-              >{{ grid[r]?.[c]?.text }}</span>
-              <BiancaGridCellEditor
-                v-if="editing && editing.r === r && editing.c === c && editingColumn"
-                :kind="editingColumn.kind"
-                :initial="editing.initial"
-                :typed="editing.typed"
-                :choices="editingChoices"
-                :maxlength="editingColumn.maxlength"
-                :label="where(r, c)"
-                @commit="onCommit"
-                @cancel="onCancel"
-              />
-            </td>
+              </td>
+            </template>
           </tr>
         </tbody>
       </table>
