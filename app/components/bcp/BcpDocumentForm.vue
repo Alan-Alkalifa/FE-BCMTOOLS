@@ -49,7 +49,7 @@ const CHANGES: BcpColumn[] = [
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Histori dokumen
+          Document history
         </h2>
         <p class="mt-1 text-sm text-muted">
           The first row is made with the BCP; a sync from the BIA adds one.
