@@ -25,6 +25,13 @@ Sites configuration (Administration > Sites configuration) is closed: it keeps o
 incident and Earthquakes. Don't add tabs or settings to it. New live settings go to RA
 configuration as a live tab, or to the page they belong to.
 
+No explanatory banners: don't put text that only explains (how a feature works, what a setting
+means, why nothing is shown) in an alert or boxed note. Show a state the user needs as one short
+plain line next to what it's about, and leave explanations out unless the request asks for them.
+Alerts are only for errors and for warnings that need action. This also applies when copying a
+feature from another module: copy its behaviour and information, not its explanatory banners. If a
+note seems useful, suggest it in the report instead of adding it.
+
 ## Workflows (slash commands)
 
 `/verify`, `/sync-dev`, `/add-page`, `/pre-pr-review`, `/release-prod`, `/add-dependency`,

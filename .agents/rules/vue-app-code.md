@@ -61,6 +61,15 @@ const { data, status, error, refresh } = await useFetch<SccaPage>('/api/scca/ass
 - Charts through `AppChart` with the `bcm` theme (`app/charts/echarts.ts`, `utils/chart.ts`),
   with a summary and "View as table".
 
+## No explanatory banners
+
+No explanatory banners: don't put text that only explains (how a feature works, what a setting
+means, why nothing is shown) in an alert or boxed note. Show a state the user needs as one short
+plain line next to what it's about, and leave explanations out unless the request asks for them.
+Alerts are only for errors and for warnings that need action. This also applies when copying a
+feature from another module: copy its behaviour and information, not its explanatory banners. If a
+note seems useful, suggest it in the report instead of adding it.
+
 ## Accessibility (WCAG 2.2 AA)
 
 Keyboard reachable, visible focus, every control labelled, enough contrast, nothing conveyed by

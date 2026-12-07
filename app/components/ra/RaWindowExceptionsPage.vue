@@ -117,15 +117,12 @@ function actions(row: RaWindowException): DropdownMenuItem[] {
       title="Could not load the window exceptions"
       :description="apiErrorMessage(error)"
     />
-    <UAlert
+    <p
       v-else-if="allYear"
-      class="mb-6"
-      color="info"
-      variant="subtle"
-      icon="i-lucide-info"
-      title="Every reason is open all year"
-      :description="`In the active ${ra.title} configuration no reason is limited to assessment windows. An exception is only needed to let an overdue ${ra.location.lower} take a Structural change.`"
-    />
+      class="mb-6 text-sm text-muted"
+    >
+      Every reason is open all year in the active {{ ra.title }} configuration.
+    </p>
 
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <template #header>

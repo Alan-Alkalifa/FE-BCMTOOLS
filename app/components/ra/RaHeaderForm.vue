@@ -237,14 +237,10 @@ async function onSubmit() {
               aria-label="Reason for assessment"
             />
           </UFormField>
-          <UAlert
+          <RaWindowNote
             v-if="reasonNote"
             class="mt-4"
-            :color="reasonNote.color"
-            variant="subtle"
-            :icon="reasonNote.icon"
-            :title="reasonNote.title"
-            :description="reasonNote.description"
+            :note="reasonNote"
             data-testid="reason-window"
           />
           <fieldset

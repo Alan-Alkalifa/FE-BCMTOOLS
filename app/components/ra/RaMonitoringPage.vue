@@ -700,14 +700,10 @@ function record(id: number) {
             :active="bucket === card.bucket"
           />
         </div>
-        <UAlert
+        <RaWindowNote
           v-if="annualWindow"
           class="mt-4"
-          :color="annualWindow.color"
-          variant="subtle"
-          :icon="annualWindow.icon"
-          :title="annualWindow.title"
-          :description="annualWindow.description"
+          :note="annualWindow"
           data-testid="annual-window"
         />
         <UCard
