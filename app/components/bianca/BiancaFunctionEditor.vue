@@ -147,7 +147,7 @@ function pickApplication(row: BiancaItDependency, picked: { label: string, rto?:
 }
 
 function addIt() {
-  if (fn.value.it_dependencies.length < props.lookups.it_slots) fn.value.it_dependencies.push({})
+  if (fn.value.it_dependencies.length < maxIt.value) fn.value.it_dependencies.push({})
 }
 
 function daat(index: number) {
@@ -183,10 +183,16 @@ function sideRows(side: Side) {
     .map((data, index) => ({ data: data as DependencyRow, index }))
     .filter((row) => row.data[`${side}_name`] != null)
 }
+/**
+ * As many IT systems and upstreams / downstreams as the function has, up to the web's limit
+ * (MoM 7 Dec): the Excel template keeps four rows a function, the rest in its "More" sheets.
+ */
+const maxIt = computed(() => props.lookups.max_it_systems ?? 50)
+const maxDeps = computed(() => props.lookups.max_dependency_rows ?? 50)
 function addSide(side: Side, name = '') {
   const free = fn.value.dependencies.findIndex((row) => (row as DependencyRow)[`${side}_name`] == null)
   if (free >= 0) (fn.value.dependencies[free] as DependencyRow)[`${side}_name`] = name
-  else if (fn.value.dependencies.length < props.lookups.dependency_slots) fn.value.dependencies.push({ [`${side}_name`]: name })
+  else if (fn.value.dependencies.length < maxDeps.value) fn.value.dependencies.push({ [`${side}_name`]: name })
 }
 /** Add upstream / downstream: a popup to tick Groups, type another party, or NA (as SCCA). */
 const picker = reactive<{ open: boolean, side: Side }>({ open: false, side: 'up' })
@@ -198,7 +204,7 @@ const pickerLabel = computed(() => (picker.side === 'up' ? 'Upstream' : 'Downstr
 const pickerTaken = computed(() => sideRows(picker.side).map((row) => row.data[`${picker.side}_name`] ?? '').filter((name) => name.trim()))
 const pickerRoom = computed(() => {
   const listed = sideRows(picker.side).filter((row) => !isNaName(row.data[`${picker.side}_name`])).length
-  return props.lookups.dependency_slots - listed
+  return maxDeps.value - listed
 })
 function onPicked(names: string[]) {
   const side = picker.side
@@ -657,7 +663,7 @@ const carried = computed(() => {
               </p>
             </div>
             <UButton
-              v-if="!off && fn.it_dependencies.length < lookups.it_slots"
+              v-if="!off && fn.it_dependencies.length < maxIt"
               color="neutral"
               variant="outline"
               size="sm"
@@ -964,7 +970,7 @@ const carried = computed(() => {
               </p>
             </div>
             <UButton
-              v-if="!off && sideRows(side.key).length < lookups.dependency_slots"
+              v-if="!off && sideRows(side.key).length < maxDeps"
               color="neutral"
               variant="outline"
               size="sm"

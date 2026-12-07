@@ -44,7 +44,7 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 11 · Needs at the alternate location
+          Appendix 11 · Needs at the alternate location
         </h2>
         <p class="mt-1 text-sm text-muted">
           Categories from BCP configuration; the applications come from the BIA. Adjust them to the unit.
@@ -63,7 +63,7 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 12 · Readiness checklist
+          Appendix 12 · Readiness checklist
         </h2>
         <p class="mt-1 text-sm text-muted">
           The items to check at the main or alternate location; their status is filled in at a test or an incident.
@@ -82,7 +82,7 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 15 · Workaround workflow
+          Appendix 15 · Workaround workflow
         </h2>
         <p class="mt-1 text-sm text-muted">
           Optional: a diagram of the workaround procedure.

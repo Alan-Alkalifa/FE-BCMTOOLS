@@ -44,7 +44,7 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          5.1 Prioritas pemulihan
+          5.1 Recovery priority
         </h2>
         <p class="mt-1 text-sm text-muted">
           The business critical functions in the order they are recovered at the alternate location. Prefilled shortest MTD first.
@@ -136,7 +136,7 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
           Other functions
         </h2>
         <p class="mt-1 text-sm text-muted">
-          Recovered after the critical functions (Bab 4.2–4.3).
+          Recovered after the critical functions (Chapter 4.2–4.3).
         </p>
       </template>
       <ul class="divide-y divide-default text-sm">

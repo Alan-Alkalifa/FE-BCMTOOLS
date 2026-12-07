@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ permission: 'bcp.monitor' })
+definePageMeta({ permission: 'bcp.access' })
 </script>
 
 <template>

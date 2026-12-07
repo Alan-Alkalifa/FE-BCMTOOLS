@@ -49,7 +49,7 @@ const body = (value: ReturnType<typeof from>) => ({
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 3 · Staff at the alternate location *
+          Appendix 3 · Staff at the alternate location *
         </h2>
         <p class="mt-1 text-sm text-muted">
           Who works at the alternate location when the main one can't be used.
@@ -64,7 +64,7 @@ const body = (value: ReturnType<typeof from>) => ({
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 4 · Staff at the main location
+          Appendix 4 · Staff at the main location
         </h2>
         <p class="mt-1 text-sm text-muted">
           Optional: who stays at the main location, if needed.
@@ -79,7 +79,7 @@ const body = (value: ReturnType<typeof from>) => ({
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 14 · Minimum staff and capacity
+          Appendix 14 · Minimum staff and capacity
         </h2>
         <p class="mt-1 text-sm text-muted">
           Per business critical function. One person may run more than one function.

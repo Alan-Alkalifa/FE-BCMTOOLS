@@ -1116,7 +1116,7 @@ const highestCategoryTooltip = computed(() => {
                   Section A · General information of the Group
                 </h2>
                 <p class="text-xs text-muted">
-                  Informasi umum unit kerja / Group
+                  General information on the work unit / Group
                 </p>
               </template>
               <dl class="divide-y divide-default text-xs sm:text-[13px]">
@@ -1161,7 +1161,7 @@ const highestCategoryTooltip = computed(() => {
                   Work locations
                 </h2>
                 <p class="text-xs text-muted">
-                  Lokasi kerja utama dan alternatif: building and floor
+                  Primary and alternative work locations: building and floor
                 </p>
               </template>
               <div class="grid gap-3 sm:grid-cols-2 text-xs sm:text-[13px]">
@@ -1196,7 +1196,7 @@ const highestCategoryTooltip = computed(() => {
                   Group recovery strategy
                 </h2>
                 <p class="text-xs text-muted">
-                  Strategi pemulihan dari Group
+                  Recovery strategy from the Group
                 </p>
               </template>
               <dl class="text-xs sm:text-[13px]">
