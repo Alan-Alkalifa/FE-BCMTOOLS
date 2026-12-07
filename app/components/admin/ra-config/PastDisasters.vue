@@ -1,17 +1,17 @@
 <script setup lang="ts">
 /**
- * Sites configuration > Past disasters. BNPB's DIBI (Data Informasi Bencana Indonesia), read by the
+ * RA configuration > Past disasters. BNPB's DIBI (Data Informasi Bencana Indonesia), read by the
  * backend on schedule, shows each hazard the disasters recorded in the building's regency over
  * its review years. BCM switches the read on or off, sets how often and how many years (also the
  * review years when none are picked), and which RA hazard each DIBI category counts for (or
- * none).
+ * none). Under the settings, the stored records (AdminRaConfigDibiRecords).
  */
-import type { RaDibiInput } from '~/composables/useSitesConfigAdmin'
+import type { RaDibiInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
-const editable = computed(() => can('sites.config.manage'))
-const { data, status, error, refresh } = useAsyncData('sites-config-dibi', () => sitesConfigApi.dibi())
+const editable = computed(() => can('ra.config.manage'))
+const { data, status, error, refresh } = useAsyncData('ra-config-dibi', () => raLiveSourcesApi.dibi())
 const { data: hazardTypes } = useRaHazardTypes()
 
 const form = reactive<RaDibiInput>({ enabled: true, every_days: 7, years: 10, hazards: {} })
@@ -38,11 +38,17 @@ function setHazard(category: string, value: string) {
   form.hazards[category] = value === NONE ? null : value
 }
 
+/** The records under the settings follow what was saved or imported. */
+function refreshRecords() {
+  refreshNuxtData(['ra-config-dibi-records', 'ra-config-dibi-filters'])
+}
+
 async function save() {
   errors.value = {}
   busy.value = true
   try {
-    data.value = await sitesConfigApi.saveDibi({ ...form, hazards: { ...form.hazards } })
+    data.value = await raLiveSourcesApi.saveDibi({ ...form, hazards: { ...form.hazards } })
+    refreshRecords()
     toast.add({ title: 'Past disaster settings saved', description: 'The suggestions follow them right away.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
@@ -62,8 +68,9 @@ async function importFile(event: Event) {
   if (!file) return
   importing.value = true
   try {
-    const result = await sitesConfigApi.importDibi(file)
+    const result = await raLiveSourcesApi.importDibi(file)
     data.value = result.status
+    refreshRecords()
     const years = result.years.length ? ` from ${result.years[0]} to ${result.years[result.years.length - 1]}` : ''
     toast.add({
       title: `Kept ${formatNumber(result.kept, 0)} records${years}`,
@@ -82,7 +89,7 @@ async function importFile(event: Event) {
 async function readNow() {
   reading.value = true
   try {
-    data.value = await sitesConfigApi.readDibi()
+    data.value = await raLiveSourcesApi.readDibi()
     toast.add({ title: 'DIBI will be read shortly', description: 'At the scheduler\'s next run, within 30 minutes.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     toast.add({ title: adminErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })
@@ -311,5 +318,7 @@ async function readNow() {
         </div>
       </UCard>
     </form>
+
+    <AdminRaConfigDibiRecords class="mt-6" />
   </div>
 </template>

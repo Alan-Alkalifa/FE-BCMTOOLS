@@ -1,20 +1,37 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { RaDivision } from '~/composables/useRa'
+import type { RaConfigVersion } from '~/composables/useRaConfigAdmin'
 
 /**
- * The division list: the divisions that work in buildings, each with its MTD and critical
- * rating. A building's divisions are picked from it, so a change here (name, MTD) reaches every
- * building it works in. Live: not part of a configuration version. A division in use can only
- * be made inactive.
+ * The division list of a configuration version: the divisions that work in buildings, each with
+ * its MTD and critical rating. A building's divisions are picked from the active version's list,
+ * so a published change (name, MTD) reaches every building it works in. Edited in the draft;
+ * read-only on the active and retired versions. A division in use can only be made inactive.
  */
-const { can } = useAuth()
+const props = defineProps<{ version: RaConfigVersion }>()
+/** A division changed: the version (its problems and publish request) is read again. */
+const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 const confirm = useConfirm()
-const editable = computed(() => can('ra.config.manage'))
+const editable = computed(() => props.version.can.edit)
+const ref_ = computed(() => ({ code: props.version.code, kind: props.version.kind }))
 
-const { data, status, error, refresh } = useAsyncData('ra-config-divisions', () => raConfigApi.divisions())
+const { data, status, error, refresh } = useAsyncData(
+  () => `ra-config-divisions-${props.version.kind}-${props.version.code}`,
+  () => raConfigApi.divisions(ref_.value),
+  { watch: [() => props.version.code, () => props.version.kind] },
+)
+// The tabs are kept alive: read the list again when the page is shown again.
+onActivated(() => refresh())
+
+async function changed() {
+  emit('changed')
+  await refresh()
+}
 const search = ref('')
+// Another version: the open form belonged to the one before.
+watch(() => `${props.version.kind}-${props.version.code}`, () => (formOpen.value = false))
 const rows = computed(() => {
   const term = search.value.trim().toLowerCase()
   return (data.value?.items ?? []).filter((row) => !term || row.name.toLowerCase().includes(term))
@@ -63,12 +80,11 @@ async function save() {
   saving.value = true
   try {
     const body = { name: form.name.trim(), mtd: form.mtd, critical_rating: form.critical_rating }
-    if (form.id) await raConfigApi.updateDivision(form.id, body)
-    else await raConfigApi.createDivision(body)
+    if (form.id) await raConfigApi.updateDivision(ref_.value, form.id, body)
+    else await raConfigApi.createDivision(ref_.value, body)
     toast.add({ title: form.id ? 'Division saved' : 'Division added', color: 'success', icon: 'i-lucide-circle-check' })
     formOpen.value = false
-    clearNuxtData('ra-divisions')
-    await refresh()
+    await changed()
   } catch (failure) {
     formError.value = configErrorText(failure)
   } finally {
@@ -78,9 +94,8 @@ async function save() {
 
 async function setActive(row: RaDivision, active: boolean) {
   try {
-    await raConfigApi.updateDivision(row.id, { is_active: active })
-    clearNuxtData('ra-divisions')
-    await refresh()
+    await raConfigApi.updateDivision(ref_.value, row.id, { is_active: active })
+    await changed()
   } catch (failure) {
     toast.add({ title: configErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })
   }
@@ -95,10 +110,9 @@ async function remove(row: RaDivision) {
   })
   if (!ok) return
   try {
-    await raConfigApi.deleteDivision(row.id)
+    await raConfigApi.deleteDivision(ref_.value, row.id)
     toast.add({ title: 'Division deleted', color: 'success', icon: 'i-lucide-circle-check' })
-    clearNuxtData('ra-divisions')
-    await refresh()
+    await changed()
   } catch (failure) {
     toast.add({ title: configErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })
   }
@@ -115,7 +129,7 @@ async function remove(row: RaDivision) {
               Divisions
             </h2>
             <p class="mt-1 text-sm text-muted">
-              Picked for each building's units; their MTD and critical rating follow the division.
+              Picked for each building's units; their MTD and critical rating follow the division. Buildings use the active version's list.
             </p>
           </div>
           <UButton
@@ -205,13 +219,13 @@ async function remove(row: RaDivision) {
         </template>
         <template #empty>
           <p class="py-6 text-center text-sm text-muted">
-            {{ search ? 'No division matches this search.' : 'No divisions yet. Add them here, or while adding a division to a building.' }}
+            {{ search ? 'No division matches this search.' : 'No divisions in this version yet.' }}
           </p>
         </template>
       </UTable>
     </UCard>
 
-    <UCard v-if="formOpen">
+    <UCard v-if="formOpen && editable">
       <template #header>
         <h2 class="font-semibold text-highlighted">
           {{ form.id ? 'Edit division' : 'Add division' }}
@@ -220,7 +234,7 @@ async function remove(row: RaDivision) {
           v-if="form.id"
           class="mt-1 text-sm text-muted"
         >
-          A new name or MTD reaches every building that lists it.
+          Once this version is published, a new name or MTD reaches every building that lists it.
         </p>
       </template>
       <form

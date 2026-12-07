@@ -59,6 +59,7 @@ function sections(p: Profile): { title: string, icon: string, fields: ProfileFie
         { label: 'Office', value: p.office_location },
         { label: 'Town or city', value: p.city },
         { label: 'Province', value: p.province },
+        { label: 'District', value: p.district },
       ],
     },
     {

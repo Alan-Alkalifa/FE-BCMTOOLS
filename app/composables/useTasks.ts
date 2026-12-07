@@ -1,7 +1,7 @@
 /**
  * Task Management: one tab per module the user's roles open (SCCA, RA HO, RA Branch, BIA,
  * Sites). The module's BCM sees every task of it (`oversees`), everyone else what waits for them
- * and what they started. Home shows the same cards per module (`useTaskSummary`, `taskCards`).
+ * and every record in approval they sign, created or submitted. Home shows the same cards per module (`useTaskSummary`, `taskCards`).
  * It sends no reminders.
  */
 export type TaskModule = 'scca' | 'ra' | 'ra_branch' | 'bia' | 'sites'
@@ -36,8 +36,8 @@ export interface Task {
   level: TaskLevel
   /** It waits for the user (Waiting for me). */
   mine: boolean
-  /** The user started it or is responsible for it (an SCCA or BIA they created, an RA where
-   *  they are the LIC, the LICOM or its creator). */
+  /** The user is part of it: they sign one of its steps (waiting, later or approved), or they
+   *  created or submitted it (for an RA, also its LIC and LICOM). */
   involved?: boolean
   /** A building or disaster the user asked for: someone else decides. */
   own?: boolean

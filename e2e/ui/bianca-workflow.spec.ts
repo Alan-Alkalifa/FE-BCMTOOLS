@@ -885,10 +885,10 @@ test('Manage -> Edit/Submit -> Report PDF & Excel buttons work without regressio
   await expect(page.getByRole('link', { name: 'BIA-2026-0001' })).toBeVisible({ timeout: 60_000 })
   await page.getByRole('link', { name: 'BIA-2026-0001' }).click()
   await expect(page).toHaveURL(/\/bianca\/manage\/1/, { timeout: 30_000 })
-  await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByRole('button', { name: 'Save sign off page' })).toBeVisible({ timeout: 45_000 })
 
   const putPromise = page.waitForRequest((req) => req.method() === 'PUT' && req.url().endsWith('/api/bianca/assessments/1'))
-  await page.getByRole('button', { name: 'Save draft' }).click()
+  await page.getByRole('button', { name: 'Save sign off page' }).click()
   await putPromise
 
   // Navigate to Report on a submitted BIA to verify Download PDF & independent Excel export buttons
@@ -921,7 +921,7 @@ test('Business functions Table view: paste template rows, Part 1 first, duplicat
   await signIn(page, { permissions: BIANCA_PERMISSIONS })
   await setupBiancaMocks(page, makeAssessment({ status: 'draft' }))
   await page.goto('/bianca/manage/1?tab=functions')
-  await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByRole('button', { name: 'Save business functions' })).toBeVisible({ timeout: 45_000 })
   await page.getByRole('tab', { name: 'Table' }).click()
   const grid = page.getByRole('grid')
   await expect(grid).toBeVisible()
@@ -963,7 +963,7 @@ test('Business functions Table view: paste template rows, Part 1 first, duplicat
   await expect(cell(1, 6)).toHaveText('Close the day')
 
   const putPromise = page.waitForRequest((req) => req.method() === 'PUT' && req.url().endsWith('/api/bianca/assessments/1'))
-  await page.getByRole('button', { name: 'Save draft' }).click()
+  await page.getByRole('button', { name: 'Save business functions' }).click()
   const body = (await putPromise).postDataJSON() as { functions: { name: string, critical_activity?: string, loss?: number[] }[] }
   expect(body.functions.map((fn) => fn.name)).toEqual(['OCTO Mobile Onboarding', 'QRIS Settlement', 'QRIS Settlement (copy)', 'Branch cash'])
   expect(body.functions[3]?.loss?.[0]).toBe(1_000_000)

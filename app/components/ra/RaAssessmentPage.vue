@@ -59,6 +59,47 @@ const view = computed(() => {
   return { ...value, can_edit: false, can_submit: false, can_approve: false, can_return: false, can_delete: false }
 })
 
+/** A draft started in an assessment window or under an exception: its last day to change and
+ *  submit, or why it is read-only now (sign-off is never limited). As SCCA's record. */
+const windowNote = computed(() => {
+  const value = assessment.value
+  const state = value?.window
+  // No phase: nothing limits it (the reason is not Windows only in the active version).
+  if (!value || value.status !== 'draft' || !state?.phase) return null
+  const until = state.edit_until ? formatDate(state.edit_until) : null
+  if (state.phase === 'closed') {
+    return {
+      color: 'warning' as const,
+      icon: 'i-lucide-lock',
+      title: `Read only: its assessment window closed${until ? ` (last day ${until})` : ''}`,
+      description: state.message ?? `It can be changed and submitted again when the next window for its reason opens, or when BCM Admin grants a window exception for this ${ra.value.location.lower}.`,
+    }
+  }
+  if (!until) return null
+  if (state.exception) {
+    return {
+      color: 'info' as const,
+      icon: 'i-lucide-calendar-clock',
+      title: `Opened by a window exception until ${until}.`,
+      description: `BCM Admin granted it${state.exception.granted_by ? ` (${state.exception.granted_by})` : ''}: ${state.exception.note}. Submit by ${until}; approval can finish later.`,
+    }
+  }
+  if (state.phase === 'grace') {
+    return {
+      color: 'warning' as const,
+      icon: 'i-lucide-calendar-clock',
+      title: `Grace days: submit by ${until}.`,
+      description: `The window ${state.window?.name ?? ''} closed on ${formatDate(state.window?.ends_on)}. After ${until} this draft is read-only until the next window.`,
+    }
+  }
+  return {
+    color: 'info' as const,
+    icon: 'i-lucide-calendar-clock',
+    title: `Started in the window ${state.window?.name ?? ''}: submit by ${until}.`,
+    description: 'After that it is read-only until the next window opens. Approval can finish after the window closes.',
+  }
+})
+
 /** Manage: the open tab's Save is in the top bar (Risk Summary has nothing to save). It submits
  *  that tab's form by id. */
 const SAVE_LABELS: Partial<Record<Tab, string>> = {
@@ -317,6 +358,15 @@ async function moveVersion() {
       </div>
 
       <UAlert
+        v-if="props.section !== 'approval' && windowNote"
+        :color="windowNote.color"
+        variant="subtle"
+        :icon="windowNote.icon"
+        :title="windowNote.title"
+        :description="windowNote.description"
+        data-testid="window-note"
+      />
+      <UAlert
         v-if="props.section === 'monitoring'"
         color="neutral"
         variant="subtle"
@@ -437,6 +487,7 @@ async function moveVersion() {
             :key="`signoff-${formKey}`"
             :assessment="view!"
             :formula="formula"
+            :actions="props.section !== 'monitoring'"
             @saved="onSaved"
           />
         </template>

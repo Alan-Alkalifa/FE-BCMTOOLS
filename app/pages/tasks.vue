@@ -39,6 +39,10 @@ const query = computed(() => ({
   per_page: perPage.value,
 }))
 const { data, status, error, refresh } = useTasks(query)
+// The tab stays open in the background: coming back to it shows what was signed since.
+onActivated(() => {
+  if (data.value) refresh()
+})
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !data.value)
 
 const search = ref(query.value.q ?? '')

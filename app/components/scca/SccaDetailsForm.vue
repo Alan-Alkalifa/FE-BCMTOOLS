@@ -29,14 +29,7 @@ const windowInfo = useSccaWindows()
 function reasonWindow(code: string | null | undefined) {
   return code ? windowInfo.data.value?.reasons.find((row) => row.code === code) : undefined
 }
-function windowText(code: string | null | undefined) {
-  const info = reasonWindow(code)
-  if (!info || info.availability !== 'windows') return undefined
-  if (info.open && info.window) return `Window open until ${formatDate(info.window.ends_on)}`
-  if (info.next_window) return `Closed · next window opens ${formatDate(info.next_window.starts_on)}`
-  return 'Closed · no window planned'
-}
-const reasonItems = computed(() => baseReasonItems.value.map((item) => ({ ...item, description: windowText(item.value) })))
+const reasonItems = computed(() => baseReasonItems.value.map((item) => ({ ...item, description: windowReasonText(reasonWindow(item.value)) })))
 const deploymentItems = computed(() => sccaListOptions(config.value, 'deployment_model', props.assessment?.deployment_model))
 const dayItems = computed(() => sccaListOptions(config.value, 'business_days', props.assessment?.business_days))
 const hourItems = computed(() => sccaListOptions(config.value, 'business_hours', props.assessment?.business_hours))
@@ -279,27 +272,9 @@ const goLive = computed({
 const goLivePassed = computed(() => !!state.planned_go_live && state.planned_go_live < sccaTodayIso())
 
 /** The picked reason's window, when it is Windows only (new SCCA or a changed reason). */
-const reasonNote = computed(() => {
-  if (props.assessment?.assessment_reason === state.assessment_reason) return null
-  const info = reasonWindow(state.assessment_reason)
-  if (!info || info.availability !== 'windows') return null
-  if (info.open && info.window) {
-    return {
-      color: 'info' as const,
-      title: `${info.label} is open in the window ${info.window.name} until ${formatDate(info.window.ends_on)}.`,
-      description: info.window.grace_days
-        ? `Drafts started now can be changed and submitted until ${formatDate(info.window.grace_ends_on)}. Approval can finish later.`
-        : `Drafts started now can be changed and submitted until ${formatDate(info.window.ends_on)}. Approval can finish later.`,
-    }
-  }
-  return {
-    color: 'warning' as const,
-    title: `${info.label} can only be started in an assessment window.`,
-    description: (info.next_window
-      ? `The next window opens on ${formatDate(info.next_window.starts_on)} and closes on ${formatDate(info.next_window.ends_on)}.`
-      : 'No window is planned.') + ' Saving works only if BCM Admin granted a window exception for this application.',
-  }
-})
+const reasonNote = computed(() => (props.assessment?.assessment_reason === state.assessment_reason
+  ? null
+  : windowReasonNote(reasonWindow(state.assessment_reason), 'application')))
 
 const dueDate = computed({
   get: () => state.due_date ? parseDate(state.due_date) : undefined,
@@ -431,7 +406,7 @@ async function onSubmit() {
           class="mt-4"
           :color="reasonNote.color"
           variant="subtle"
-          :icon="reasonNote.color === 'warning' ? 'i-lucide-calendar-x' : 'i-lucide-calendar-clock'"
+          :icon="reasonNote.icon"
           :title="reasonNote.title"
           :description="reasonNote.description"
         />
@@ -678,6 +653,7 @@ async function onSubmit() {
               :disabled="!canSetContributor || noReason"
               aria-label="Contributor (IT support)"
               permission="scca.access"
+              filters
             />
           </UFormField>
           <UFormField

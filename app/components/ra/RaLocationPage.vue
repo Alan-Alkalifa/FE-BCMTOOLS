@@ -345,6 +345,7 @@ function openAssessment(_event: Event, row: { original: RaAssessmentSummary }) {
             <RaContactsForm
               :key="`contacts-${formKey}`"
               :location="location"
+              :suggest="canEdit && tab === 'contacts'"
               @saved="onSaved"
             />
           </fieldset>

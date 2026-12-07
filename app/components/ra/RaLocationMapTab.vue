@@ -5,6 +5,9 @@ import type { RaLocationDetail, RaPin } from '~/composables/useRa'
  * The location's map pin: placed by clicking the map, dragging the pin, or pasting the
  * coordinates Google Maps copies ("-6.271633, 106.719358"). It belongs to the location, so
  * every RA cycle of the building or branch shows the same pin.
+ *
+ * The map shows the area of the building's zip code (its villages' boundaries, from the region
+ * list), so the pin is easy to place; a new zip code moves the view.
  */
 /** `draft`: not saved here; the page collects the pin (`collect`) and saves it with the rest. */
 const props = defineProps<{ location: RaLocationDetail, draft?: boolean }>()
@@ -17,6 +20,15 @@ const dirty = useRaDirty()
 const formError = ref<string | null>(null)
 
 const pin = ref<RaPin | null>(raPin(props.location))
+const { area, state: areaState } = useRaZipArea(() => props.location.zip_code)
+const areaSlow = useDelayedLoading(() => areaState.value === 'loading')
+const areaNote = computed(() => {
+  const zip = props.location.zip_code
+  if (areaState.value === 'shown') return `Showing the area of zip code ${zip}.`
+  if (areaState.value === 'empty') return `No area is known for zip code ${zip}.`
+  if (areaState.value === 'failed') return `The area of zip code ${zip} couldn't be loaded.`
+  return null
+})
 const coordinates = ref(raFormatCoordinates(pin.value))
 const coordinatesError = ref<string | null>(null)
 
@@ -65,7 +77,8 @@ function collect(): { latitude: number | null, longitude: number | null } | null
   if (coordinatesError.value) return null
   return { latitude: pin.value?.lat ?? null, longitude: pin.value?.lng ?? null }
 }
-defineExpose({ collect })
+// `pin`: the new building page suggests emergency places around it before it is saved.
+defineExpose({ collect, pin })
 
 async function save(next: RaPin | null) {
   formError.value = null
@@ -120,9 +133,25 @@ const searchQuery = computed(() => [props.location.name, props.location.address]
         <RaMap
           v-model:pin="pin"
           :editable="can(ra.perm.edit)"
+          :focus="area"
           :label="`Map of ${location.name}. Click to place the pin.`"
           height-class="h-[28rem]"
         />
+        <LoadingStatus
+          v-if="areaSlow"
+          class="text-sm text-muted"
+          data-testid="zip-area"
+        >
+          Loading the area of zip code {{ location.zip_code }}…
+        </LoadingStatus>
+        <p
+          v-else-if="areaNote"
+          role="status"
+          class="text-sm text-muted"
+          data-testid="zip-area"
+        >
+          {{ areaNote }}
+        </p>
 
         <UFormField
           label="Coordinates"

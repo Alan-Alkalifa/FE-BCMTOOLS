@@ -1144,10 +1144,11 @@ async function save(quiet = false) {
 }
 
 async function submit() {
+  if (!canSubmit.value) return
   if (!await confirm({
-    title: 'Submit this BIA for approval?',
-    description: 'This records the assigned signers and locks the draft. Each signer then approves it in turn in BIANCA > Approval, or returns it to you for changes.',
-    confirmLabel: 'Submit',
+    title: 'Submit for approval?',
+    description: 'The BIA is locked while the sign-off steps approve it in order. You can\'t recall it: to change it, an approver must return it to draft.',
+    confirmLabel: 'Submit for approval',
   })) return
   submitting.value = true
   failure.value = null
@@ -1198,7 +1199,25 @@ async function onImported(result: BiancaAssessment) {
 /** What still blocks Submit, as the API counted it at the last save. */
 const problems = computed(() => (dirty.value ? [] : [...(saved.value?.problems ?? []), ...(saved.value?.approval_problems ?? [])]))
 const warnings = computed(() => saved.value?.warnings ?? [])
-const canSubmit = computed(() => !!saved.value && !dirty.value && !problems.value.length)
+/**
+ * Submit for approval sits under the approval template (as SCCA's on Result and sign-off): off
+ * until the draft is saved and nothing required is missing, saying why.
+ */
+const submitBlockers = computed(() => {
+  const found: string[] = []
+  if (dirty.value) found.push('Save your changes first: what is required is checked on the saved draft.')
+  else if (problems.value.length) found.push(`Fill in what is listed in Required before you can submit (${problems.value.length}) first.`)
+  return found
+})
+const canSubmit = computed(() => !!saved.value && !submitBlockers.value.length)
+/** The Save in the top bar says what the open tab is (it saves the whole draft). */
+const SAVE_LABELS: Record<string, string> = {
+  sign: 'Save sign off page',
+  ra: 'Save RA questionnaire',
+  functions: 'Save business functions',
+  appendix: 'Save appendix',
+  approval: 'Save approval template',
+}
 
 const currentFunction = computed({
   get: () => functions.value[selected.value]!,
@@ -1336,21 +1355,14 @@ const people = [
               @click="remove"
             />
           </UTooltip>
+          <!-- One Save for the whole draft, named after the open tab (as on an SCCA). Submit for
+               approval is under the approval template. -->
           <UButton
             icon="i-lucide-save"
-            :label="saved ? 'Save draft' : 'Create draft'"
+            :label="saved ? SAVE_LABELS[tab] ?? 'Save draft' : 'Create draft'"
             :loading="saving"
             :disabled="submitting"
             @click="save()"
-          />
-          <UButton
-            v-if="saved"
-            color="success"
-            icon="i-lucide-send"
-            label="Submit"
-            :disabled="!canSubmit"
-            :loading="submitting"
-            @click="submit"
           />
         </template>
       </div>
@@ -3079,6 +3091,34 @@ const people = [
         >
           After Submit, each signer approves the BIA in turn (BIANCA > Approval), or returns it to you for changes.
         </p>
+
+        <!-- Submit for approval, as on an SCCA: off, saying why, until the saved draft is complete -->
+        <template v-if="editable && saved?.status === 'draft'">
+          <USeparator />
+          <div class="space-y-2">
+            <p class="text-sm text-muted">
+              Draft. When it is complete, submit it: the sign-off steps approve one by one and each person is emailed when it's their turn.
+            </p>
+            <ul
+              v-if="submitBlockers.length"
+              class="list-disc space-y-1 pl-5 text-sm text-muted"
+            >
+              <li
+                v-for="blocker in submitBlockers"
+                :key="blocker"
+              >
+                {{ blocker }}
+              </li>
+            </ul>
+            <UButton
+              icon="i-lucide-send"
+              label="Submit for approval"
+              :disabled="!canSubmit"
+              :loading="submitting"
+              @click="submit"
+            />
+          </div>
+        </template>
       </div>
     </UCard>
 

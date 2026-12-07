@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Map as LeafletMap, Marker, LeafletMouseEvent } from 'leaflet'
-import type { RaMapAlert, RaMapArea, RaMapCircle, RaMapHotspot, RaMapMarker, RaMapNews, RaMapStation, RaPin } from '~/composables/useRa'
+import type { RaMapAlert, RaMapArea, RaMapCircle, RaMapFocus, RaMapHotspot, RaMapMarker, RaMapNews, RaMapStation, RaPin } from '~/composables/useRa'
 import 'leaflet/dist/leaflet.css'
 
 /**
@@ -18,6 +18,9 @@ const props = withDefaults(defineProps<{
   line?: [RaPin, RaPin] | null
   /** Areas drawn as polygons, e.g. BMKG's weather warnings. Not part of the fitted view. */
   areas?: RaMapArea[]
+  /** An area the view fits, e.g. a building's zip code: its outline drawn lightly, or (without
+   *  one) the view of its points. It moves the view each time it changes. */
+  focus?: RaMapFocus | null
   editable?: boolean
   /** Accessible name of the map region. */
   label: string
@@ -52,6 +55,7 @@ const props = withDefaults(defineProps<{
   circles: () => [],
   line: null,
   areas: () => [],
+  focus: null,
   editable: false,
   selected: null,
   heightClass: 'h-96',
@@ -187,6 +191,10 @@ function tooltip(text: string) {
 function drawMarkers(fit: boolean) {
   if (!L || !map || !layer) return
   layer.clearLayers()
+  // Under everything else, and clicks pass through it to place a pin.
+  for (const ring of props.focus?.polygons ?? []) {
+    layer.addLayer(L.polygon(ring, { className: 'ra-focus', interactive: false }))
+  }
   for (const area of props.areas) {
     for (const ring of area.polygons) {
       const shape = L.polygon(ring, { className: `ra-area${area.active ? ' ra-area-active' : ''}` })
@@ -310,6 +318,20 @@ function drawMarkers(fit: boolean) {
   }
 }
 
+/** The view of the focus area. A map that isn't on screen yet (a hidden tab) fits it once it
+ *  has a size. */
+function fitFocus() {
+  if (!L || !map || !props.focus) return
+  const points = [...props.focus.polygons.flat(), ...props.focus.points ?? []]
+  if (!points.length) return
+  wanted = L.latLngBounds(points)
+  if (hasSize()) map.fitBounds(wanted, { ...FIT_OPTIONS, animate: false })
+}
+
+function hasSize() {
+  return Boolean(container.value?.clientWidth && container.value.clientHeight)
+}
+
 function drawPin(recentre: boolean) {
   if (!L || !map || !props.editable) return
   const value = pin.value
@@ -335,7 +357,11 @@ function drawPin(recentre: boolean) {
   } else {
     editMarker.setLatLng([value.lat, value.lng])
   }
-  if (recentre && props.recentre) map.setView([value.lat, value.lng], Math.max(map.getZoom(), PIN_ZOOM))
+  if (recentre && props.recentre) {
+    // The pin's view replaces a fitted area.
+    wanted = undefined
+    map.setView([value.lat, value.lng], Math.max(map.getZoom(), PIN_ZOOM))
+  }
 }
 
 function round(lat: number, lng: number): RaPin {
@@ -377,6 +403,7 @@ async function init() {
   // (the parent fits it on `ready`), not every place.
   drawMarkers(!(props.editable && pin.value && !props.autoFit))
   drawPin(true)
+  fitFocus()
   // Someone moving the map ends a view asked for with fit(): the map then stays where they put it.
   container.value.addEventListener('pointerdown', dropWanted)
   container.value.addEventListener('wheel', dropWanted, { passive: true })
@@ -395,7 +422,7 @@ function dropWanted() {
 function onResize() {
   if (!map) return
   map.invalidateSize({ animate: false })
-  if (wanted) map.fitBounds(wanted, { ...FIT_OPTIONS, animate: false })
+  if (wanted && hasSize()) map.fitBounds(wanted, { ...FIT_OPTIONS, animate: false })
 }
 // Printing lays the page out at the paper's width: re-measure so the tiles fill it.
 function onPrint() {
@@ -420,6 +447,10 @@ watch(() => props.scrollZoom, (on) => {
 watch(() => [props.markers, props.circles], () => drawMarkers(props.autoFit), { deep: true })
 watch(() => props.areas, () => drawMarkers(false), { deep: true })
 watch(() => props.line, () => drawMarkers(false), { deep: true })
+watch(() => props.focus, () => {
+  drawMarkers(false)
+  fitFocus()
+})
 watch(() => props.selected, () => drawMarkers(false))
 watch(() => props.stations, () => drawMarkers(false), { deep: true })
 watch(() => props.news, () => drawMarkers(false), { deep: true })
@@ -651,6 +682,15 @@ defineExpose({
   stroke-width: 2;
   stroke-dasharray: 8 4;
   fill-opacity: 0.06;
+}
+
+/* A building's zip code area: a light outline, so the pin and streets stay easy to read. */
+.ra-focus {
+  stroke: var(--ui-primary);
+  stroke-width: 1.5;
+  stroke-opacity: 0.7;
+  fill: var(--ui-primary);
+  fill-opacity: 0.05;
 }
 
 /* A BMKG weather warning's area: blue and dashed; the selected one stronger. */

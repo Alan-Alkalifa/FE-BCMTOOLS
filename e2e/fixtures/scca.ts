@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 
 import { USER, signIn } from './auth'
 import { sccaConfig } from './scca-config'
+import { mockUserSearch } from './users'
 
 export { USER, signIn }
 
@@ -400,7 +401,7 @@ export function windowsCurrent(reasons: Record<string, Record<string, unknown>> 
 
 export async function mockScca(page: Page, current = assessment(), config: Record<string, unknown> = sccaConfig()) {
   await signIn(page)
-  await page.route('**/api/users**', (route) => route.fulfill({ json: { items: USERS } }))
+  await mockUserSearch(page, USERS)
   await page.route('**/api/scca/formula**', (route) => route.fulfill({ json: FORMULA }))
   await page.route('**/api/scca/recovery-standards**', (route) => route.fulfill({ json: STANDARDS }))
   await page.route('**/api/scca/config**', (route) => route.fulfill({ json: config }))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Sites configuration > Past disasters. GDELT's news. On the building map, incident news only
+ * RA configuration > Past disasters. GDELT's news. On the building map, incident news only
  * (the hazards set as Incident, shown in the Type column; BMKG, GDACS and NASA FIRMS cover the
  * disasters): the places news of the last 7 days mentions for each incident hazard's GDELT
  * themes (read every hour) whose headline names the hazard and the place, with the buildings
@@ -9,12 +9,12 @@
  * BCM switches it on or off, sets the radius, the interval, the themes and keywords per hazard
  * (comma-separated), can go back to the defaults and read everything again.
  */
-import type { RaGdeltInput } from '~/composables/useSitesConfigAdmin'
+import type { RaGdeltInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
-const editable = computed(() => can('sites.config.manage'))
-const { data, error, refresh } = useAsyncData('sites-config-gdelt', () => sitesConfigApi.gdelt())
+const editable = computed(() => can('ra.config.manage'))
+const { data, error, refresh } = useAsyncData('ra-config-gdelt', () => raLiveSourcesApi.gdelt())
 const { data: hazardTypes } = useRaHazardTypes()
 const hazards = computed(() => hazardTypes.value?.items ?? [])
 
@@ -50,7 +50,7 @@ async function save() {
   busy.value = true
   try {
     const body: RaGdeltInput = { ...form, themes: lists(themes.value), keywords: lists(keywords.value) }
-    data.value = await sitesConfigApi.saveGdelt(body)
+    data.value = await raLiveSourcesApi.saveGdelt(body)
     toast.add({ title: 'GDELT settings saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
@@ -63,7 +63,7 @@ async function save() {
 async function readAgain() {
   reading.value = true
   try {
-    data.value = await sitesConfigApi.readGdelt()
+    data.value = await raLiveSourcesApi.readGdelt()
     toast.add({ title: 'GDELT will be read again', description: 'The map within 2 minutes, every city over the next runs.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     toast.add({ title: adminErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })

@@ -52,7 +52,11 @@ const modules = computed(() =>
  * sign-offs, overdue renewals, and in RA HO and RA Branch the buildings waiting for approval).
  * Each card opens that list in Task Management. A count not read yet shows 0.
  */
-const { data: summary } = useTaskSummary()
+const { data: summary, refresh: refreshSummary } = useTaskSummary()
+// Home stays open in its tab: coming back to it counts again (after an approval, say).
+onActivated(() => {
+  if (summary.value) refreshSummary()
+})
 function tasksLink(module: TaskModule, filter: TaskCardFilter) {
   const query: Record<string, string> = { module }
   for (const [key, value] of Object.entries(filter))

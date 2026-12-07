@@ -54,7 +54,7 @@ function power(frp: number | null) {
         variant="subtle"
         icon="i-lucide-power-off"
         title="Fire hotspots from NASA FIRMS are off"
-        :description="report.configured ? 'BCM switches them on in Administration › Sites configuration › Past disasters.' : 'The server has no FIRMS MAP_KEY yet. Ask the administrator to set FIRMS_MAP_KEY.'"
+        :description="report.configured ? 'BCM switches them on in Administration › RA configuration › Past disasters.' : 'The server has no FIRMS MAP_KEY yet. Ask the administrator to set FIRMS_MAP_KEY.'"
       />
       <UAlert
         v-else-if="report?.stale"
