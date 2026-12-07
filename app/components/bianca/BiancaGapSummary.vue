@@ -14,15 +14,16 @@ const emit = defineEmits<{
   check: [payload: { tab: BiancaGapTab, message: string }]
 }>()
 
-const route = useRoute()
-const showGapSummary = false
-
-const TABS: Array<{ value: BiancaGapTab, label: string }> = [
-  { value: 'details', label: 'Details & personnel' },
-  { value: 'impact', label: 'Impact assessment' },
-  { value: 'dependencies', label: 'IT & non-IT dependencies' },
-  { value: 'recovery', label: 'Recovery' },
+const TABS: Array<{ value: BiancaGapTab, label: string, shortLabel: string }> = [
+  { value: 'details', label: 'Details & personnel', shortLabel: 'Details' },
+  { value: 'impact', label: 'Impact assessment', shortLabel: 'Impact' },
+  { value: 'dependencies', label: 'IT & non-IT dependencies', shortLabel: 'Dependencies' },
+  { value: 'recovery', label: 'Recovery', shortLabel: 'Recovery' },
 ]
+
+const panelId = useId()
+const expanded = ref(false)
+const activeTab = ref<'all' | BiancaGapTab>('all')
 
 const normalized = computed<Record<BiancaGapTab, string[]>>(() => ({
   details: props.gaps?.details ?? [],
@@ -31,83 +32,166 @@ const normalized = computed<Record<BiancaGapTab, string[]>>(() => ({
   recovery: props.gaps?.recovery ?? [],
 }))
 
-const gapCount = computed(() =>
-  TABS.reduce((sum, item) => sum + normalized.value[item.value].length, 0),
+const tabCounts = computed(() =>
+  TABS
+    .map((tab) => ({
+      ...tab,
+      count: normalized.value[tab.value].length,
+    }))
+    .filter((tab) => tab.count > 0),
 )
 
-function tabLink(tab: BiancaGapTab) {
-  return { query: { ...route.query, tab: tab === 'details' ? undefined : tab } }
+const gapCount = computed(() =>
+  tabCounts.value.reduce((sum, item) => sum + item.count, 0),
+)
+
+const activeTabLabel = computed(() =>
+  TABS.find((tab) => tab.value === activeTab.value)?.shortLabel ?? 'All',
+)
+
+const visibleItems = computed(() => {
+  const tabsToShow = activeTab.value === 'all'
+    ? tabCounts.value
+    : tabCounts.value.filter((tab) => tab.value === activeTab.value)
+
+  return tabsToShow.flatMap((tab) =>
+    normalized.value[tab.value].map((message) => ({
+      tab: tab.value,
+      tabLabel: tab.shortLabel,
+      message,
+    })),
+  )
+})
+
+watch(() => props.gaps, () => {
+  if (gapCount.value === 0) {
+    expanded.value = false
+    activeTab.value = 'all'
+    return
+  }
+  if (activeTab.value !== 'all' && normalized.value[activeTab.value].length === 0) {
+    activeTab.value = 'all'
+  }
+})
+
+function toggleExpanded() {
+  expanded.value = !expanded.value
+  if (expanded.value && activeTab.value !== 'all' && normalized.value[activeTab.value].length === 0) {
+    activeTab.value = 'all'
+  }
+}
+
+function selectCategoryPill(tab: BiancaGapTab) {
+  if (expanded.value && activeTab.value === tab) {
+    expanded.value = false
+    return
+  }
+  activeTab.value = tab
+  expanded.value = true
 }
 </script>
 
 <template>
   <div
-    v-if="showGapSummary"
-    class="rounded-md border p-3"
-    :class="gapCount ? 'border-warning/40 bg-warning/5' : 'border-default'"
+    v-if="gapCount > 0"
+    class="rounded-md border border-warning/40 bg-warning/5 px-3 py-2"
   >
-    <p
-      class="flex items-center gap-2 text-sm font-medium"
-      :class="gapCount ? 'text-warning' : 'text-success'"
-    >
-      <UIcon
-        :name="gapCount ? 'i-lucide-triangle-alert' : 'i-lucide-circle-check'"
-        class="size-4"
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+        <p class="flex items-center gap-1.5 text-xs font-medium text-warning">
+          <UIcon
+            name="i-lucide-triangle-alert"
+            class="size-3.5 shrink-0"
+          />
+          <span>{{ `Gap check: ${gapCount} gap${gapCount === 1 ? '' : 's'}` }}</span>
+        </p>
+
+        <UButton
+          v-for="tab in tabCounts"
+          :key="tab.value"
+          type="button"
+          size="xs"
+          :color="expanded && activeTab === tab.value ? 'warning' : 'neutral'"
+          :variant="expanded && activeTab === tab.value ? 'subtle' : 'soft'"
+          :label="`${tab.shortLabel} (${tab.count})`"
+          @click="selectCategoryPill(tab.value)"
+        />
+      </div>
+
+      <UButton
+        type="button"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        :trailing-icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        :label="expanded ? 'Hide gaps' : 'View gaps'"
+        :aria-expanded="expanded"
+        :aria-controls="panelId"
+        class="shrink-0"
+        @click="toggleExpanded"
       />
-      {{ gapCount ? `Gap check: ${gapCount} gap${gapCount === 1 ? '' : 's'}` : 'Gap check: no gaps' }}
-    </p>
-    <dl
-      v-if="gapCount"
-      class="mt-2 space-y-2 text-sm"
+    </div>
+
+    <div
+      v-if="expanded && gapCount"
+      :id="panelId"
+      class="mt-2 space-y-1.5 border-t border-warning/20 pt-2"
     >
-      <template
-        v-for="tab in TABS"
-        :key="tab.value"
+      <div
+        v-if="activeTab !== 'all' || status === 'draft'"
+        class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted"
       >
-        <div v-if="normalized[tab.value].length">
-          <dt>
-            <NuxtLink
-              :to="tabLink(tab.value)"
-              class="font-medium text-highlighted hover:text-primary hover:underline"
-            >
-              {{ tab.label }}
-            </NuxtLink>
-          </dt>
-          <dd>
-            <ul class="space-y-1.5 text-muted">
-              <li
-                v-for="item in normalized[tab.value]"
-                :key="item"
-                class="flex items-start justify-between gap-3 rounded-md py-0.5"
-              >
-                <span class="flex items-start gap-2">
-                  <span
-                    aria-hidden="true"
-                    class="mt-1.5 size-1.5 shrink-0 rounded-full bg-current opacity-60"
-                  />
-                  <span>{{ item }}</span>
-                </span>
-                <UButton
-                  type="button"
-                  color="warning"
-                  variant="soft"
-                  size="xs"
-                  icon="i-lucide-locate-fixed"
-                  label="Check"
-                  class="shrink-0"
-                  @click="emit('check', { tab: tab.value, message: item })"
-                />
-              </li>
-            </ul>
-          </dd>
+        <div
+          v-if="activeTab !== 'all'"
+          class="flex items-center gap-1.5"
+        >
+          <span>Showing <strong class="font-medium text-highlighted">{{ activeTabLabel }}</strong> ({{ visibleItems.length }})</span>
+          <UButton
+            type="button"
+            size="xs"
+            variant="link"
+            color="primary"
+            label="Show all"
+            class="h-auto p-0 text-[11px]"
+            @click="activeTab = 'all'"
+          />
         </div>
-      </template>
-    </dl>
-    <p
-      v-if="gapCount && status === 'draft'"
-      class="mt-2 text-xs text-muted"
-    >
-      Gaps don't block Submit. Explain them in the justification notes on Part 2a, Part 2b or the RA Questionnaire.
-    </p>
+        <p
+          v-if="status === 'draft'"
+          class="ml-auto"
+        >
+          Gaps don't block Submit. Explain them in the justification notes on Part 2a, Part 2b or the RA Questionnaire.
+        </p>
+      </div>
+
+      <ul class="max-h-56 divide-y divide-default overflow-y-auto rounded-md border border-default bg-default">
+        <li
+          v-for="(row, idx) in visibleItems"
+          :key="`${row.tab}-${idx}-${row.message}`"
+          class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
+        >
+          <div class="flex min-w-0 flex-1 items-start gap-2">
+            <UBadge
+              size="xs"
+              color="neutral"
+              variant="subtle"
+              :label="row.tabLabel"
+              class="mt-0.5 shrink-0"
+            />
+            <span class="min-w-0 flex-1 leading-snug text-highlighted">{{ row.message }}</span>
+          </div>
+          <UButton
+            type="button"
+            color="warning"
+            variant="soft"
+            size="xs"
+            icon="i-lucide-locate-fixed"
+            label="Check"
+            class="shrink-0"
+            @click="emit('check', { tab: row.tab, message: row.message })"
+          />
+        </li>
+      </ul>
+    </div>
   </div>
 </template>

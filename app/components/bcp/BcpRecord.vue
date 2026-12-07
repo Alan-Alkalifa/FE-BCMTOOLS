@@ -256,11 +256,18 @@ const statusMessage = computed(() => {
       />
       <UButton
         v-if="plan && can('admin.audit.view')"
-        :to="`/admin/audit?q=${encodeURIComponent(plan.ref_no)}`"
+        :to="`/admin/audit?tab=bcp&plan=${plan.id}`"
         color="neutral"
         variant="ghost"
         icon="i-lucide-history"
         label="Activity"
+      />
+      <UButton
+        :to="BCP_SECTIONS[section].to"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-arrow-left"
+        label="Back"
       />
       <UBadge
         v-if="canSave && dirty"
@@ -537,7 +544,14 @@ const statusMessage = computed(() => {
           </div>
         </template>
         <template #history>
+          <BcpApprovalHistory
+            v-if="section === 'approval'"
+            class="mt-4"
+            :plan-id="displayPlan.id"
+            :ref-no="displayPlan.ref_no"
+          />
           <BcpWorkflowHistory
+            v-else
             class="mt-4"
             :plan="displayPlan"
           />

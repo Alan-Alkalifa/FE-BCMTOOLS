@@ -224,9 +224,19 @@ export interface BcpBulkNudgeResult {
   failed: Array<{ id: number, ref_no: string | null, signer?: string | null, reminders_sent?: number }>
 }
 
-export function refreshBcpApprovalCaches() {
-  refreshNuxtData(['bcp-approvals-board', 'bcp-approvals-inbox', 'bcp-approvals-upcoming', 'bcp-approvals-history'])
-  clearNuxtData((key) => key.startsWith('bcp-plan-'))
+export function refreshBcpApprovalCaches(skipPlanId?: number) {
+  const nuxtApp = useNuxtApp()
+  const skipKey = skipPlanId !== undefined ? `bcp-plan-${skipPlanId}` : ''
+  const planKeys = Object.keys(nuxtApp.payload.data).filter(
+    (key) => key.startsWith('bcp-plan-') && key !== skipKey,
+  )
+  refreshNuxtData([
+    'bcp-approvals-board',
+    'bcp-approvals-inbox',
+    'bcp-approvals-upcoming',
+    'bcp-approvals-history',
+    ...planKeys,
+  ])
 }
 
 export const bcpApprovalApi = {
