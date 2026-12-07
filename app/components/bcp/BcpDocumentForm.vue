@@ -53,7 +53,7 @@ const CHANGES: BcpColumn[] = [
         </h2>
         <BcpTemplateRef part="Histori dokumen" />
         <p class="mt-1 text-sm text-muted">
-          The first row is made with the BCP; a sync from the BIA adds one.
+          The first row is made with the BCP; a renewal or a sync from the BIA adds one.
         </p>
       </template>
       <BcpRowsTable

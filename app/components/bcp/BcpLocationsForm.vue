@@ -18,8 +18,8 @@ function from(plan: BcpPlan): BcpLocations {
   }
 }
 const { draft, error, submit } = useBcpSection(() => props.plan, 'locations', from, { title: 'Locations saved', emit: (plan) => emit('saved', plan) })
-// The building link stays on the server (location_id is not sent back).
-const editable = (site: BcpSite) => Object.fromEntries(Object.entries(site).filter(([key]) => key !== 'location_id'))
+// The building link and the mode stay on the server, as the BIA set them (not sent back).
+const editable = (site: BcpSite) => Object.fromEntries(Object.entries(site).filter(([key]) => key !== 'location_id' && key !== 'mode'))
 const SITES = [
   { key: 'main', title: 'Main location', part: 'Bab 3.1' },
   { key: 'alt', title: 'Alternate location', part: 'Bab 3.2' },
@@ -32,6 +32,13 @@ const FIELDS = [
   { key: 'ext', label: 'Ext.' },
   { key: 'fax', label: 'Fax' },
 ] as const
+// D84: the BIA's mode decides what a location needs. Work From Home has no building, so no
+// address, map, floor layout or assembly area; Hyspace without a site still needs its building.
+// The mode comes from the saved BCP (the BIA), never from the form.
+const homeOf = (key: 'main' | 'alt') => props.plan.locations?.[key]?.mode === 'work_from_home'
+const hyspaceOf = (key: 'main' | 'alt') => props.plan.locations?.[key]?.mode === 'hyspace'
+const altHome = computed(() => homeOf('alt'))
+const mainHome = computed(() => homeOf('main'))
 </script>
 
 <template>
@@ -65,13 +72,35 @@ const FIELDS = [
           <p class="mt-1 text-sm text-muted">
             Building, address and floor come from the BIA{{ plan.bia.ref_no ? ` (${plan.bia.ref_no})` : '' }}; a sync refreshes them.
           </p>
+          <p
+            v-if="homeOf(site.key)"
+            class="mt-2 flex items-start gap-1.5 text-sm text-default"
+          >
+            <UIcon
+              name="i-lucide-house"
+              class="mt-0.5 size-4 shrink-0 text-muted"
+              aria-hidden="true"
+            />
+            <span>Work From Home in the BIA: no building or address needed. List what people need at home in Readiness.</span>
+          </p>
+          <p
+            v-else-if="hyspaceOf(site.key) && !plan.locations?.[site.key]?.building"
+            class="mt-2 flex items-start gap-1.5 text-sm text-default"
+          >
+            <UIcon
+              name="i-lucide-map-pin"
+              class="mt-0.5 size-4 shrink-0 text-muted"
+              aria-hidden="true"
+            />
+            <span>Hyspace in the BIA, without a site: enter the Hyspace building and address people go to.</span>
+          </p>
         </template>
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField
             v-for="field in FIELDS"
             :key="field.key"
             :label="field.label"
-            :required="field.key === 'building' || field.key === 'address'"
+            :required="(field.key === 'building' || field.key === 'address') && !homeOf(site.key)"
             :class="field.key === 'address' ? 'sm:col-span-2' : ''"
           >
             <UInput
@@ -98,9 +127,9 @@ const FIELDS = [
         <BcpImageField
           :plan="plan"
           purpose="alt_site_map"
-          label="Map of the alternate location"
+          :label="altHome ? 'Map of the alternate location (optional for Work From Home)' : 'Map of the alternate location'"
           part="Lampiran 8"
-          required
+          :required="!altHome"
           @changed="(value) => emit('images', value)"
         />
         <BcpImageField
@@ -114,9 +143,9 @@ const FIELDS = [
           <BcpImageField
             :plan="plan"
             purpose="alt_layout"
-            label="Floor layout of the alternate location"
+            :label="altHome ? 'Floor layout of the alternate location (optional for Work From Home)' : 'Floor layout of the alternate location'"
             part="Lampiran 9"
-            required
+            :required="!altHome"
             @changed="(value) => emit('images', value)"
           />
           <UFormField label="Layout note (people per role)">
@@ -134,9 +163,9 @@ const FIELDS = [
           <BcpImageField
             :plan="plan"
             purpose="assembly_main"
-            label="Assembly area of the main location"
+            :label="mainHome ? 'Assembly area of the main location (optional for Work From Home)' : 'Assembly area of the main location'"
             part="Lampiran 10"
-            required
+            :required="!mainHome"
             @changed="(value) => emit('images', value)"
           />
           <UFormField label="Assembly area note (main)">

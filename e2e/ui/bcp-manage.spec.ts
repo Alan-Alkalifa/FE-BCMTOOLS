@@ -158,6 +158,12 @@ test('fills the system fields of condition 2', async ({ page }) => {
   expect(body.fields).toContainEqual({ function_id: 21, values: { core_banking: 'SIBS-ETP', other_system: '' } })
 })
 
+test('condition 2 shows the applications of each function from the BIA', async ({ page }) => {
+  await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=k2_system_network')
+  await expect(page.getByText('From the BIA: Murex (2-6)')).toBeVisible({ timeout: 30000 })
+})
+
 test('a viewer sees the BCP read-only', async ({ page }) => {
   await mockBcp(page, { plan: bcpPlan({ permissions: { can_edit: false, can_view: true } }) })
   await page.goto('/bcp/manage/7')
@@ -214,6 +220,16 @@ test('tabs show what is missing and submit lists it', async ({ page }) => {
   await expect(toast.getByText('Kondisi 2: Core System (A) of Kliring is required.')).toBeVisible()
   // A template tab is named by its label, not its code.
   await expect(toast.getByText('Crisis teams: Enter the director of the unit (Lampiran 5).')).toBeVisible()
+})
+
+test('a tab lists what it still misses at its top', async ({ page }) => {
+  await mockBcp(page, { plan: bcpPlan({ missing: { summary: [], k1_main_site: [], k2_system_network: [], teams: ['Enter the director of the unit (Lampiran 5).', 'Rina: enter the mobile number.'] } }) })
+  await page.goto('/bcp/manage/7?tab=teams')
+  await expect(page.getByText('Still to fill in before Submit (2)')).toBeVisible({ timeout: 30000 })
+  const missing = page.getByRole('list').filter({ hasText: 'Enter the director of the unit (Lampiran 5).' })
+  await expect(missing.getByRole('listitem')).toHaveText(['Enter the director of the unit (Lampiran 5).', 'Rina: enter the mobile number.'])
+  await page.getByRole('tab', { name: /Locations/ }).click()
+  await expect(page.getByText(/Still to fill in before Submit/)).toHaveCount(0)
 })
 
 test('submit waits for unsaved changes', async ({ page }) => {
@@ -416,6 +432,24 @@ test('uploads a lampiran image', async ({ page }) => {
   expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/images/alt_site_map'))).toBe(true)
 })
 
+test('a work from home alternate location needs no building, map or floor layout', async ({ page }) => {
+  const plan = bcpPlan()
+  plan.locations = { ...plan.locations!, alt: { ...plan.locations!.alt, location_id: null, building: '', address: '', floor_room: '', mode: 'work_from_home' } }
+  const { calls } = await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7?tab=locations')
+  await expect(page.getByText('Work From Home in the BIA: no building or address needed.', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('Map of the alternate location (optional for Work From Home)')).toBeVisible()
+  await expect(page.getByText('Floor layout of the alternate location (optional for Work From Home)')).toBeVisible()
+  // The main location is an office: its assembly area stays required.
+  await expect(page.getByText('Assembly area of the main location (optional')).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Telephone of the alternate location' }).fill('0811')
+  await page.getByRole('button', { name: 'Save locations' }).click()
+  await expect.poll(() => calls.some((call) => call.method === 'PUT' && call.path.endsWith('/sections/locations'))).toBe(true)
+  const body = calls.find((call) => call.method === 'PUT' && call.path.endsWith('/sections/locations'))?.body as { alt: Record<string, unknown> }
+  // The mode is the BIA's: the form never sends it.
+  expect(body.alt).not.toHaveProperty('mode')
+})
+
 test('document saves the rationale', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7?tab=document')
@@ -493,7 +527,7 @@ test('a final BCP is renewed from its row after a confirmation', async ({ page }
   await page.goto('/bcp/manage')
   const row = page.getByRole('row', { name: /BCP-2026-0001/ })
   await expect(row.getByText('In force')).toBeVisible({ timeout: 30000 })
-  await row.getByRole('button', { name: 'Actions for Trade Operations' }).click()
+  await row.getByRole('button', { name: 'Actions for BCP-2026-0001 (Trade Operations)' }).click()
   await page.getByRole('menuitem', { name: 'Start renewal' }).click()
   const dialog = page.getByRole('dialog', { name: 'Start the renewal of BCP-2026-0001?' })
   await expect(dialog.getByText('version 2.0', { exact: false })).toBeVisible()

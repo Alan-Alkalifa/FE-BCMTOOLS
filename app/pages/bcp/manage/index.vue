@@ -487,7 +487,7 @@ async function discard(row: BcpPlanSummary) {
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-ellipsis-vertical"
-                :aria-label="`Actions for ${row.original.name}`"
+                :aria-label="`Actions for ${row.original.ref_no} (${row.original.name})`"
                 @click.stop
               />
             </UDropdownMenu>

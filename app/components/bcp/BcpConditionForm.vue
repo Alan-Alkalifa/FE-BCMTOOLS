@@ -371,6 +371,14 @@ async function submit() {
                   size="sm"
                   label="Required for business critical"
                 />
+                <!-- The systems columns are typed by the unit; the BIA's applications are the
+                     starting point, so they are shown beside them (D84 follow-up of the e2e run). -->
+                <p
+                  v-if="fn.apps.length"
+                  class="mt-1 text-xs text-muted"
+                >
+                  From the BIA: {{ fn.apps.map((app) => app.rto ? `${app.name} (${app.rto})` : app.name).join(', ') }}
+                </p>
               </td>
               <td class="px-3 py-2 align-top">
                 {{ fn.expected_mtd || '—' }}

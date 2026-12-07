@@ -540,6 +540,10 @@ const statusMessage = computed(() => {
       >
         <template #summary>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="summary"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="summary"
@@ -558,6 +562,10 @@ const statusMessage = computed(() => {
         </template>
         <template #locations>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="locations"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="locations"
@@ -575,6 +583,10 @@ const statusMessage = computed(() => {
         </template>
         <template #recovery>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="recovery"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="recovery"
@@ -591,6 +603,10 @@ const statusMessage = computed(() => {
         </template>
         <template #teams>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="teams"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="teams"
@@ -607,6 +623,10 @@ const statusMessage = computed(() => {
         </template>
         <template #staff>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="staff"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="staff"
@@ -623,6 +643,10 @@ const statusMessage = computed(() => {
         </template>
         <template #contacts>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="contacts"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="contacts"
@@ -639,6 +663,10 @@ const statusMessage = computed(() => {
         </template>
         <template #readiness>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="readiness"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="readiness"
@@ -656,6 +684,10 @@ const statusMessage = computed(() => {
         </template>
         <template #document>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="document"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="document"
@@ -681,6 +713,10 @@ const statusMessage = computed(() => {
             v-if="condition"
             class="mt-4 space-y-6"
           >
+            <BcpTabMissing
+              :plan="displayPlan"
+              :tab="condition.code"
+            />
             <BcpTabComments
               :plan="displayPlan"
               :tab="condition.code"
