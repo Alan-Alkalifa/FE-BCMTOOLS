@@ -443,3 +443,26 @@ test('the crisis teams link asks before dropping summary edits', async ({ page }
   await page.getByRole('button', { name: 'Change in Crisis teams' }).click()
   await expect(page.getByText('Discard unsaved changes?')).toBeVisible()
 })
+
+const RETURNED = {
+  in_revision: true,
+  revision_state: 'need_revision' as const,
+  last_rejection: { step_code: 'head_of', title: 'Approval by: Head of terkait', by: 'Rina Head', note: 'Lengkapi Kondisi 2', at: '2026-12-01T03:00:00Z' },
+}
+
+test('a returned BCP says who returned it and why', async ({ page }) => {
+  await mockBcp(page, { plan: bcpPlan(RETURNED) })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByText('Returned for changes by Rina Head', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('Reason: Lengkapi Kondisi 2')).toBeVisible()
+  await expect(page.getByText('submit for approval again', { exact: false })).toBeVisible()
+  await expect(page.getByText('Need revision').first()).toBeVisible()
+})
+
+test('the list marks a returned BCP as need revision with its next step', async ({ page }) => {
+  await mockBcp(page, { drafts: [{ ...bcpSummary(bcpPlan(RETURNED)), revision_state: 'need_revision', next_step: 'Revise as the approver asked' }] })
+  await page.goto('/bcp/manage')
+  const row = page.getByRole('row', { name: /BCP-2026-0001/ })
+  await expect(row.getByText('Need revision')).toBeVisible({ timeout: 30000 })
+  await expect(row.getByText('Revise as the approver asked')).toBeVisible()
+})

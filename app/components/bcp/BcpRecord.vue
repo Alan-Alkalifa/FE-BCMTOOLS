@@ -232,6 +232,22 @@ const statusMessage = computed(() => {
   if (value.status === 'invalid') {
     return { color: 'error' as const, icon: 'i-lucide-octagon-x', title: 'Invalid', description: `${formatSentence(value.invalid_reason ?? 'The Group changed.')} It stays read-only for reference; make a new BCP for the Group from Waiting to start.` }
   }
+  // A draft an approver returned: say who and why here too, not only in Approval and the history.
+  // Approval shows it in BcpDecisionPanel.
+  if (value.status === 'draft' && value.in_revision && props.section !== 'approval') {
+    const rejection = value.last_rejection
+    const by = rejection?.by || rejection?.title || 'an approver'
+    const when = rejection?.at ? ` on ${formatDateTime(rejection.at)}` : ''
+    const next = value.permissions.can_edit
+      ? 'Change what it asks, save, then submit for approval again.'
+      : 'Only the Group\'s BCM coordinator and alternate, or BCM Admin, can change it.'
+    return {
+      color: value.revision_state === 'in_revision' ? 'warning' as const : 'error' as const,
+      icon: 'i-lucide-undo-2',
+      title: `Returned for changes by ${by}${when}`,
+      description: [rejection?.note ? `Reason: ${rejection.note}` : null, next].filter(Boolean).join('\n'),
+    }
+  }
   if (value.status === 'draft' && !value.permissions.can_edit) {
     return { color: 'neutral' as const, icon: 'i-lucide-eye', title: 'Read-only', description: 'Only the Group\'s BCM coordinator and alternate, or BCM Admin, can change this BCP.' }
   }
@@ -254,7 +270,7 @@ const statusMessage = computed(() => {
       <StatusBadge
         v-if="plan"
         :scale="bcpStatus"
-        :value="plan.status"
+        :value="bcpStatusKey(plan)"
       />
       <UButton
         v-if="plan && can('admin.audit.view')"
@@ -360,6 +376,7 @@ const statusMessage = computed(() => {
         :icon="statusMessage.icon"
         :title="statusMessage.title"
         :description="statusMessage.description"
+        :ui="{ description: 'whitespace-pre-line' }"
       />
       <UAlert
         v-if="displayPlan.no_longer_required"

@@ -1,5 +1,5 @@
 /** BCP › Manage: the drafts, the Groups waiting to start, and one BCP saved tab by tab. */
-import type { BcpStatus } from '~/utils/bcp-sections'
+import type { BcpRevisionState, BcpStatus } from '~/utils/bcp-sections'
 
 export interface BcpPlanSummary {
   id: number
@@ -14,6 +14,8 @@ export interface BcpPlanSummary {
   coordinator: string | null
   config_code: string
   next_step: string
+  /** A draft an approver returned for changes (optional until that backend is in PROD). */
+  revision_state?: BcpRevisionState | null
   /** The Group's latest final BIA has no business critical function any more (D39). */
   no_longer_required: boolean
   /** Behind its Group's BIA: a newer final BIA or a changed RTO (D64). */
@@ -176,6 +178,8 @@ export interface BcpPlan {
   comments?: BcpCommentRow[]
   thresholds?: { reminder_days: number, escalation_days: number }
   in_revision: boolean
+  /** Need revision (unchanged since it was returned) or In revision; optional until that backend is in PROD. */
+  revision_state?: BcpRevisionState | null
   last_rejection: { step_code: string, title: string, by: string | null, note: string | null, at: string | null } | null
   signoffs: BcpSignoff[]
   pending_step: string | null

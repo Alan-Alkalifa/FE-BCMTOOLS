@@ -336,7 +336,7 @@ async function create(item: BcpEligible) {
             <div class="flex flex-wrap items-center gap-1">
               <StatusBadge
                 :scale="bcpStatus"
-                :value="row.original.status"
+                :value="bcpStatusKey(row.original)"
                 size="sm"
               />
               <UBadge
@@ -384,7 +384,7 @@ async function create(item: BcpEligible) {
           <template #next_step-cell="{ row }">
             <span
               class="text-sm"
-              :class="row.original.needs_sync ? 'text-warning' : 'text-muted'"
+              :class="row.original.needs_sync || row.original.revision_state ? 'text-warning' : 'text-muted'"
             >{{ row.original.next_step }}</span>
           </template>
           <template #updated_at-cell="{ row }">
