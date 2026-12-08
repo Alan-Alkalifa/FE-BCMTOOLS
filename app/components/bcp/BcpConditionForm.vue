@@ -372,7 +372,7 @@ async function submit() {
                   label="Required for business critical"
                 />
                 <!-- The systems columns are typed by the unit; the BIA's applications are the
-                     starting point, so they are shown beside them (D84 follow-up of the e2e run). -->
+                     starting point, so they are shown beside them (D88 follow-up of the e2e run). -->
                 <p
                   v-if="fn.apps.length"
                   class="mt-1 text-xs text-muted"
