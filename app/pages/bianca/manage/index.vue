@@ -10,15 +10,18 @@ const router = useRouter()
 const perPage = useRowsPerPage()
 
 /**
- * Manage is for drafts (including the ones returned for changes): yours, and your Group's to read.
+ * Manage is for drafts (including the ones returned for changes): yours, and your Group's to read,
+ * with the ones an organization change made invalid (D19), kept read-only for reference.
  * Submitted BIAs live in Approval and Monitoring. Filters and the sort are in the address.
  */
 const { query: sortQuery, header: sortable } = useTableSort(['updated_at'])
 const pick = <T extends string>(value: unknown, allowed: readonly T[]) =>
   (typeof value === 'string' && (allowed as readonly string[]).includes(value) ? value as T : undefined)
+const invalidOnly = computed(() => route.query.state === 'invalid')
 const query = computed<BiancaListQuery>(() => ({
   q: typeof route.query.q === 'string' && route.query.q.trim() ? route.query.q.trim() : undefined,
-  status: 'draft',
+  status: invalidOnly.value ? 'invalid' : 'draft',
+  include: invalidOnly.value || route.query.state === 'returned' ? undefined : 'invalid',
   scope: 'manage',
   role: pick(route.query.role, ['owner', 'group'] as const),
   state: pick(route.query.state, ['new', 'renewal', 'returned'] as const),
@@ -63,6 +66,7 @@ const stateItems = [
   { label: 'New', value: 'new' },
   { label: 'Renewals', value: 'renewal' },
   { label: 'Returned for changes', value: 'returned' },
+  { label: 'Invalid (organization change)', value: 'invalid' },
 ]
 const inputItems = [
   { label: 'Web and Excel', value: 'all' },
@@ -130,7 +134,7 @@ function onImported(assessment: { id: number }) {
   <AppPage
     title="Manage BIA"
     icon="i-lucide-list-checks"
-    description="Your BIA drafts and your Group's (to read), until they are submitted. Submitted and final BIAs are in Monitoring; the ones you sign off are in Approval."
+    description="Your BIA drafts and your Group's (to read), until they are submitted, and the ones an organization change made invalid. Submitted and final BIAs are in Monitoring; the ones you sign off are in Approval."
     :crumbs="[{ label: 'BIANCA' }, { label: 'Manage' }]"
   >
     <template #actions>

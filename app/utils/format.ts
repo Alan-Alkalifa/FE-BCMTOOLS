@@ -63,3 +63,9 @@ export function formatPercent(value: number | null | undefined, maximumFractionD
     ? null
     : new Intl.NumberFormat(LOCALE, { style: 'percent', maximumFractionDigits }).format(value)
 }
+
+/** Ends a line from the backend with a full stop, so another sentence can follow it. */
+export function formatSentence(text: string) {
+  const trimmed = text.trim()
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
+}

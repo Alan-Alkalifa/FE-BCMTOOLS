@@ -38,7 +38,7 @@ async function onPicked(event: Event) {
   error.value = null
   try {
     emit('changed', await bcpApi.uploadAttachment(props.plan.id, file))
-    toast.add({ title: 'Attachment uploaded', color: 'success', icon: 'i-lucide-paperclip' })
+    toast.add({ title: 'Supporting document uploaded', color: 'success', icon: 'i-lucide-paperclip' })
   } catch (failure) {
     error.value = bcpErrorText(failure)
   } finally {
@@ -47,7 +47,7 @@ async function onPicked(event: Event) {
 }
 async function remove() {
   if (!await confirm({
-    title: 'Remove the attachment?',
+    title: 'Remove the supporting document?',
     description: 'The file is taken off this BCP. You can upload another one any time.',
     confirmLabel: 'Remove',
     destructive: true,
@@ -68,10 +68,10 @@ async function remove() {
   <UCard>
     <template #header>
       <h2 class="font-semibold text-highlighted">
-        Attachment
+        Supporting document
       </h2>
       <p class="mt-1 text-sm text-muted">
-        Optional: the BCP appendix document, Word (.docx) or PDF, 10 MB at most.
+        Optional: one extra Word (.docx) or PDF file, 10 MB at most, such as an SOP or a logbook. The template's lampiran are filled in the tabs, not here.
       </p>
     </template>
     <input
@@ -79,7 +79,7 @@ async function remove() {
       type="file"
       :accept="ACCEPT"
       class="hidden"
-      aria-label="BCP attachment file"
+      aria-label="Supporting document file"
       @change="onPicked"
     >
     <div
@@ -117,7 +117,7 @@ async function remove() {
           variant="ghost"
           size="sm"
           icon="i-lucide-trash-2"
-          aria-label="Remove the attachment"
+          aria-label="Remove the supporting document"
           :disabled="busy"
           @click="remove"
         />
@@ -131,11 +131,11 @@ async function remove() {
         color="neutral"
         variant="outline"
         icon="i-lucide-upload"
-        label="Upload attachment"
+        label="Upload supporting document"
         :loading="busy"
         @click="pick"
       />
-      <span class="text-sm text-muted">No attachment yet.</span>
+      <span class="text-sm text-muted">No supporting document yet.</span>
     </div>
     <p
       v-else
