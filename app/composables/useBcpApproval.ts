@@ -239,21 +239,23 @@ export function refreshBcpApprovalCaches(skipPlanId?: number) {
   ])
 }
 
+export type BcpBoardActionResult = BcpPlan & { email_sent?: boolean }
+
 export const bcpApprovalApi = {
   approve(id: number, note: string | null) {
-    return $fetch<BcpPlan>(`/api/bcp/plans/${id}/approve`, {
+    return $fetch<BcpBoardActionResult>(`/api/bcp/plans/${id}/approve`, {
       method: 'POST',
       body: { note },
     })
   },
   reject(id: number, note: string) {
-    return $fetch<BcpPlan>(`/api/bcp/plans/${id}/reject`, {
+    return $fetch<BcpBoardActionResult>(`/api/bcp/plans/${id}/reject`, {
       method: 'POST',
       body: { note },
     })
   },
   reassign(id: number, user_id: number, reason: string, step_code?: string) {
-    return $fetch<BcpPlan>(`/api/bcp/plans/${id}/reassign`, {
+    return $fetch<BcpBoardActionResult>(`/api/bcp/plans/${id}/reassign`, {
       method: 'POST',
       body: { user_id, reason, ...(step_code ? { step_code } : {}) },
     })
@@ -262,7 +264,7 @@ export const bcpApprovalApi = {
     const body = new FormData()
     body.set('reason', reason)
     body.set('file', file)
-    return $fetch<BcpPlan>(`/api/bcp/plans/${id}/approve-on-behalf`, {
+    return $fetch<BcpBoardActionResult>(`/api/bcp/plans/${id}/approve-on-behalf`, {
       method: 'POST',
       body,
     })

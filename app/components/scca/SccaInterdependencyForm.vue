@@ -211,9 +211,30 @@ function payload(rows: FormRow[]) {
   }) as unknown as SccaInterdependency)
 }
 
-function rowGaps(row: FormRow) {
-  const text = interdependencyGap(row, committedRto.value, config.value)
-  return text ? text.split(/(?<=\.)\s+/).filter(Boolean) : []
+/** The automatic gaps of a row: "needs a workaround" under the Workaround field, the rest in
+ *  the Gaps column. */
+function rowGaps(row: FormRow, field: SccaInterdependencyGap['field']) {
+  return interdependencyGapItems(row, committedRto.value, config.value)
+    .filter((gap) => gap.field === field)
+    .map((gap) => gap.message)
+}
+
+// Fixed minimum widths so no header wraps at 1440 px and the columns line up (PRD 8 Dec 2026).
+const COL = {
+  no: 'min-w-[3rem] w-12',
+  name: 'min-w-[14rem]',
+  code: 'min-w-[8rem]',
+  ref: 'min-w-[10rem]',
+  finalDate: 'min-w-[8rem]',
+  category: 'min-w-[9rem]',
+  rto: 'min-w-[7rem]',
+  rpo: 'min-w-[8rem]',
+  drCapacity: 'min-w-[7rem]',
+  mode: 'min-w-[10rem]',
+  dependency: 'min-w-[9rem]',
+  workaround: 'min-w-[16rem]',
+  gaps: 'min-w-[18rem]',
+  remove: 'min-w-[3rem]',
 }
 
 // The Save button sits in the page's top bar and submits this form by its id
@@ -334,46 +355,91 @@ function hourChoices(current: string) {
         v-else
         class="overflow-x-auto"
       >
-        <table class="w-full min-w-[96rem] text-sm">
+        <table class="w-full min-w-[130rem] text-sm">
           <thead>
-            <tr class="bg-muted text-left text-xs font-semibold uppercase tracking-wide text-muted">
-              <th class="sticky left-0 z-10 w-12 bg-muted px-3 py-2">
+            <tr class="bg-muted text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-muted">
+              <th
+                class="sticky left-0 z-10 bg-muted px-3 py-2"
+                :class="COL.no"
+              >
                 No.
               </th>
-              <th class="sticky left-12 z-10 bg-muted px-3 py-2">
+              <th
+                class="sticky left-12 z-10 bg-muted px-3 py-2"
+                :class="COL.name"
+              >
                 Application name <span class="text-error">*</span>
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.code"
+              >
                 Application code
               </th>
-              <th class="px-3 py-2">
-                SCCA ref
+              <th
+                class="px-3 py-2"
+                :class="COL.ref"
+              >
+                SCCA REF. NO.
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.finalDate"
+              >
+                Final date
+              </th>
+              <th
+                class="px-3 py-2"
+                :class="COL.category"
+              >
                 Category <span class="text-error">*</span>
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.rto"
+              >
                 RTO (hours) <span class="text-error">*</span>
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.rpo"
+              >
                 RPO <span class="text-error">*</span>
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.drCapacity"
+              >
                 DR capacity (%) <span class="text-error">*</span>
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.mode"
+              >
                 Processing mode <span class="text-error">*</span>
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.dependency"
+              >
                 Dependency <span class="text-error">*</span>
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.workaround"
+              >
                 Workaround
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.gaps"
+              >
                 Gaps
               </th>
-              <th class="px-3 py-2">
+              <th
+                class="px-3 py-2"
+                :class="COL.remove"
+              >
                 <span class="sr-only">Remove</span>
               </th>
             </tr>
@@ -383,10 +449,16 @@ function hourChoices(current: string) {
               v-for="(row, index) in state[group.value]"
               :key="`${group.value}-${index}`"
             >
-              <td class="sticky left-0 z-10 bg-default px-3 py-2 align-top tabular-nums text-muted">
+              <td
+                class="sticky left-0 z-10 bg-default px-3 py-2 align-top tabular-nums text-muted"
+                :class="COL.no"
+              >
                 {{ index + 1 }}
               </td>
-              <td class="sticky left-12 z-10 min-w-56 bg-default px-3 py-2 align-top">
+              <td
+                class="sticky left-12 z-10 bg-default px-3 py-2 align-top"
+                :class="COL.name"
+              >
                 <p class="font-medium">
                   {{ row.system_name }}
                 </p>
@@ -402,7 +474,10 @@ function hourChoices(current: string) {
                   {{ sourceNote(row) }}
                 </p>
               </td>
-              <td class="px-3 py-2 align-top tabular-nums">
+              <td
+                class="px-3 py-2 align-top tabular-nums"
+                :class="COL.code"
+              >
                 <span v-if="row.application_code">{{ row.application_code }}</span>
                 <template v-else>
                   <span class="text-muted">—</span>
@@ -411,7 +486,10 @@ function hourChoices(current: string) {
                   </p>
                 </template>
               </td>
-              <td class="min-w-40 px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top whitespace-nowrap"
+                :class="COL.ref"
+              >
                 <template v-if="row.source?.ref_no">
                   <NuxtLink
                     v-if="row.source.id"
@@ -429,19 +507,26 @@ function hourChoices(current: string) {
                     v-else
                     class="font-medium"
                   >{{ row.source.ref_no }}</span>
-                  <p
-                    v-if="row.source.finalised_at"
-                    class="text-xs text-muted"
-                  >
-                    Final {{ formatDate(row.source.finalised_at) }}
-                  </p>
                 </template>
                 <span
                   v-else
                   class="text-muted"
                 >—</span>
               </td>
-              <td class="px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top tabular-nums whitespace-nowrap"
+                :class="COL.finalDate"
+              >
+                <span v-if="row.source?.ref_no && row.source.finalised_at">{{ formatDate(row.source.finalised_at) }}</span>
+                <span
+                  v-else
+                  class="text-muted"
+                >—</span>
+              </td>
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.category"
+              >
                 <StatusBadge
                   v-if="fixed(row, 'criticality_category')"
                   :scale="sccaCategory"
@@ -454,14 +539,17 @@ function hourChoices(current: string) {
                   :items="categoryItems"
                   value-key="value"
                   label-key="label"
-                  class="min-w-40"
+                  class="w-full"
                   placeholder="—"
                   :color="invalid(row, 'criticality_category') ? 'error' : undefined"
                   :highlight="invalid(row, 'criticality_category')"
                   :aria-label="`Category ${index + 1}`"
                 />
               </td>
-              <td class="px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.rto"
+              >
                 <span
                   v-if="fixed(row, 'rto')"
                   class="tabular-nums"
@@ -472,14 +560,17 @@ function hourChoices(current: string) {
                   :items="hourChoices(row.rto)"
                   value-key="value"
                   label-key="label"
-                  class="min-w-28"
+                  class="w-full"
                   placeholder="—"
                   :color="invalid(row, 'rto') ? 'error' : undefined"
                   :highlight="invalid(row, 'rto')"
                   :aria-label="`RTO (hours) ${index + 1}`"
                 />
               </td>
-              <td class="px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.rpo"
+              >
                 <span v-if="fixed(row, 'rpo')">{{ sccaListLabel(config, 'rpo', row.rpo) || row.rpo }}</span>
                 <USelect
                   v-else
@@ -487,14 +578,17 @@ function hourChoices(current: string) {
                   :items="choices('rpo', row.rpo, SCCA_RPO_OPTIONS)"
                   value-key="value"
                   label-key="label"
-                  class="min-w-24"
+                  class="w-full"
                   placeholder="—"
                   :color="invalid(row, 'rpo') ? 'error' : undefined"
                   :highlight="invalid(row, 'rpo')"
                   :aria-label="`RPO ${index + 1}`"
                 />
               </td>
-              <td class="px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.drCapacity"
+              >
                 <span
                   v-if="fixed(row, 'dr_capacity')"
                   class="tabular-nums"
@@ -506,47 +600,64 @@ function hourChoices(current: string) {
                   min="0"
                   max="100"
                   step="0.1"
-                  class="min-w-24"
+                  class="w-full"
                   :color="invalid(row, 'dr_capacity') ? 'error' : undefined"
                   :highlight="invalid(row, 'dr_capacity')"
                   :aria-label="`DR capacity (%) ${index + 1}`"
                   @update:model-value="setCapacity(row, $event)"
                 />
               </td>
-              <td class="px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.mode"
+              >
                 <USelect
                   v-model="row.processing_mode"
                   :items="choices('processing_mode', row.processing_mode, ['Online', 'Batch'])"
                   value-key="value"
                   label-key="label"
-                  class="min-w-28"
+                  class="w-full"
                   placeholder="—"
                   :color="invalid(row, 'processing_mode') ? 'error' : undefined"
                   :highlight="invalid(row, 'processing_mode')"
                   :aria-label="`Processing mode ${index + 1}`"
                 />
               </td>
-              <td class="px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.dependency"
+              >
                 <USelect
                   v-model="row.dependency"
                   :items="choices('dependency', row.dependency, SCCA_DEPENDENCIES)"
                   value-key="value"
                   label-key="label"
-                  class="min-w-28"
+                  class="w-full"
                   placeholder="—"
                   :color="invalid(row, 'dependency') ? 'error' : undefined"
                   :highlight="invalid(row, 'dependency')"
                   :aria-label="`Dependency ${index + 1}`"
                 />
               </td>
-              <td class="min-w-64 px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.workaround"
+              >
                 <UTextarea
                   v-model="row.workaround"
                   :maxlength="TEXT_LIMITS.long"
                   :rows="2"
                   autoresize
-                  class="w-full min-w-64"
+                  class="w-full"
+                  :color="rowGaps(row, 'workaround').length ? 'warning' : undefined"
+                  :highlight="rowGaps(row, 'workaround').length > 0"
                   :aria-label="`Workaround ${index + 1}`"
+                  :aria-describedby="rowGaps(row, 'workaround').length ? `${group.value}-${index}-workaround-gap` : undefined"
+                />
+                <SccaGapList
+                  :id="`${group.value}-${index}-workaround-gap`"
+                  class="mt-1"
+                  :items="rowGaps(row, 'workaround')"
                 />
                 <FieldCount
                   class="mt-1 block text-right text-xs"
@@ -554,14 +665,17 @@ function hourChoices(current: string) {
                   :max="TEXT_LIMITS.long"
                 />
               </td>
-              <td class="min-w-72 px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.gaps"
+              >
                 <UTextarea
                   v-model="row.gaps_note"
                   :maxlength="TEXT_LIMITS.long"
                   :rows="2"
                   autoresize
                   placeholder="Other gaps (optional)"
-                  class="w-full min-w-72"
+                  class="w-full"
                   :aria-label="`Gap notes ${index + 1}`"
                 />
                 <FieldCount
@@ -569,23 +683,12 @@ function hourChoices(current: string) {
                   :value="row.gaps_note"
                   :max="TEXT_LIMITS.long"
                 />
-                <ul
-                  v-if="rowGaps(row).length"
-                  class="mt-2 space-y-1"
+                <SccaGapList
+                  v-if="rowGaps(row, 'gaps').length"
+                  class="mt-2"
+                  :items="rowGaps(row, 'gaps')"
                   :aria-label="`Automatic gaps ${index + 1}`"
-                >
-                  <li
-                    v-for="gap in rowGaps(row)"
-                    :key="gap"
-                    class="flex items-start gap-1.5 text-xs text-warning"
-                  >
-                    <UIcon
-                      name="i-lucide-triangle-alert"
-                      class="mt-0.5 size-3.5 shrink-0"
-                    />
-                    {{ gap }}
-                  </li>
-                </ul>
+                />
                 <p
                   v-else
                   class="mt-2 text-xs text-muted"
@@ -593,7 +696,10 @@ function hourChoices(current: string) {
                   No automatic gap.
                 </p>
               </td>
-              <td class="px-3 py-2 align-top">
+              <td
+                class="px-3 py-2 align-top"
+                :class="COL.remove"
+              >
                 <UButton
                   color="error"
                   variant="ghost"

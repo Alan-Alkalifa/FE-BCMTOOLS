@@ -7,9 +7,46 @@ definePageMeta({ permission: 'bianca.access' })
 
 const route = useRoute()
 const router = useRouter()
-const id = computed(() => Number(route.params.id) || 1)
+const { can } = useAuth()
+const toast = useToast()
+const confirm = useConfirm()
+const id = computed(() => {
+  const parsed = Number(route.params.id)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 0
+})
 const { data: detail, status, error, refresh } = useBiaAssessmentDetail(id)
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !detail.value)
+const startingRenewal = ref(false)
+async function startRenewal() {
+  if (!detail.value || startingRenewal.value) return
+  const ok = await confirm({
+    title: 'Start annual renewal?',
+    description: `Creates a new Draft BIA copied from ${detail.value.ref_no}, ready to review and submit in Manage.`,
+    confirmLabel: 'Start renewal',
+  })
+  if (!ok) return
+  startingRenewal.value = true
+  try {
+    const draft = await biancaApi.renew(detail.value.id)
+    await refreshNuxtData()
+    toast.add({
+      title: 'Renewal draft created',
+      description: `${draft.ref_no ?? `#${draft.id}`} is open in Manage.`,
+      color: 'success',
+      icon: 'i-lucide-file-plus-2',
+    })
+    await navigateTo(biaPath('manage', draft.id))
+  } catch (err) {
+    toast.add({
+      title: 'Could not start renewal',
+      description: apiErrorMessage(err),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  } finally {
+    startingRenewal.value = false
+  }
+}
 
 type DetailTab = 'sign' | 'ra' | 'functions' | 'appendix' | 'approval'
 const FUNCTION_PARTS = ['impact', 'dependencies', 'recovery', 'timings'] as const
@@ -906,7 +943,11 @@ const highestCategoryTooltip = computed(() => {
     variant="subtle"
     icon="i-lucide-circle-alert"
     title="Could not load BIA"
-    :description="error ? apiErrorMessage(error) : 'BIA assessment not found.'"
+    :description="error?.statusCode === 403
+      ? 'You do not have access to inspect this BIA.'
+      : error?.statusCode === 404
+        ? 'BIA assessment not found.'
+        : (error ? apiErrorMessage(error) : 'BIA assessment not found.')"
   >
     <template #actions>
       <UButton
@@ -933,7 +974,7 @@ const highestCategoryTooltip = computed(() => {
   >
     <template #actions>
       <UButton
-        :to="`/bianca/report/${detail.id}`"
+        :to="{ path: `/bianca/report/${detail.id}`, query: { from: 'monitoring', origin: origin } }"
         color="neutral"
         variant="outline"
         icon="i-lucide-file-text"
@@ -1002,6 +1043,33 @@ const highestCategoryTooltip = computed(() => {
         </div>
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <UButton
+          v-if="detail.status === 'in_signoff' && (detail.can_decide || can('bianca.approval.manage'))"
+          :to="biancaApprovalPath(detail.id)"
+          size="xs"
+          icon="i-lucide-badge-check"
+          :label="detail.can_decide ? 'Decide in Approval' : 'Open in Approval'"
+        />
+        <UButton
+          v-if="detail.can_renew"
+          size="xs"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-refresh-cw"
+          label="Start renewal"
+          :loading="startingRenewal"
+          :disabled="startingRenewal"
+          @click="startRenewal"
+        />
+        <UButton
+          v-else-if="detail.open_renewal"
+          :to="{ path: `/bianca/monitoring/${detail.open_renewal.id}`, query: origin ? { from: origin } : undefined }"
+          size="xs"
+          color="neutral"
+          variant="subtle"
+          icon="i-lucide-arrow-up-right"
+          :label="`Renewal: ${detail.open_renewal.ref_no}`"
+        />
         <UButton
           v-if="detail.can_edit"
           :to="biaPath('manage', detail.id)"

@@ -26,7 +26,7 @@ function text(name: string) {
 
 const directorateName = computed(() => text('name') ?? '')
 const sort = computed<BiaDirectorateSort>(() => {
-  const s = text('sort')
+  const s = text('dir_sort') ?? text('sort')
   return s === 'name' || s === 'groups' ? s : 'urgent'
 })
 const attentionOnly = computed(() => text('attention_only') === '1')
@@ -78,7 +78,7 @@ const backToList = computed(() => ({
   path: '/bianca/monitoring',
   query: {
     tab: 'register',
-    sort: sort.value === 'urgent' ? undefined : sort.value,
+    dir_sort: sort.value === 'urgent' ? undefined : sort.value,
     attention_only: attentionOnly.value ? '1' : undefined,
     state: filters.value.state,
     category: filters.value.category,
@@ -114,13 +114,17 @@ onBeforeUnmount(() => clearTimeout(searchTimer))
 
 const stateItems = [
   { label: 'Any status', value: '__all__' },
+  { label: 'Approved / Final coverage', value: 'approved' },
   { label: 'Final: Full Approved', value: 'full_approved' },
   { label: 'In Renewal: All', value: 'in_renewal' },
+  { label: 'In Renewal: Due soon (≤30d)', value: 'due_soon' },
   { label: 'In Renewal: Due in 90 days', value: 'due_90' },
   { label: 'In Renewal: Due in 60 days', value: 'due_60' },
   { label: 'In Renewal: Due in 30 days', value: 'due_30' },
   { label: 'In Renewal: Overdue', value: 'overdue' },
+  { label: 'Open (Draft & In Approval)', value: 'open' },
   { label: 'Draft: Waiting for Submission Task', value: 'waiting_submission' },
+  { label: 'Draft: Returned', value: 'returned' },
   { label: 'Draft: Need Revision', value: 'need_revision' },
   { label: 'Draft: In Revision', value: 'in_revision' },
   { label: 'In Approval: Waiting for Approval', value: 'waiting_approval' },
@@ -307,12 +311,15 @@ async function runRemindRenewal(sourceIds: number[], label: string, key: string)
   busyActionKey.value = key
   try {
     const result = await biaRemindRenewals(sourceIds)
-    const sent = result.reminded.length
+    const sent = result.reminded.filter((r) => r.sent !== false).length
+    const failed = result.reminded.filter((r) => r.sent === false).length
     toast.add({
-      title: sent ? `Sent ${plural(sent, 'renewal reminder')}` : 'No reminder sent',
-      description: sent ? 'The group coordinators have been emailed.' : result.skipped[0]?.reason,
-      color: sent ? 'success' : 'warning',
-      icon: 'i-lucide-bell-ring',
+      title: failed ? `Sent ${sent}, failed ${failed}` : sent ? `Sent ${plural(sent, 'renewal reminder')}` : 'No reminder sent',
+      description: failed
+        ? 'Check Audit log > Email outbox if SMTP is off or missing.'
+        : sent ? 'The group coordinators have been emailed.' : result.skipped[0]?.reason,
+      color: sent && !failed ? 'success' : 'warning',
+      icon: sent && !failed ? 'i-lucide-bell-ring' : 'i-lucide-circle-alert',
     })
     await detail.refresh()
   } catch (err) {
@@ -333,12 +340,15 @@ async function runRemindApproval(biaIds: number[], label: string, key: string) {
   busyActionKey.value = key
   try {
     const result = await biaRemindBottlenecks(biaIds)
-    const sent = result.reminded.length
+    const sent = result.reminded.filter((r) => r.sent !== false).length
+    const failed = result.reminded.filter((r) => r.sent === false).length
     toast.add({
-      title: sent ? `Sent ${plural(sent, 'approval reminder')}` : 'No reminder sent',
-      description: sent ? 'The waiting signers have been emailed.' : result.skipped[0]?.reason,
-      color: sent ? 'success' : 'warning',
-      icon: 'i-lucide-bell-ring',
+      title: failed ? `Sent ${sent}, failed ${failed}` : sent ? `Sent ${plural(sent, 'approval reminder')}` : 'No reminder sent',
+      description: failed
+        ? 'Check Audit log > Email outbox if SMTP is off or missing.'
+        : sent ? 'The waiting signers have been emailed.' : result.skipped[0]?.reason,
+      color: sent && !failed ? 'success' : 'warning',
+      icon: sent && !failed ? 'i-lucide-bell-ring' : 'i-lucide-circle-alert',
     })
     await detail.refresh()
   } catch (err) {
@@ -914,6 +924,7 @@ const summary = computed(() => detail.data.value?.summary)
                   :rows="sub.groups"
                   :picked-ids="pickedIdSet"
                   :show-directorate-column="false"
+                  :sortable="false"
                   origin="directorate"
                   @pick="pickRow"
                   @pick-all="pickMany"

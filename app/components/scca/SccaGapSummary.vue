@@ -14,6 +14,10 @@ const props = withDefaults(defineProps<{
 
 const route = useRoute()
 const config = useSccaConfigContext()
+// The gap check reads the saved SCCA; the tab being edited shows its own gaps from what is on
+// screen. With unsaved changes, say that saving updates this list.
+const dirty = useSccaDirty()
+const unsaved = computed(() => props.assessment.status === 'draft' && !!dirty?.value)
 
 const missing = computed(() => sccaMissing(props.assessment, config.value))
 const gaps = computed(() => sccaGaps(props.assessment, config.value, props.standards))
@@ -99,19 +103,26 @@ function tabLink(tab: SccaCheckTab) {
                 {{ tab.label }}
               </NuxtLink>
             </dt>
-            <dd>
-              <ul class="list-disc space-y-0.5 pl-5 text-muted">
-                <li
-                  v-for="item in gaps[tab.value]"
-                  :key="item"
-                >
-                  {{ item }}
-                </li>
-              </ul>
+            <dd class="mt-1">
+              <SccaGapList
+                :items="gaps[tab.value]"
+                size="sm"
+              />
             </dd>
           </div>
         </template>
       </dl>
+      <p
+        v-if="unsaved"
+        class="mt-2 flex items-center gap-1.5 text-xs text-muted"
+      >
+        <UIcon
+          name="i-lucide-save"
+          class="size-3.5"
+          aria-hidden="true"
+        />
+        Save to update: the gap check shows the saved SCCA, not what is on screen.
+      </p>
       <p
         v-if="gapCount && assessment.status === 'draft'"
         class="mt-2 text-xs text-muted"

@@ -171,7 +171,6 @@ export function assessment(overrides: Record<string, unknown> = {}) {
     application_name: 'CC Omni Channel',
     application_description: 'Omni channel',
     assessment_reason: 'new_application',
-    planned_go_live: '2027-06-30',
     assessment_date: '2026-03-01',
     due_date: '2028-03-01',
     application_owner: 'BCM - Test User',
@@ -289,8 +288,11 @@ export const LIST = {
       final_category: null,
       is_complete: false,
       status: 'draft',
-      // A signer rejected it: In revision until it is resubmitted.
-      in_revision: true,
+      // A signer rejected it and nobody changed it since: Need revision (In revision once a
+      // change is saved), until it is resubmitted.
+      revision_state: 'need_revision',
+      need_revision: true,
+      in_revision: false,
       pending_role: null,
       pending_step: null,
       waiting_for_me: false,
@@ -518,13 +520,18 @@ const MONITOR_REF = (id: number, ref: string, status: string, extra: Record<stri
 })
 
 export const OVERVIEW = {
-  cards: { applications_assessed: 12, in_approval: 3, drafts: 2, overdue_renewals: 1, due_in_90_days: 4, stuck_approvals: 1 },
+  cards: {
+    drafts: 4, waiting_submission: 2, need_revision: 1, in_revision: 1,
+    in_approval: 3, escalated: 1,
+    overdue: 1, due_30: 1, due_90: 3,
+    active: 12,
+  },
   by_category: [
-    { category: 'Critical', applications: 4 },
-    { category: 'Very Important', applications: 3 },
-    { category: 'Important', applications: 3 },
-    { category: 'Necessary', applications: 1 },
-    { category: 'Other', applications: 1 },
+    { category: 'Critical', label: 'Critical', applications: 4 },
+    { category: 'Very Important', label: 'Very Important', applications: 3 },
+    { category: 'Important', label: 'Important', applications: 3 },
+    { category: 'Necessary', label: 'Necessary', applications: 1 },
+    { category: 'Other', label: 'Other', applications: 1 },
   ],
   finalised_per_month: [
     { month: '2026-05', sccas: 1 },
@@ -670,7 +677,7 @@ export async function mockSccaWorkflow(page_: Page, rows: { inbox?: unknown[], u
     if (path.endsWith('/monitoring/overview')) return route.fulfill({ json: OVERVIEW })
     if (path.endsWith('/monitoring/departments')) return route.fulfill({ json: { items: ['Branch', 'DBCC', 'Payments'] } })
     if (path.endsWith('/monitoring/org-values')) {
-      return route.fulfill({ json: { directorates: ['Consumer & Emerging Business Banking', 'Operations, Technology, Analytics & AI'], sub_directorates: ['Information Technology'], divisions: ['IT Application'], departments: ['Branch', 'DBCC', 'Payments'] } })
+      return route.fulfill({ json: { categories: [{ code: 'Critical', label: 'Critical' }, { code: 'Very Important', label: 'Very Important' }, { code: 'Important', label: 'Important' }, { code: 'Necessary', label: 'Necessary' }, { code: 'Other', label: 'Other (not critical)' }], directorates: ['Consumer & Emerging Business Banking', 'Operations, Technology, Analytics & AI'], sub_directorates: ['Information Technology'], divisions: ['IT Application'], departments: ['Branch', 'DBCC', 'Payments'] } })
     }
     if (path.endsWith('/monitoring/renewals/contributors')) return route.fulfill({ json: { levels: ['D-2'], items: CONTRIBUTORS } })
     if (path.endsWith('/monitoring/renewals/generate')) {

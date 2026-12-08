@@ -49,6 +49,13 @@ const yesNo = [
 ]
 const ownerSignoff = computed(() => settings.value?.acceptance_mode === 'owner_signoff')
 
+/** A placeholder such as "-" is refused at Submit: say so while it is typed. */
+function placeholderError(text: string) {
+  return text.trim() && !sccaMeaningful(text)
+    ? `Write at least ${SCCA_MIN_TEXT} letters or digits; a placeholder such as "-" is not accepted.`
+    : undefined
+}
+
 const categoryLabel = computed(() => (props.category ? sccaCategory[props.category as SccaCategory]?.label ?? props.category : null))
 
 /** Lampiran 8 and 10 side panel: the columns follow the version's standards order. */
@@ -193,6 +200,7 @@ function sameBand(band: { mtd_from_h: number | null }) {
               <UFormField
                 label="Justification"
                 required
+                :error="placeholderError(answers.acceptNote)"
               >
                 <UTextarea
                   v-model="answers.acceptNote"
@@ -213,6 +221,7 @@ function sameBand(band: { mtd_from_h: number | null }) {
                 v-if="!ownerSignoff"
                 label="Accepted by (business owner)"
                 required
+                :error="placeholderError(answers.acceptedBy)"
               >
                 <UInput
                   v-model="answers.acceptedBy"

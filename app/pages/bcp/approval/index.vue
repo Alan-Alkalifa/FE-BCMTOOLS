@@ -55,18 +55,17 @@ const comingTo = (page: number) => ({ query: { ...route.query, coming: page > 1 
 
 // --- My inbox ---------------------------------------------------------------------------------
 
-const { header: sortHeader, query: sortQuery } = useTableSort([
+const { header: sortHeader, query: sortQuery, sorting } = useTableSort([
   'submitted_at',
   'waiting_since',
   'working_days_waiting',
-  'working_days_in_signoff',
   'reminders_sent',
   'escalated_at',
   'critical',
-])
-const { header: comingSortHeader, query: comingSortQuery } = useTableSort(
+], { ariaSort: true })
+const { header: comingSortHeader, query: comingSortQuery, sorting: comingSorting } = useTableSort(
   ['waiting_since', 'working_days_waiting', 'submitted_at'],
-  { prefix: 'coming_', page: 'coming' },
+  { prefix: 'coming_', page: 'coming', ariaSort: true },
 )
 
 const inboxPage = computed(() => (tab.value === 'inbox' ? number('page') : 1))
@@ -96,7 +95,7 @@ const waitingColumns: TableColumn<BcpWaitingItem>[] = [
 const comingColumns: TableColumn<BcpWaitingItem>[] = [
   { id: 'bcp', header: comingSortHeader('BCP', 'ref_no') },
   { accessorKey: 'step_title', header: comingSortHeader('Now at', 'step_title') },
-  { accessorKey: 'signer', header: comingSortHeader('With', 'approver') },
+  { accessorKey: 'signer', header: comingSortHeader('With', 'signer') },
   { accessorKey: 'my_step_title', header: 'My step' },
   { id: 'level', header: comingSortHeader('Status', 'level') },
   { accessorKey: 'working_days_waiting', header: comingSortHeader('Waiting', 'working_days_waiting', true) },
@@ -227,7 +226,7 @@ const approverId = computed<number | null>({
   },
   set: (value) => setQuery({ approver: value ? String(value) : undefined, page: undefined }),
 })
-const thresholds = computed(() => board.data.value?.thresholds ?? inbox.data.value?.thresholds ?? { reminder_days: 3, escalation_days: 7 })
+const thresholds = computed(() => board?.data.value?.thresholds ?? inbox.data.value?.thresholds ?? { reminder_days: 3, escalation_days: 7 })
 const boardLevel = computed<string>({
   get: () => text('level') ?? text('state') ?? 'all',
   set: (value) => setQuery({ level: value === 'all' ? undefined : value, state: undefined, page: undefined }),
@@ -248,22 +247,24 @@ const stepGroupItems = [
   { label: 'Approval by', value: 'approval' },
 ]
 
-const board = useBcpApprovalBoard(computed(() => ({
-  step_group: stepGroup.value === 'all' ? undefined : stepGroup.value,
-  step: boardStep.value === 'all' ? undefined : boardStep.value,
-  directorate: directorate.value === 'all' ? undefined : directorate.value,
-  approver_id: approverId.value,
-  level: boardLevel.value === 'all' ? undefined : boardLevel.value,
-  from: tab.value === 'board' ? text('from') : undefined,
-  to: tab.value === 'board' ? text('to') : undefined,
-  q: tab.value === 'board' ? text('q') : undefined,
-  page: boardPage.value,
-  per_page: perPage.value,
-  ...(tab.value === 'board' ? sortQuery.value : {}),
-})))
+const board = bcm.value
+  ? useBcpApprovalBoard(computed(() => ({
+      step_group: stepGroup.value === 'all' ? undefined : stepGroup.value,
+      step: boardStep.value === 'all' ? undefined : boardStep.value,
+      directorate: directorate.value === 'all' ? undefined : directorate.value,
+      approver_id: approverId.value,
+      level: boardLevel.value === 'all' ? undefined : boardLevel.value,
+      from: tab.value === 'board' ? text('from') : undefined,
+      to: tab.value === 'board' ? text('to') : undefined,
+      q: tab.value === 'board' ? text('q') : undefined,
+      page: boardPage.value,
+      per_page: perPage.value,
+      ...(tab.value === 'board' ? sortQuery.value : {}),
+    })))
+  : null
 
 const boardStepItems = computed(() => {
-  const list = board.data.value?.steps ?? []
+  const list = board?.data.value?.steps ?? []
   const items = list.map((s) => ({ label: s.title, value: s.code }))
   if (boardStep.value !== 'all' && !items.some((s) => s.value === boardStep.value)) {
     items.push({ label: boardStep.value, value: boardStep.value })
@@ -273,9 +274,9 @@ const boardStepItems = computed(() => {
 
 const directorateItems = computed(() => {
   const names = new Set(
-    board.data.value?.directorates?.length
+    board?.data.value?.directorates?.length
       ? board.data.value.directorates
-      : (board.data.value?.items ?? []).map((row) => row.directorate).filter((v): v is string => !!v),
+      : (board?.data.value?.items ?? []).map((row) => row.directorate).filter((v): v is string => !!v),
   )
   if (directorate.value !== 'all') names.add(directorate.value)
   return [{ label: 'All directorates', value: 'all' }, ...[...names].sort().map((n) => ({ label: n, value: n }))]
@@ -307,7 +308,7 @@ const boardColumns: TableColumn<BcpBoardRow>[] = [
   { id: 'actions', header: '', meta: { class: { th: 'w-20', td: 'w-20' } } },
 ]
 
-const boardRows = computed(() => board.data.value?.items ?? [])
+const boardRows = computed(() => board?.data.value?.items ?? [])
 const picked = ref<Set<number>>(new Set())
 watch(boardRows, () => {
   picked.value = new Set()
@@ -440,7 +441,7 @@ function boardActions(row: BcpBoardRow): DropdownMenuItem[] {
 const tabs = computed(() => [
   { label: 'My inbox', value: 'inbox', icon: 'i-lucide-inbox', slot: 'inbox', badge: inbox.data.value?.total || undefined },
   { label: 'My history', value: 'history', icon: 'i-lucide-history', slot: 'history' },
-  ...(bcm.value ? [{ label: 'BCM board', value: 'board', icon: 'i-lucide-shield-check', slot: 'board', badge: board.data.value?.total || undefined }] : []),
+  ...(bcm.value ? [{ label: 'BCM board', value: 'board', icon: 'i-lucide-shield-check', slot: 'board', badge: board?.data.value?.total || undefined }] : []),
 ])
 </script>
 
@@ -485,6 +486,8 @@ const tabs = computed(() => [
             <UTable
               :data="inbox.data.value?.items ?? []"
               :columns="waitingColumns"
+              :sorting="sorting"
+              :sorting-options="SERVER_SORTING"
               :loading="inbox.status.value === 'pending'"
               :ui="{ tbody: '[&>tr]:cursor-pointer [&>tr:hover]:bg-muted/50' }"
               @select="openReview"
@@ -597,6 +600,8 @@ const tabs = computed(() => [
             <UTable
               :data="upcoming.data.value?.items ?? []"
               :columns="comingColumns"
+              :sorting="comingSorting"
+              :sorting-options="SERVER_SORTING"
               :loading="upcoming.status.value === 'pending'"
               :ui="{ tbody: '[&>tr]:cursor-pointer [&>tr:hover]:bg-muted/50' }"
               @select="openReview"
@@ -822,7 +827,7 @@ const tabs = computed(() => [
           <template #header>
             <div class="flex flex-wrap items-center justify-between gap-3">
               <h2 class="font-semibold text-highlighted">
-                Active BCP approvals ({{ board.data.value?.total ?? 0 }})
+                Active BCP approvals ({{ board?.data.value?.total ?? 0 }})
               </h2>
               <div class="flex flex-wrap items-center gap-2">
                 <UButton
@@ -935,7 +940,9 @@ const tabs = computed(() => [
           <UTable
             :data="boardRows"
             :columns="boardColumns"
-            :loading="board.status.value === 'pending'"
+            :sorting="sorting"
+            :sorting-options="SERVER_SORTING"
+            :loading="board?.status.value === 'pending'"
             :ui="{ tbody: '[&>tr]:cursor-pointer [&>tr:hover]:bg-muted/50' }"
             @select="openReview"
           >
@@ -1050,16 +1057,23 @@ const tabs = computed(() => [
               </div>
             </template>
             <template #approver-cell="{ row }">
-              <p v-if="row.original.approver">
+              <p v-if="row.original.approver_id != null">
                 {{ row.original.approver }}
               </p>
-              <UBadge
-                v-else
-                color="warning"
-                variant="subtle"
-                size="sm"
-                label="Unassigned"
-              />
+              <template v-else>
+                <UBadge
+                  color="warning"
+                  variant="subtle"
+                  size="sm"
+                  label="Unassigned"
+                />
+                <p
+                  v-if="row.original.approver"
+                  class="text-xs text-muted"
+                >
+                  {{ row.original.approver }}
+                </p>
+              </template>
               <p
                 v-if="row.original.submitted_by"
                 class="text-xs text-muted"
@@ -1137,7 +1151,7 @@ const tabs = computed(() => [
             v-model:per-page="perPage"
             page-sizes
             :page="boardPage"
-            :total="board.data.value?.total ?? 0"
+            :total="board?.data.value?.total ?? 0"
             :to="pageTo"
             label="BCM board"
           />

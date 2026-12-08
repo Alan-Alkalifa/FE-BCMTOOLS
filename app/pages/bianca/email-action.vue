@@ -173,11 +173,12 @@ const year = new Date().getFullYear()
             :title="result.action === 'approve'
               ? (result.status === 'final' ? `Approved: ${result.ref_no} is now final` : `Approved: ${result.ref_no}`)
               : `Returned for changes: ${result.ref_no}`"
-            :description="result.action === 'approve'
+            :description="(result.action === 'approve'
               ? (result.status === 'final'
                 ? 'Every sign-off step has approved this BIA. The BCM Coordinator has been notified.'
                 : `Forwarded to ${result.next_signer_name ?? 'the next signer'}${result.next_step_title ? ` (${result.next_step_title})` : ''}.`)
-              : 'The BIA has been returned to the BCM Coordinator for revision.'"
+              : 'The BIA has been returned to the BCM Coordinator for revision.')
+              + (result.email_sent === false ? ' (Note: notification email could not be sent automatically.)' : '')"
           />
           <p class="text-sm text-muted">
             This single-use email link is now deactivated. You can close this tab or open BCM Tools to view the full record.
