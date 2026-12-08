@@ -223,7 +223,7 @@ export interface BiancaLookups {
   staff_grades: Record<string, string>
   scores: number[]
   max_functions: number
-  /** The rows a function has in Part 2a / Pt2b of the Excel template (the rest go to its "More" sheets). */
+  /** The rows a function has in Part 2a / Pt2b of the Excel template (an export adds rows for the rest). */
   it_slots: number
   dependency_slots: number
   /** How many the web takes a function (MoM 7 Dec). */

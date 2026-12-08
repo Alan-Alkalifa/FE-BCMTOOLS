@@ -172,13 +172,6 @@ const toDate = computed<CalendarDate | undefined>({
   get: () => (filters.value.to ? parseDate(filters.value.to) : undefined),
   set: (value) => setQuery({ to: value?.toString() }),
 })
-const periodSummary = computed(() => {
-  const { from, to } = filters.value
-  if (!from && !to) return 'All dates'
-  if (from && to) return `${formatDate(from)} – ${formatDate(to)}`
-  if (from) return `From ${formatDate(from)}`
-  return `Until ${formatDate(to!)}`
-})
 
 const search = ref(filters.value.q ?? '')
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -321,18 +314,18 @@ function plainCol(id: string, label: string, width = 'min-w-28'): TableColumn<Bc
   return { id, accessorKey: id, header: label, meta: { class: { th: width, td: width } } }
 }
 
+// The columns of BIA Monitoring's list: ref. no., Group (its ID under it), status, organization.
 const registerColumns: TableColumn<BcpMonitorRow>[] = [
-  sortCol('org_group', 'Group', 'min-w-48'),
-  sortCol('ref_no', 'BCP ref. no.', 'min-w-32'),
-  sortCol('status', 'Status', 'min-w-44'),
-  plainCol('bia_ref_no', 'Source BIA ref. no.', 'min-w-32'),
-  plainCol('group_code', 'Group ID', 'min-w-28'),
+  sortCol('ref_no', 'BCP ref. no.', 'min-w-36'),
+  sortCol('org_group', 'Group', 'min-w-44'),
+  sortCol('status', 'BCP status', 'min-w-40'),
+  sortCol('directorate', 'Directorate', 'min-w-36'),
+  sortCol('sub_directorate', 'Sub directorate', 'min-w-36'),
+  sortCol('bia_ref_no', 'Source BIA', 'min-w-32'),
   sortCol('critical', 'Critical functions', 'min-w-28', true),
-  plainCol('coordinator', 'BCM Coordinator', 'min-w-40'),
-  plainCol('alternate', 'Alternate', 'min-w-40'),
-  sortCol('finalised_at', 'Final on', 'min-w-28'),
-  sortCol('renewal_date', 'Review date', 'min-w-28'),
-  sortCol('updated_at', 'Last saved', 'min-w-28'),
+  sortCol('finalised_at', 'Final date', 'min-w-32'),
+  sortCol('renewal_date', 'Review date', 'min-w-32'),
+  plainCol('coordinator', 'BCM Coordinator', 'min-w-36'),
 ]
 
 // A fixed 44 px: the pinned Group column sits right after it, at the width the table is told
@@ -567,33 +560,14 @@ function pageTo(next: number) {
     >
       <template #overview>
         <div class="mt-4 space-y-6">
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-default px-4 py-3">
-            <div class="flex items-center gap-2 text-sm">
-              <UIcon
-                name="i-lucide-calendar-range"
-                class="size-4 text-muted"
-              />
-              <span class="font-medium text-highlighted">Period</span>
-              <span class="text-xs text-muted">{{ periodSummary }}</span>
-            </div>
-            <UButton
-              v-if="period !== 'all'"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              icon="i-lucide-rotate-ccw"
-              label="Reset"
-              @click="period = 'all'"
-            />
-          </div>
-
           <UAlert
             v-if="overview.data.value?.cards.needs_sync"
             color="warning"
+            orientation="horizontal"
             variant="subtle"
             icon="i-lucide-refresh-cw"
             :title="`${plural(overview.data.value.cards.needs_sync, 'BCP')} behind its BIA`"
-            description="A newer final BIA (the BCP follows its BIA) or a changed RTO: the Group's coordinator brings it up to date in Manage."
+            description="A newer final BIA or a changed RTO: its coordinator updates it in Manage."
             :actions="[{ label: 'Show them', color: 'warning', variant: 'outline', to: cardLink({ tab: 'register', state: 'needs_sync' }) }]"
           />
 
@@ -675,7 +649,7 @@ function pageTo(next: number) {
         >
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
             <p class="text-sm text-muted">
-              {{ bucket ? `${bcpStatusDetail[bucket].label}, soonest first.` : 'Final BCPs overdue or due for review within 90 days, soonest first. A BCP follows its BIA: it is due when its source BIA is due for renewal.' }}
+              {{ bucket ? `${bcpStatusDetail[bucket].label}, soonest first.` : 'Final BCPs overdue or due for review within 90 days, soonest first. Select rows to send reminders.' }}
             </p>
             <div class="flex flex-wrap gap-2">
               <UButton
@@ -762,8 +736,9 @@ function pageTo(next: number) {
             </template>
             <template #days_left-cell="{ row }">
               <StatusBadge
-                :scale="bcpStatusDetail"
-                :value="row.original.status_detail"
+                v-if="row.original.bucket"
+                :scale="biaRenewalBucket"
+                :value="row.original.bucket"
                 size="sm"
               />
               <p class="mt-1 text-xs text-muted">
@@ -823,8 +798,11 @@ function pageTo(next: number) {
           :ui="{ body: 'p-0 sm:p-0' }"
         >
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
-            <p class="text-sm text-muted">
-              {{ plural(register.data.value?.total ?? 0, 'row') }}: every BCP, and each Group whose final BIA needs a BCP that isn't made yet. What needs attention comes first.
+            <p
+              class="text-sm text-muted"
+              title="Every BCP, and each Group whose final BIA needs a BCP not made yet. What needs attention comes first."
+            >
+              {{ plural(register.data.value?.total ?? 0, 'BCP') }}
             </p>
             <UButton
               v-if="can('bcp.report.download')"
@@ -844,26 +822,36 @@ function pageTo(next: number) {
             :loading="register.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >
-            <template #org_group-cell="{ row }">
+            <template #ref_no-cell="{ row }">
               <NuxtLink
                 :to="record(row.original)"
-                class="font-medium text-primary hover:underline"
+                class="font-mono text-xs font-medium text-primary hover:underline"
               >
-                {{ row.original.org_group || '—' }}
+                {{ row.original.ref_no || 'No BCP yet' }}
               </NuxtLink>
-              <p class="text-xs text-muted">
-                {{ [row.original.directorate, row.original.sub_directorate].filter(Boolean).join(' › ') || '—' }}
+              <p
+                v-if="row.original.ref_no && row.original.doc_version"
+                class="mt-0.5 text-xs text-muted"
+              >
+                Version {{ row.original.doc_version }}
               </p>
             </template>
-            <template #ref_no-cell="{ row }">
-              <span
-                v-if="row.original.ref_no"
-                class="font-mono text-xs"
-              >{{ row.original.ref_no }}</span>
-              <span
-                v-else
-                class="text-xs text-muted"
-              >No BCP yet</span>
+            <template #org_group-cell="{ row }">
+              <p class="font-medium text-highlighted">
+                {{ row.original.org_group || '—' }}
+              </p>
+              <p
+                v-if="row.original.group_code"
+                class="font-mono text-xs text-muted"
+              >
+                {{ row.original.group_code }}
+              </p>
+            </template>
+            <template #directorate-cell="{ row }">
+              {{ row.original.directorate || '—' }}
+            </template>
+            <template #sub_directorate-cell="{ row }">
+              {{ row.original.sub_directorate || '—' }}
             </template>
             <template #status-cell="{ row }">
               <div class="flex flex-col items-start gap-1">
@@ -904,26 +892,17 @@ function pageTo(next: number) {
                 class="font-mono text-xs"
               >{{ row.original.bia_ref_no || '—' }}</span>
             </template>
-            <template #group_code-cell="{ row }">
-              <span class="font-mono text-xs">{{ row.original.group_code || '—' }}</span>
-            </template>
             <template #critical-cell="{ row }">
               <span class="block text-right tabular-nums">{{ row.original.critical }}</span>
             </template>
             <template #coordinator-cell="{ row }">
               {{ row.original.coordinator || '—' }}
             </template>
-            <template #alternate-cell="{ row }">
-              {{ row.original.alternate || '—' }}
-            </template>
             <template #finalised_at-cell="{ row }">
               {{ formatDate(row.original.finalised_at) || '—' }}
             </template>
             <template #renewal_date-cell="{ row }">
               {{ formatDate(row.original.renewal_date) || '—' }}
-            </template>
-            <template #updated_at-cell="{ row }">
-              {{ formatDate(row.original.updated_at) || '—' }}
             </template>
             <template #empty>
               <div class="py-8 text-center">
