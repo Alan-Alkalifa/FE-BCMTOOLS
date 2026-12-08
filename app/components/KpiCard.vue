@@ -3,8 +3,7 @@ import type { RouteLocationRaw } from 'vue-router'
 
 /**
  * One number with its label, as on Monitoring > Overview. A link when `to` is set; `active`
- * marks the card whose filter is applied; `compact` is the smaller card used inside a grouped
- * overview panel.
+ * marks the card whose filter is applied.
  */
 const props = withDefaults(defineProps<{
   label: string
@@ -14,8 +13,7 @@ const props = withDefaults(defineProps<{
   tone?: 'neutral' | 'warning' | 'error' | 'info'
   to?: RouteLocationRaw
   active?: boolean
-  compact?: boolean
-}>(), { value: null, hint: undefined, icon: undefined, tone: 'neutral', to: undefined, active: false, compact: false })
+}>(), { value: null, hint: undefined, icon: undefined, tone: 'neutral', to: undefined, active: false })
 
 const valueClass = computed(() => {
   if (!props.value) return 'text-highlighted'
@@ -28,8 +26,8 @@ const valueClass = computed(() => {
     :to="to"
     :aria-current="active ? 'true' : undefined"
     :aria-label="`${label}: ${value ?? 'loading'}`"
-    class="group block rounded-lg border bg-default transition hover:border-accented hover:bg-elevated/40"
-    :class="[active ? 'border-primary ring-1 ring-primary' : 'border-default', compact ? 'p-3' : 'p-4']"
+    class="group block rounded-lg border bg-default p-4 transition hover:border-accented hover:bg-elevated/40"
+    :class="active ? 'border-primary ring-1 ring-primary' : 'border-default'"
   >
     <div class="flex items-start justify-between gap-3">
       <div>
@@ -37,8 +35,8 @@ const valueClass = computed(() => {
           {{ label }}
         </p>
         <p
-          class="mt-1 font-semibold tabular-nums"
-          :class="[valueClass, compact ? 'text-2xl' : 'text-3xl']"
+          class="mt-1 text-3xl font-semibold tabular-nums"
+          :class="valueClass"
         >
           {{ value ?? '—' }}
         </p>
