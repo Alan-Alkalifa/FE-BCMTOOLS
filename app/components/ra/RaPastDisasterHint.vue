@@ -22,7 +22,7 @@ import type { RaRatingValue } from '~/utils/ra'
  * DIBI's suggested Historical of occurrence fills an empty rating (`suggested`); a rating already
  * set is never changed.
  */
-const props = defineProps<{ locationId: number, code: string, fromYear: number | null, toYear: number | null }>()
+const props = defineProps<{ locationId: number, code: string, fromYear: number | null, toYear: number | null, hazardName?: string }>()
 const emit = defineEmits<{ suggested: [rating: RaRatingValue] }>()
 
 const { data } = useRaPastDisasters(() => props.locationId, () => ({ from: props.fromYear, to: props.toYear }))
@@ -97,7 +97,7 @@ const sitesRecorded = computed(() => {
   const hazard = value.hazards[props.code] ?? null
   const read = !!(value.enabled && value.read_at)
   if (!read && !hazard?.items.some((item) => item.source === 'bcm_tools')) return null
-  return { from_year: value.from_year, to_year: value.to_year, events: hazard?.events ?? 0, disasters: hazard?.disasters ?? 0, incidents: hazard?.incidents ?? 0, last: hazard?.last ?? null }
+  return { from_year: value.from_year, to_year: value.to_year, events: hazard?.events ?? 0, last: hazard?.last ?? null }
 })
 const GDACS_LEVEL: Record<string, string> = { Green: 'text-success', Orange: 'text-warning', Red: 'text-error' }
 /** GDELT's counts start later than the review. */
@@ -188,9 +188,13 @@ const ug = (value: number) => `${formatNumber(value, 1)} µg/m³`
       </p>
       <p class="mt-1 text-xs text-muted">
         <template v-if="sitesRecorded.events">
-          {{ formatNumber(sitesRecorded.disasters, 0) }} {{ sitesRecorded.disasters === 1 ? 'disaster' : 'disasters' }}, {{ formatNumber(sitesRecorded.incidents, 0) }} {{ sitesRecorded.incidents === 1 ? 'incident' : 'incidents' }}<template v-if="sitesRecorded.last">
-            · last on {{ formatDate(sitesRecorded.last) }}
-          </template> ·
+          {{ hazardName }}<template v-if="hazardName && sitesRecorded.last">
+            ·
+          </template><template v-if="sitesRecorded.last">
+            last on {{ formatDate(sitesRecorded.last) }}
+          </template><template v-if="hazardName || sitesRecorded.last">
+            ·
+          </template>
         </template>
         Source: BCM Sites
       </p>

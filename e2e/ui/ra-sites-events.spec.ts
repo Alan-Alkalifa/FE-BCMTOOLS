@@ -92,7 +92,8 @@ test('the hint says how often BCM Sites recorded the hazard, with its last date 
   await card(page)
   const line = page.getByTestId('sites-recorded')
   await expect(line).toContainText('BCM Sites recorded it 3 times affecting the building from 2017 to 2026.')
-  await expect(line).toContainText('3 disasters, 0 incidents · last on 20 Nov 2026 · Source: BCM Sites')
+  await expect(line).toContainText('Banjir/ Banjir Bandang · last on 20 Nov 2026 · Source: BCM Sites')
+  await expect(line).not.toContainText('disasters, 0 incidents')
   // A hazard with no event: said as none.
   await card(page, '/ra/manage/1?tab=hazards&hazard=H03')
   await expect(page.getByTestId('sites-recorded')).toContainText('BCM Sites recorded none affecting the building from 2017 to 2026.')
