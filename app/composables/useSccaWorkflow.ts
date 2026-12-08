@@ -2,7 +2,14 @@
  * (SCCA configuration > Reminders and escalation). */
 import type { SccaListQuery, SccaPage } from '~/composables/useScca'
 
-export type SccaMonitoringStatus = SccaStatus | 'need_revision' | 'in_revision'
+/** Monitoring's Status filter, grouped like the overview panels: Draft (all, waiting for
+ *  submission, need revision, in revision), In approval (all, escalated), In renewal (overdue,
+ *  due in 30 days, due in 31–90 days) and Final (active). */
+export type SccaMonitoringStatus
+  = | 'draft' | 'waiting_submission' | 'need_revision' | 'in_revision'
+    | 'in_approval' | 'escalated'
+    | 'overdue' | 'due_30' | 'due_90'
+    | 'final'
 
 export interface SccaMonitoringFilters {
   from?: string
@@ -28,10 +35,10 @@ export interface SccaMonitorRef {
   id: number
   ref_no: string | null
   status: SccaStatus
-  /** A draft a signer rejected, not resubmitted yet: shown as In revision. */
-  in_revision?: boolean
-  /** In revision, with no edit saved since the latest rejection. */
+  /** A rejected draft: need_revision (no change saved since the rejection) or in_revision. */
+  revision_state?: SccaRevisionState | null
   need_revision?: boolean
+  in_revision?: boolean
   /** Brought in by Administration > SCCA migration. */
   migrated?: boolean
   category: SccaCategory | null
@@ -44,16 +51,21 @@ export interface SccaMonitorRef {
 
 export interface SccaOverview {
   cards: {
-    applications_assessed: number
-    in_approval: number
+    /** Draft panel: waiting_submission + need_revision + in_revision. */
     drafts: number
+    waiting_submission: number
     need_revision: number
     in_revision: number
-    overdue_renewals: number
-    due_in_90_days: number
-    stuck_approvals: number
+    in_approval: number
+    escalated: number
+    overdue: number
+    due_30: number
+    due_90: number
+    /** Applications with a final SCCA. */
+    active: number
   }
-  by_category: { category: SccaCategory, applications: number }[]
+  /** The active SCCA configuration's categories, in its order. */
+  by_category: { category: SccaCategory, label?: string, applications: number }[]
   finalised_per_month: { month: string, sccas: number }[]
 }
 
@@ -77,7 +89,7 @@ export interface SccaRenewalRow {
   contributor_id: number | null
   owner: string | null
   renewal: SccaMonitorRef | null
-  renewal_status: 'not_started' | 'draft' | 'in_revision' | 'in_approval'
+  renewal_status: 'not_started' | 'draft' | 'need_revision' | 'in_revision' | 'in_approval'
   /** Generate annual review is allowed on this row (access scope, no open SCCA, and the
    *  Annual review window when it is Windows only). */
   can_generate: boolean
@@ -232,6 +244,8 @@ export function useSccaBottlenecks(filters: MaybeRefOrGetter<SccaMonitoringFilte
 }
 
 export interface SccaOrgValues {
+  /** The active SCCA configuration's categories (code and label), in its order. */
+  categories?: { code: SccaCategory, label: string }[]
   directorates: string[]
   sub_directorates: string[]
   divisions: string[]

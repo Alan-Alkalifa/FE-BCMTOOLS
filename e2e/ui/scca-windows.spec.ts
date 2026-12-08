@@ -4,7 +4,7 @@ import { LIST, assessment, mockScca, windowsCurrent } from '../fixtures/scca'
 import { sccaConfig } from '../fixtures/scca-config'
 
 /** SCCA assessment windows: the configuration tab, the New assessment notice, a closed draft,
- *  the planned go-live date and SCCA > Window exceptions. */
+ *  and SCCA > Window exceptions. */
 test.setTimeout(90_000)
 
 type Call = { method: string, path: string, body: unknown }
@@ -164,7 +164,8 @@ test('a new SCCA shows when a Windows-only reason can be started', async ({ page
   await page.getByRole('option', { name: /New application/ }).click()
   await expect(page.getByText('New application can only be started in an assessment window.')).toBeVisible()
   await expect(page.getByText('The next window opens on 4 Jan 2027', { exact: false })).toBeVisible()
-  await expect(page.getByText('Planned go-live date')).toBeVisible()
+  // The planned go-live date is gone (PRD 8 Dec 2026).
+  await expect(page.getByText('Planned go-live date')).toHaveCount(0)
 })
 
 test('a draft whose window closed is read-only and says why', async ({ page }) => {
