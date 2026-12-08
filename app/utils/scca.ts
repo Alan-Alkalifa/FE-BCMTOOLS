@@ -201,7 +201,14 @@ export function firstNumber(value: string): number | null {
   return Number.isFinite(number) ? number : null
 }
 
-export function interdependencyGap(
+/** An automatic interdependency gap and where it shows: under the Workaround field (a
+ *  dependency that needs a workaround has none) or in the Gaps column (the rest). */
+export interface SccaInterdependencyGap {
+  field: 'workaround' | 'gaps'
+  message: string
+}
+
+export function interdependencyGapItems(
   row: {
     system_name: string
     criticality_category?: string
@@ -213,23 +220,31 @@ export function interdependencyGap(
   },
   committedRto: string,
   config?: SccaConfig | null,
-): string {
-  if (!row.system_name.trim()) return ''
-  const gaps: string[] = []
+): SccaInterdependencyGap[] {
+  if (!row.system_name.trim()) return []
+  const gaps: SccaInterdependencyGap[] = []
   if (!row.criticality_category || !row.rto || !row.rpo || !row.dr_capacity.trim()) {
-    gaps.push('Category, RTO, RPO or DR capacity is missing.')
+    gaps.push({ field: 'gaps', message: 'Category, RTO, RPO or DR capacity is missing.' })
   }
   const workaround = config?.lists?.dependency ? sccaCodesWith(config, 'dependency', 'needs_workaround') : ['Partial']
   if (row.dependency && workaround.includes(row.dependency) && !row.workaround.trim()) {
     const label = config ? sccaListLabel(config, 'dependency', row.dependency) : row.dependency
-    gaps.push(`${label} dependency needs a workaround.`)
+    gaps.push({ field: 'workaround', message: `${label} dependency needs a workaround.` })
   }
   const rowRto = firstNumber(row.rto)
   const committed = firstNumber(committedRto)
   if (rowRto != null && committed != null && rowRto > committed) {
-    gaps.push(`RTO ${rowRto} h is longer than the committed RTO of ${committed} h.`)
+    gaps.push({ field: 'gaps', message: `RTO ${rowRto} h is longer than the committed RTO of ${committed} h.` })
   }
-  return gaps.join(' ')
+  return gaps
+}
+
+export function interdependencyGap(
+  row: Parameters<typeof interdependencyGapItems>[0],
+  committedRto: string,
+  config?: SccaConfig | null,
+): string {
+  return interdependencyGapItems(row, committedRto, config).map((gap) => gap.message).join(' ')
 }
 
 export function parseHourRange(spec: string): { min: number, max: number } | null {
@@ -282,6 +297,38 @@ function rpoIsWorse(committed: string, required: string, config?: SccaConfig | n
   return committedRank > requiredRank
 }
 
+/** A recovery gap and the block and field it is shown under on the Recovery tab. */
+export interface SccaRecoveryGap {
+  kind: 'current_it' | 'business' | 'regulatory' | 'cimbn_standard' | 'final'
+  field: SccaRecoveryField
+  message: string
+}
+
+/** Compares IT committed values with the business and regulatory requirements; each gap sits
+ *  under the requirement it fails (the Business or Regulatory block). */
+export function recoveryGapItems(
+  it: RecoverySlice,
+  business: RecoverySlice,
+  regulatory: RecoverySlice,
+  config?: SccaConfig | null,
+): SccaRecoveryGap[] {
+  const gaps: SccaRecoveryGap[] = []
+  const add = (kind: SccaRecoveryGap['kind'], field: SccaRecoveryField, message: string) => gaps.push({ kind, field, message })
+  if (hoursAreWorse(it.rto, business.rto, false)) add('business', 'rto', 'IT committed RTO is longer than the business RTO.')
+  if (hoursAreWorse(it.rto, regulatory.rto, false)) add('regulatory', 'rto', 'IT committed RTO is longer than the regulatory RTO.')
+  if (hoursAreWorse(business.rto, regulatory.rto, false)) add('regulatory', 'rto', 'Business RTO is longer than the regulatory RTO.')
+  if (hoursAreWorse(business.mtd, regulatory.mtd, false)) add('regulatory', 'mtd', 'Business MTD is longer than the regulatory MTD.')
+  if (hoursAreWorse(it.availability_sla, business.availability_sla, true)) {
+    add('business', 'availability_sla', 'IT committed availability is below the business SLA.')
+  }
+  if (hoursAreWorse(it.dr_capacity, business.dr_capacity, true)) {
+    add('business', 'dr_capacity', 'IT committed DR capacity is below the business requirement.')
+  }
+  if (rpoIsWorse(it.rpo, business.rpo, config)) add('business', 'rpo', 'IT committed RPO is weaker than the business RPO.')
+  if (rpoIsWorse(it.rpo, regulatory.rpo, config)) add('regulatory', 'rpo', 'IT committed RPO is weaker than the regulatory RPO.')
+  return gaps
+}
+
 /** Compares IT committed values with the business and regulatory requirements. */
 export function recoveryGapMessages(
   it: RecoverySlice,
@@ -289,20 +336,7 @@ export function recoveryGapMessages(
   regulatory: RecoverySlice,
   config?: SccaConfig | null,
 ): string[] {
-  const gaps: string[] = []
-  if (hoursAreWorse(it.rto, business.rto, false)) gaps.push('IT committed RTO is longer than the business RTO.')
-  if (hoursAreWorse(it.rto, regulatory.rto, false)) gaps.push('IT committed RTO is longer than the regulatory RTO.')
-  if (hoursAreWorse(business.rto, regulatory.rto, false)) gaps.push('Business RTO is longer than the regulatory RTO.')
-  if (hoursAreWorse(business.mtd, regulatory.mtd, false)) gaps.push('Business MTD is longer than the regulatory MTD.')
-  if (hoursAreWorse(it.availability_sla, business.availability_sla, true)) {
-    gaps.push('IT committed availability is below the business SLA.')
-  }
-  if (hoursAreWorse(it.dr_capacity, business.dr_capacity, true)) {
-    gaps.push('IT committed DR capacity is below the business requirement.')
-  }
-  if (rpoIsWorse(it.rpo, business.rpo, config)) gaps.push('IT committed RPO is weaker than the business RPO.')
-  if (rpoIsWorse(it.rpo, regulatory.rpo, config)) gaps.push('IT committed RPO is weaker than the regulatory RPO.')
-  return gaps
+  return recoveryGapItems(it, business, regulatory, config).map((gap) => gap.message)
 }
 
 function hourExceedsStandard(value: string, spec: string | null | undefined, upper?: number | null): boolean {
@@ -325,6 +359,29 @@ function availabilityBelowStandard(value: string, spec: string | null | undefine
   return actual < floor
 }
 
+/** Rigid check against the CIMBN recovery architecture standard for this category. Other is
+ *  skipped. Each gap sits under the standard's field (the Business MTD under Business: the
+ *  standard block has no MTD). */
+export function standardGapItems(
+  category: string | null | undefined,
+  it: RecoverySlice,
+  business: RecoverySlice,
+  standard: SccaConfigStandard | undefined,
+): SccaRecoveryGap[] {
+  if (!category || category === 'Other' || !standard) return []
+  const gaps: SccaRecoveryGap[] = []
+  if (hourExceedsStandard(it.rto, standard.rto, standard.rto_to_h)) {
+    gaps.push({ kind: 'cimbn_standard', field: 'rto', message: `IT committed RTO is outside the CIMBN standard for ${category} (${standard.rto}).` })
+  }
+  if (hourExceedsStandard(business.mtd, standard.mtd, standard.mtd_to_h)) {
+    gaps.push({ kind: 'business', field: 'mtd', message: `Business MTD is outside the CIMBN standard for ${category} (${standard.mtd}).` })
+  }
+  if (availabilityBelowStandard(it.availability_sla, standard.uptime, standard.uptime_min_pct)) {
+    gaps.push({ kind: 'cimbn_standard', field: 'availability_sla', message: `IT committed availability is below the CIMBN standard of ${standard.uptime}.` })
+  }
+  return gaps
+}
+
 /** Rigid check against the CIMBN recovery architecture standard for this category. Other is skipped. */
 export function standardGapMessages(
   category: string | null | undefined,
@@ -332,18 +389,7 @@ export function standardGapMessages(
   business: RecoverySlice,
   standard: SccaConfigStandard | undefined,
 ): string[] {
-  if (!category || category === 'Other' || !standard) return []
-  const gaps: string[] = []
-  if (hourExceedsStandard(it.rto, standard.rto, standard.rto_to_h)) {
-    gaps.push(`IT committed RTO is outside the CIMBN standard for ${category} (${standard.rto}).`)
-  }
-  if (hourExceedsStandard(business.mtd, standard.mtd, standard.mtd_to_h)) {
-    gaps.push(`Business MTD is outside the CIMBN standard for ${category} (${standard.mtd}).`)
-  }
-  if (availabilityBelowStandard(it.availability_sla, standard.uptime, standard.uptime_min_pct)) {
-    gaps.push(`IT committed availability is below the CIMBN standard of ${standard.uptime}.`)
-  }
-  return gaps
+  return standardGapItems(category, it, business, standard).map((gap) => gap.message)
 }
 
 type RecoverySliceInput = Partial<Record<keyof RecoverySlice, string | null | undefined>>
@@ -543,21 +589,35 @@ export function commentRoleLabel(role: string | null | undefined) {
 export const SCCA_STATUSES = ['draft', 'in_approval', 'final'] as const
 export type SccaStatus = (typeof SCCA_STATUSES)[number]
 
-/** What a status badge shows: the status, or In revision for a draft a signer rejected (still
- *  status `draft` until it is resubmitted). */
-export type SccaStatusKey = SccaStatus | 'in_revision'
+/** What a status badge shows: the status, or for a draft a signer rejected (still status
+ *  `draft` until it is resubmitted) Need revision (no change saved since the rejection) or In
+ *  revision (a change was saved). The two never show together. */
+export type SccaStatusKey = SccaStatus | SccaRevisionState
+
+export type SccaRevisionState = 'need_revision' | 'in_revision'
 
 export const sccaStatus = defineStatusScale<SccaStatusKey>({
   draft: { label: 'Draft', color: 'neutral', icon: 'i-lucide-file-pen' },
-  in_revision: { label: 'In revision', color: 'error', icon: 'i-lucide-undo-2' },
+  need_revision: { label: 'Need revision', color: 'error', icon: 'i-lucide-undo-2' },
+  in_revision: { label: 'In revision', color: 'warning', icon: 'i-lucide-pencil-line' },
   in_approval: { label: 'In approval', color: 'warning', icon: 'i-lucide-hourglass' },
   final: { label: 'Final', color: 'success', icon: 'i-lucide-badge-check' },
 })
 
-/** The badge key of an SCCA: In revision for a rejected draft, otherwise its status. */
-export function sccaStatusKey(item: { status: SccaStatus, in_revision?: boolean | null } | null | undefined): SccaStatusKey | undefined {
+/** The revision state the API sent (revision_state, or the two flags). */
+export function sccaRevisionState(item: { status: SccaStatus, revision_state?: SccaRevisionState | null, need_revision?: boolean | null, in_revision?: boolean | null } | null | undefined): SccaRevisionState | null {
+  if (!item || item.status !== 'draft') return null
+  if (item.revision_state) return item.revision_state
+  if (item.need_revision) return 'need_revision'
+  if (item.in_revision) return 'in_revision'
+  return null
+}
+
+/** The badge key of an SCCA: Need revision or In revision for a rejected draft, otherwise its
+ *  status. */
+export function sccaStatusKey(item: { status: SccaStatus, revision_state?: SccaRevisionState | null, need_revision?: boolean | null, in_revision?: boolean | null } | null | undefined): SccaStatusKey | undefined {
   if (!item) return undefined
-  return item.status === 'draft' && item.in_revision ? 'in_revision' : item.status
+  return sccaRevisionState(item) ?? item.status
 }
 
 export type SccaSignoffStatus = 'pending' | 'approved' | 'rejected'

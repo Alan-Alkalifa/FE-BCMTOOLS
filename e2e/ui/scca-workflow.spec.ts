@@ -8,7 +8,19 @@ test('Monitoring shows the KPI cards, and a card opens the view it counts', asyn
   await mockScca(page)
   await page.goto('/scca/monitoring')
   await expect(page.getByRole('heading', { name: 'SCCA monitoring' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('link', { name: 'Applications assessed: 12' })).toBeVisible()
+  // Four grouped panels, like BIA: the Draft cards add up to the Draft total.
+  const draft = page.getByRole('region', { name: 'Draft: 4' })
+  await expect(draft.getByRole('link', { name: 'Waiting for submission: 2' })).toBeVisible()
+  await expect(draft.getByRole('link', { name: 'Need revision: 1' })).toHaveAttribute('href', /status=need_revision/)
+  await expect(draft.getByRole('link', { name: 'In revision: 1' })).toHaveAttribute('href', /status=in_revision/)
+  const approval = page.getByRole('region', { name: 'In approval: 3' })
+  await expect(approval.getByRole('link', { name: 'Escalated: 1' })).toHaveAttribute('href', /status=escalated/)
+  const renewal = page.getByRole('region', { name: 'Renewal: 5' })
+  await expect(renewal.getByRole('link', { name: 'Due in 31–90 days: 3' })).toHaveAttribute('href', /bucket=due_90/)
+  await expect(page.getByRole('region', { name: 'Final: 12' }).getByRole('link', { name: 'Active: 12' })).toHaveAttribute('href', /status=final/)
+  // Desktop: the four panels sit on one row.
+  const tops = await Promise.all(['Draft: 4', 'In approval: 3', 'Renewal: 5', 'Final: 12'].map(async (name) => (await page.getByRole('region', { name }).boundingBox())!.y))
+  expect(new Set(tops).size).toBe(1)
   await expect(page.getByRole('img', { name: 'Applications by final category' })).toBeVisible()
   await expect(page.getByText('12 applications with a final SCCA; the most are Critical (4).')).toBeVisible()
   await expect(page.getByRole('img', { name: 'SCCAs finalised per month' })).toBeVisible()
@@ -18,7 +30,7 @@ test('Monitoring shows the KPI cards, and a card opens the view it counts', asyn
   await expect(page.getByRole('table', { name: 'SCCAs finalised per month' })).toBeVisible()
   await expect(page.getByRole('row', { name: 'Sep 2026 4' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Overdue renewals: 1' }).click()
+  await page.getByRole('link', { name: 'Overdue: 1' }).click()
   await expect(page).toHaveURL(/tab=renewals/)
   const renewals = page.getByRole('table')
   await expect(renewals.getByRole('link', { name: 'CC Omni Channel' })).toHaveAttribute('href', '/scca/monitoring/7')
@@ -37,8 +49,9 @@ test('the register lists one row per application with its history, and bottlenec
   const table = page.getByRole('table')
   await expect(table.getByRole('link', { name: 'HR Portal' })).toBeVisible({ timeout: 60_000 })
   await expect(table.getByText('Not final yet')).toBeVisible()
-  await expect(table.getByRole('columnheader', { name: 'Directorate owner' })).toBeVisible()
-  await expect(table.getByRole('columnheader', { name: 'Owner sub-directorate' })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Directorate', exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Sub directorate', exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Department', exact: true })).toBeVisible()
   await expect(table.getByRole('columnheader', { name: 'Current approval step' })).toBeVisible()
   await expect(table.getByRole('columnheader', { name: 'Latest final SCCA date' })).toBeVisible()
   await table.getByRole('button', { name: 'SCCA history of CC Omni Channel' }).click()
@@ -325,8 +338,8 @@ test('Renewals: the Act menu and Generate annual review for the selected rows', 
   await page.goto('/scca/monitoring?tab=renewals')
   const table = page.getByRole('table')
   await expect(table.getByRole('link', { name: 'Payment Gateway' })).toBeVisible({ timeout: 60_000 })
-  for (const name of ['Application code', 'Latest final SCCA ref. no.', 'Latest final SCCA date', 'Directorate owner', 'Owner sub-directorate', 'Owner department', 'Assessor', 'Contributor', 'Renewal status', 'Renewal SCCA ref. no.', 'Current renewal step']) {
-    await expect(table.getByRole('columnheader', { name })).toBeVisible()
+  for (const name of ['Application code', 'Latest final SCCA ref. no.', 'Latest final SCCA date', 'Directorate', 'Sub directorate', 'Department', 'Assessor', 'Contributor', 'Renewal status', 'Renewal SCCA ref. no.', 'Current renewal step']) {
+    await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible()
   }
   // CC Omni Channel already has a renewal in approval: it can't be picked.
   await expect(table.getByRole('checkbox', { name: 'Select CC Omni Channel' })).toBeDisabled()
@@ -382,4 +395,25 @@ test('the BCM board sends a reminder to the selected SCCAs and says what was ski
   await expect(page.getByText('Sent 1 · skipped 1 · failed 0', { exact: true })).toBeVisible()
   const sent = calls.find((call) => call.url === '/api/scca/approvals/nudge')!
   expect(sent.body).toEqual({ assessment_ids: [1, 3] })
+})
+
+test('Monitoring filters: Any status grouped by stage, and the configuration categories', async ({ page }) => {
+  await mockScca(page)
+  await page.goto('/scca/monitoring?tab=register')
+  await expect(page.getByRole('table').getByRole('link', { name: 'HR Portal' })).toBeVisible({ timeout: 60_000 })
+  const status = page.getByRole('button', { name: 'Status', exact: true }).filter({ hasText: 'Any status' })
+  await expect(status).toBeVisible()
+  await status.click()
+  for (const name of ['Draft: All', 'Draft: Waiting for submission', 'Draft: Need revision', 'Draft: In revision', 'In approval: All', 'In approval: Escalated', 'In renewal: Overdue', 'In renewal: Due in 30 days', 'In renewal: Due in 31–90 days', 'Final: Active']) {
+    await expect(page.getByRole('option', { name, exact: true })).toBeVisible()
+  }
+  await page.getByRole('option', { name: 'Draft: Need revision', exact: true }).click()
+  await expect(page).toHaveURL(/status=need_revision/)
+  // The categories and their labels come from the active SCCA configuration.
+  await page.getByRole('button', { name: 'Category', exact: true }).filter({ hasText: 'All categories' }).click()
+  await expect(page.getByRole('option', { name: 'Other (not critical)' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // Division and Department stay.
+  await expect(page.getByLabel('Division', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Department', { exact: true })).toBeVisible()
 })

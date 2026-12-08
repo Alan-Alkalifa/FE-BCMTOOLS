@@ -78,7 +78,6 @@ const schema = z.object({
   customer_facing: z.enum(['yes', 'no'], 'Select whether the application is customer facing.'),
   business_days: z.string('Select the business days.').min(1, 'Select the business days.'),
   business_hours: z.string('Select the business hours.').min(1, 'Select the business hours.'),
-  planned_go_live: z.string().nullable().optional(),
 }).superRefine((value, context) => {
   if (looksUp(value.assessment_reason)) {
     if (!value.application_id) {
@@ -138,7 +137,6 @@ function fromAssessment(assessment?: SccaAssessment): State {
     customer_facing: assessment?.customer_facing == null ? undefined as unknown as State['customer_facing'] : assessment.customer_facing ? 'yes' : 'no',
     business_days: (assessment?.business_days ?? undefined) as State['business_days'],
     business_hours: (assessment?.business_hours ?? undefined) as State['business_hours'],
-    planned_go_live: assessment?.planned_go_live ?? null,
   }
 }
 
@@ -268,16 +266,6 @@ const assessmentDate = computed({
   },
 })
 
-/** New application: the planned go-live date (required to submit, not in the past). */
-const isNew = computed(() => !!state.assessment_reason && sccaReasonIsNew(config.value, state.assessment_reason))
-const goLive = computed({
-  get: () => state.planned_go_live ? parseDate(state.planned_go_live) : undefined,
-  set: (value: CalendarDate | null | undefined) => {
-    state.planned_go_live = value ? value.toString() : null
-  },
-})
-const goLivePassed = computed(() => !!state.planned_go_live && state.planned_go_live < sccaTodayIso())
-
 /** The picked reason's window, when it is Windows only (new SCCA or a changed reason). */
 const reasonNote = computed(() => {
   if (props.assessment?.assessment_reason === state.assessment_reason) return null
@@ -339,7 +327,6 @@ function payload() {
     customer_facing: state.customer_facing === 'yes',
     business_days: state.business_days,
     business_hours: state.business_hours,
-    planned_go_live: isNew.value ? state.planned_go_live ?? null : null,
   })
 }
 
@@ -626,15 +613,6 @@ async function onSubmit() {
           >
             Renewal due {{ formatDate(standardDue) }}, {{ period }} after this assessment.
           </p>
-          <UFormField
-            v-if="isNew"
-            label="Planned go-live date"
-            name="planned_go_live"
-            :error="goLivePassed ? 'This date has passed. Enter the new go-live date before submitting.' : undefined"
-            help="Required to submit. Update it when the go-live moves."
-          >
-            <DatePicker v-model="goLive" />
-          </UFormField>
           <UFormField
             class="sm:col-span-2"
             label="Description"

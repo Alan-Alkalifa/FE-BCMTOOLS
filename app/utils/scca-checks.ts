@@ -44,17 +44,6 @@ const INTERDEPENDENCY_FIELDS: [string, string][] = [
  *  CIMBN block comes from SCCA configuration > Formula, read-only. Matches the API. */
 const REQUIRED_RECOVERY_KINDS = ['current_it', 'business', 'final'] as const
 
-/** A New application reason: neither the renewal reason nor one that looks up an existing
- *  application (the API's `reason_kind` "new"). */
-export function sccaReasonIsNew(config: SccaConfig | null | undefined, reason: string | null | undefined) {
-  if (!reason) return false
-  const item = config?.lists.assessment_reason?.find((row) => row.code === reason)
-  if (!item) return reason === 'new_application'
-  if (item.attrs.renewal) return false
-  // As the Application tab: without the `lookup` rule, only New application types a new one.
-  return typeof item.attrs.lookup === 'boolean' ? !item.attrs.lookup : reason === 'new_application'
-}
-
 function empty(value: unknown) {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
 }
@@ -65,10 +54,6 @@ export function sccaMissing(assessment: SccaAssessment, config?: SccaConfig | nu
 
   for (const [field, label] of HEADER_FIELDS) {
     if (empty(assessment[field])) missing.details.push(label)
-  }
-  if (sccaReasonIsNew(config, assessment.assessment_reason)) {
-    if (empty(assessment.planned_go_live)) missing.details.push('Planned go-live date')
-    else if (assessment.planned_go_live! < sccaTodayIso()) missing.details.push('Planned go-live date has passed')
   }
 
   const unrated = assessment.missing_answers.length
@@ -104,6 +89,14 @@ export function sccaMissing(assessment: SccaAssessment, config?: SccaConfig | nu
 
   if (assessment.dr_decision?.status === 'needs_answer') {
     missing.recovery.push('Answer the DR decision questions')
+  }
+  if (assessment.dr_business_accepts === true) {
+    if (!sccaMeaningful(assessment.dr_accept_note)) {
+      missing.recovery.push(`Justification of the business acceptance (at least ${SCCA_MIN_TEXT} letters or digits)`)
+    }
+    if (config?.dr?.settings.acceptance_mode === 'assessor' && !sccaMeaningful(assessment.dr_accepted_by)) {
+      missing.recovery.push(`Accepted by (at least ${SCCA_MIN_TEXT} letters or digits)`)
+    }
   }
 
   if (assessment.override_type) {
@@ -168,7 +161,7 @@ export function sccaGaps(
   })
   if (config?.dr) {
     const final = assessment.recovery_values.find((row) => row.kind === 'final')
-    gaps.recovery.push(...drGapMessages(config.dr, assessment.dr_decision, final?.rto, final?.dr_type))
+    gaps.recovery.push(...drGapMessages(config.dr, assessment.dr_decision, final?.rto, final?.dr_capacity))
   }
   return gaps
 }

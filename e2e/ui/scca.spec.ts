@@ -47,8 +47,9 @@ test('the list shows badges and keeps search and category in the URL', async ({ 
   await expect(page.getByRole('link', { name: 'CC Omni Channel' })).toHaveCount(0)
   await expect(page.getByText('Not rated yet')).toBeVisible()
   await expect(page.getByText('SCCA-2026-0002')).toBeVisible()
-  // Rejected and not resubmitted yet: In revision, as in Monitoring.
-  await expect(page.getByText('In revision', { exact: true })).toBeVisible()
+  // Rejected and nothing changed since: Need revision (never also In revision), as in Monitoring.
+  await expect(page.getByText('Need revision', { exact: true })).toBeVisible()
+  await expect(page.getByText('In revision', { exact: true })).toHaveCount(0)
   await page.getByLabel('Search by name, code, or ref. no.').fill('omni')
   await expect(page).toHaveURL(/q=omni/)
 
@@ -304,7 +305,8 @@ test('interdependencies are ticked in a table and take their values from the cur
 
   // Its category, RTO, RPO and DR capacity are the final SCCA's, read-only.
   await expect(page.getByRole('link', { name: 'SCCA-2025-0009' })).toBeVisible()
-  await expect(page.getByText('Final 2 Nov 2025')).toBeVisible()
+  // Its final date sits in the FINAL DATE column beside the ref. no.
+  await expect(page.getByRole('cell', { name: '2 Nov 2025', exact: true })).toBeVisible()
   await expect(page.getByLabel('RTO (hours) 1')).toHaveCount(0)
   await expect(page.getByLabel('Automatic gaps 1')).toContainText('RTO 12 h is longer than the committed RTO of 6 h.')
 
@@ -597,8 +599,15 @@ test('A3 shows the application name, code and SCCA ref in their own columns, the
   await page.goto('/scca/1?tab=interdependencies')
   const upstream = page.locator('table').first()
   await expect(upstream.getByRole('columnheader', { name: 'Application code' })).toBeVisible({ timeout: 90_000 })
-  await expect(upstream.getByRole('columnheader', { name: 'SCCA ref' })).toBeVisible()
+  await expect(upstream.getByRole('columnheader', { name: 'SCCA REF. NO.' })).toBeVisible()
+  await expect(upstream.getByRole('columnheader', { name: 'Final date' })).toBeVisible()
+  // No header wraps at 1440 px: every header is one line high.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const heights = await upstream.locator('thead th').evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().height))
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(2)
   const row = upstream.getByRole('row').filter({ hasText: 'Core Banking' })
+  // The final date has its own column next to the ref. no.
+  await expect(row.getByRole('cell', { name: '2 Nov 2025', exact: true })).toBeVisible()
   await expect(row.getByRole('cell', { name: 'CBS', exact: true })).toBeVisible()
   const ref = row.getByRole('link', { name: 'SCCA-2025-0009' })
   await expect(ref).toHaveAttribute('href', '/scca/9')
@@ -612,6 +621,19 @@ test('A3 shows the application name, code and SCCA ref in their own columns, the
   // A row typed by hand has no code or SCCA ref.
   const hand = page.locator('table').nth(1).getByRole('row').filter({ hasText: 'Manual file' })
   await expect(hand.getByText('Entered by hand')).toBeVisible()
+  // Partial without a workaround: the message sits under the Workaround field (amber), not in
+  // the Gaps column.
+  await hand.getByRole('combobox', { name: 'Dependency 1' }).click()
+  await page.getByRole('option', { name: 'Partial', exact: true }).click()
+  const workaround = hand.getByRole('textbox', { name: 'Workaround 1' })
+  const message = hand.getByText('Partial dependency needs a workaround.')
+  await expect(message).toBeVisible()
+  await expect(workaround).toHaveAttribute('aria-describedby', /workaround-gap/)
+  const [fieldBox, messageBox] = [await workaround.boundingBox(), await message.boundingBox()]
+  expect(messageBox!.y).toBeGreaterThan(fieldBox!.y + fieldBox!.height - 1)
+  expect(Math.abs(messageBox!.x - fieldBox!.x)).toBeLessThan(24)
+  await workaround.fill('Upload the file by hand')
+  await expect(message).toHaveCount(0)
 })
 
 const IMPORTANT = { ...SAMPLE_RESULT, computed_category: 'Important' as const, final_category: 'Important' as const }
@@ -637,8 +659,16 @@ test('a Critical SCCA runs the DR decision without questions and suggests Gold',
   await expect(page.getByText('Is there an alternate business process')).toHaveCount(0)
   // The standard's information of the category.
   await expect(page.getByText('Daily full backup')).toBeVisible()
-  // The Final row has no DR type: the automatic gap shows.
-  await expect(page.getByText('DR is proposed by the DR Decision Tree but the Final row has no DR.')).toBeVisible()
+  // The Final row has no DR capacity yet: the gap shows under that field and names its cause.
+  const capacity = page.getByRole('combobox', { name: 'Final system characteristics DR capacity (%)' })
+  const empty = page.getByText('DR is proposed by the DR Decision Tree because DR is mandatory for Critical (Lampiran 8), but the Final DR capacity is empty. Pick a DR capacity on the Final row, or review the DR answers.')
+  await expect(empty).toBeVisible()
+  const [fieldBox, gapBox] = [await capacity.boundingBox(), await empty.boundingBox()]
+  expect(gapBox!.y).toBeGreaterThan(fieldBox!.y + fieldBox!.height - 1)
+  await capacity.click()
+  await page.getByRole('option', { name: 'NA', exact: true }).click()
+  await expect(page.getByText('DR is proposed by the DR Decision Tree because DR is mandatory for Critical (Lampiran 8), but the Final DR capacity is "NA". Pick a DR capacity on the Final row, or review the DR answers.')).toBeVisible()
+  await expect(page.getByText(/^\d+ recovery gaps?$/)).toBeVisible()
   await page.getByRole('button', { name: 'View Lampiran 8 and Lampiran 10' }).click()
   await expect(page.getByRole('dialog').getByText('Lampiran 10 · DR type catalogue by MTD')).toBeVisible()
 })
@@ -673,4 +703,20 @@ test('an alternate business process means no DR is required, with the catalogue 
   await expect(page.getByText('No DR required', { exact: true })).toBeVisible()
   await expect(page.getByText('MTD of 48 h is over 24 h and an alternate business process exists.')).toBeVisible()
   await expect(page.getByText('Reference only: the catalogue row for this MTD')).toBeVisible()
+})
+
+test('No alternate process and Yes the business accepts: no DR gap, and "-" is not a justification', async ({ page }) => {
+  test.setTimeout(120_000)
+  await mockScca(page, assessment({ result: IMPORTANT }))
+  await page.goto('/scca/1?tab=recovery')
+  await expect(page.getByRole('heading', { name: 'Disaster recovery decision' })).toBeVisible({ timeout: 90_000 })
+  await page.getByRole('combobox', { name: 'Alternate business process available' }).click()
+  await page.getByRole('option', { name: 'No', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Business accepts running without DR' }).click()
+  await page.getByRole('option', { name: 'Yes', exact: true }).click()
+  await expect(page.getByText(/^DR is proposed by the DR Decision Tree/)).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Business acceptance justification' }).fill('-')
+  await expect(page.getByText('Write at least 3 letters or digits; a placeholder such as "-" is not accepted.').first()).toBeVisible()
+  await page.getByRole('textbox', { name: 'Business acceptance justification' }).fill('Branches can queue payments for a day')
+  await expect(page.getByText('Write at least 3 letters or digits', { exact: false })).toHaveCount(0)
 })

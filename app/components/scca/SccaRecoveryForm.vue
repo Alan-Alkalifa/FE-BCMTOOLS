@@ -131,11 +131,20 @@ const drDecision = computed(() => {
   return decideDr(dr, props.standards, category.value, flag(drAnswers.value.alt), flag(drAnswers.value.accepts))
 })
 
-const recoveryGaps = computed(() => [
-  ...recoveryGapMessages(state.current_it, state.business, state.regulatory, config.value),
-  ...standardGapMessages(category.value, state.current_it, state.business, currentStandard.value),
-  ...(config.value?.dr ? drGapMessages(config.value.dr, drDecision.value, state.final.rto, state.final.dr_type) : []),
+// The gaps of what is on screen (saved or not), each under the block and field it concerns:
+// the Business or Regulatory requirement it fails, the CIMBN standard, or the Final RTO and DR
+// type for the DR decision. The alert at the top only counts them.
+const recoveryGaps = computed<SccaRecoveryGap[]>(() => [
+  ...recoveryGapItems(state.current_it, state.business, state.regulatory, config.value),
+  ...standardGapItems(category.value, state.current_it, state.business, currentStandard.value),
+  ...(config.value?.dr
+    ? drGapItems(config.value.dr, drDecision.value, state.final.rto, state.final.dr_capacity).map((gap) => ({ kind: 'final' as const, ...gap }))
+    : []),
 ])
+function fieldGaps(kind: SccaRecoveryGap['kind'], field: SccaRecoveryField) {
+  return recoveryGaps.value.filter((gap) => gap.kind === kind && gap.field === field).map((gap) => gap.message)
+}
+const gapCount = computed(() => recoveryGaps.value.length)
 
 const scoreSummary = computed(() => {
   const scores = props.assessment.result
@@ -274,6 +283,15 @@ async function onSubmit() {
           </p>
         </div>
 
+        <UAlert
+          v-if="gapCount"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :title="`${gapCount} recovery gap${gapCount === 1 ? '' : 's'}`"
+          description="Each gap is shown under the field it concerns. Gaps don't block Submit: explain them in the justification on Result and sign-off."
+        />
+
         <UCard>
           <template #header>
             <div class="flex flex-wrap items-center gap-2">
@@ -361,6 +379,10 @@ async function onSubmit() {
                 :control="field.control"
                 :label="`${kindLabel(kind)} ${field.label}`"
               />
+              <SccaGapList
+                class="mt-1.5"
+                :items="fieldGaps(kind, field.key)"
+              />
             </UFormField>
             <UFormField
               v-if="kind === 'business'"
@@ -411,15 +433,11 @@ async function onSubmit() {
                 :label="`${kindLabel('cimbn_standard')} ${field.label}`"
                 disabled
               />
+              <SccaGapList
+                class="mt-1.5"
+                :items="fieldGaps('cimbn_standard', field.key)"
+              />
             </UFormField>
-            <UAlert
-              v-if="recoveryGaps.length"
-              color="warning"
-              variant="subtle"
-              icon="i-lucide-triangle-alert"
-              title="Recovery gap"
-              :description="recoveryGaps.join(' ')"
-            />
           </div>
         </UCard>
       </div>
