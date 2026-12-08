@@ -36,8 +36,9 @@ async function save() {
     const result = await bcpApprovalApi.approveOnBehalf(props.row.id, reason.value.trim(), file.value!)
     toast.add({
       title: `Approved on behalf of ${props.row.approver ?? 'the approver'}`,
-      description: result.status === 'final' ? 'That was the last step: the BCP is final.' : 'Moved to the next sign-off step.',
-      color: 'success',
+      description: (result.status === 'final' ? 'That was the last step: the BCP is final.' : 'Moved to the next sign-off step.')
+        + (result.email_sent === false ? ' Notification email could not be sent.' : ''),
+      color: result.email_sent === false ? 'warning' : 'success',
       icon: 'i-lucide-circle-check',
     })
     emit('close', result)

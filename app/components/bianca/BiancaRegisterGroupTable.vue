@@ -10,12 +10,14 @@ const props = withDefaults(defineProps<{
   showOrgPath?: boolean
   origin?: 'flat' | 'directorate'
   emptyText?: string
+  sortable?: boolean
 }>(), {
   loading: false,
   showDirectorateColumn: true,
   showOrgPath: false,
   origin: 'flat',
   emptyText: 'No group matches these filters.',
+  sortable: true,
 })
 
 const emit = defineEmits<{
@@ -24,26 +26,28 @@ const emit = defineEmits<{
   'open-history': [row: BiaMonitorGroupRow]
 }>()
 
-const { header: sortable } = useTableSort(['functions', 'approved_at', 'renewal_date', 'assessment_count'])
+const { header: sortHeader, sorting } = useTableSort(['functions', 'approved_at', 'renewal_date', 'assessment_count'], { ariaSort: true })
+const colHeader = (label: string, key: string, right = false) =>
+  props.sortable ? sortHeader(label, key, right) : label
 
 const columns = computed<TableColumn<BiaMonitorGroupRow>[]>(() => [
   { id: 'select', header: '', meta: { class: { th: 'w-0', td: 'w-0' } } },
-  { id: 'group', header: sortable('Group', 'group'), meta: { class: { th: 'min-w-44', td: 'min-w-44' } } },
-  { id: 'group_status', header: sortable('BIA status', 'group_status'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
-  { id: 'open', header: sortable('Open BIA', 'open_status'), meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
+  { id: 'group', header: colHeader('Group', 'group'), meta: { class: { th: 'min-w-44', td: 'min-w-44' } } },
+  { id: 'group_status', header: colHeader('BIA status', 'group_status'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
+  { id: 'open', header: colHeader('Open BIA', 'open_status'), meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
   ...(props.showDirectorateColumn
     ? [
-        { id: 'directorate', header: sortable('Directorate', 'directorate'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
-        { id: 'sub_directorate', header: sortable('Sub directorate', 'sub_directorate'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
+        { id: 'directorate', header: colHeader('Directorate', 'directorate'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
+        { id: 'sub_directorate', header: colHeader('Sub directorate', 'sub_directorate'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
       ]
     : []),
-  { id: 'category', header: sortable('Highest category', 'category'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
-  { id: 'shortest_mtd', header: sortable('Shortest MTD', 'shortest_mtd'), meta: { class: { th: 'min-w-28', td: 'min-w-28' } } },
-  { id: 'functions', header: sortable('Functions', 'functions', true), meta: { class: { th: 'min-w-24 text-right', td: 'min-w-24 text-right' } } },
-  { id: 'approved', header: sortable('Last final BIA', 'approved_at'), meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
-  { accessorKey: 'renewal_date', header: sortable('Renewal date', 'renewal_date'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
-  { id: 'bia_users', header: sortable('Assessor', 'assessor'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
-  { accessorKey: 'assessment_count', header: sortable('BIA(s)', 'assessment_count', true), meta: { class: { th: 'min-w-24 text-right', td: 'min-w-24 text-right' } } },
+  { id: 'category', header: colHeader('Highest category', 'category'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
+  { id: 'shortest_mtd', header: colHeader('Shortest MTD', 'shortest_mtd'), meta: { class: { th: 'min-w-28', td: 'min-w-28' } } },
+  { id: 'functions', header: colHeader('Functions', 'functions', true), meta: { class: { th: 'min-w-24 text-right', td: 'min-w-24 text-right' } } },
+  { id: 'approved', header: colHeader('Last final BIA', 'approved_at'), meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
+  { accessorKey: 'renewal_date', header: colHeader('Renewal date', 'renewal_date'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
+  { id: 'bia_users', header: colHeader('Assessor', 'assessor'), meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
+  { accessorKey: 'assessment_count', header: colHeader('BIA(s)', 'assessment_count', true), meta: { class: { th: 'min-w-24 text-right', td: 'min-w-24 text-right' } } },
 ])
 
 const allState = computed<boolean | 'indeterminate'>(() => {
@@ -81,6 +85,8 @@ function daysLeft(row: BiaMonitorGroupRow) {
   <UTable
     :data="rows"
     :columns="columns"
+    :sorting="props.sortable ? sorting : undefined"
+    :sorting-options="props.sortable ? SERVER_SORTING : undefined"
     :get-row-id="(row: BiaMonitorGroupRow) => String(row.group.id)"
     :loading="loading"
     :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
