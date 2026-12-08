@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { ALL_PERMISSIONS, signIn } from '../fixtures/auth'
-import { EDITOR, HISTORY, INBOX, RENEWALS, STEP_AVERAGES, UPCOMING, allSignoffs, assessment, mockScca, mockSccaWorkflow, signoff } from '../fixtures/scca'
+import { EDITOR, HISTORY, INBOX, OVERVIEW, RENEWALS, STEP_AVERAGES, UPCOMING, allSignoffs, assessment, mockScca, mockSccaWorkflow, signoff } from '../fixtures/scca'
 
 test.setTimeout(90_000)
 
@@ -8,19 +8,21 @@ test('Monitoring shows the KPI cards, and a card opens the view it counts', asyn
   await mockScca(page)
   await page.goto('/scca/monitoring')
   await expect(page.getByRole('heading', { name: 'SCCA monitoring' })).toBeVisible({ timeout: 60_000 })
-  // Four grouped panels, like BIA: the Draft cards add up to the Draft total.
-  const draft = page.getByRole('region', { name: 'Draft: 4' })
-  await expect(draft.getByRole('link', { name: 'Waiting for submission: 2' })).toBeVisible()
+  // Grouped like BIA: Draft, In approval, Final and In renewal, each a row of cards.
+  const draft = page.getByRole('region', { name: 'Draft', exact: true })
   await expect(draft.getByRole('link', { name: 'Need revision: 1' })).toHaveAttribute('href', /status=need_revision/)
   await expect(draft.getByRole('link', { name: 'In revision: 1' })).toHaveAttribute('href', /status=in_revision/)
-  const approval = page.getByRole('region', { name: 'In approval: 3' })
+  await expect(draft.getByRole('link', { name: 'Waiting for submission: 2' })).toBeVisible()
+  const approval = page.getByRole('region', { name: 'In approval', exact: true })
   await expect(approval.getByRole('link', { name: 'Escalated: 1' })).toHaveAttribute('href', /status=escalated/)
-  const renewal = page.getByRole('region', { name: 'Renewal: 5' })
+  await expect(page.getByRole('region', { name: 'Final', exact: true }).getByRole('link', { name: 'Active: 12' })).toHaveAttribute('href', /status=final/)
+  const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
   await expect(renewal.getByRole('link', { name: 'Due in 31–90 days: 3' })).toHaveAttribute('href', /bucket=due_90/)
-  await expect(page.getByRole('region', { name: 'Final: 12' }).getByRole('link', { name: 'Active: 12' })).toHaveAttribute('href', /status=final/)
-  // Desktop: the four panels sit on one row.
-  const tops = await Promise.all(['Draft: 4', 'In approval: 3', 'Renewal: 5', 'Final: 12'].map(async (name) => (await page.getByRole('region', { name }).boundingBox())!.y))
-  expect(new Set(tops).size).toBe(1)
+  // The sections stack in that order, and a section's cards share one row on desktop.
+  const tops = await Promise.all(['Draft', 'In approval', 'Final', 'In renewal'].map(async (name) => (await page.getByRole('region', { name, exact: true }).boundingBox())!.y))
+  expect(tops).toEqual([...tops].sort((a, b) => a - b))
+  const cardTops = await Promise.all(['Need revision: 1', 'In revision: 1', 'Waiting for submission: 2'].map(async (name) => (await draft.getByRole('link', { name }).boundingBox())!.y))
+  expect(new Set(cardTops).size).toBe(1)
   await expect(page.getByRole('img', { name: 'Applications by final category' })).toBeVisible()
   await expect(page.getByText('12 applications with a final SCCA; the most are Critical (4).')).toBeVisible()
   await expect(page.getByRole('img', { name: 'SCCAs finalised per month' })).toBeVisible()
@@ -416,4 +418,18 @@ test('Monitoring filters: Any status grouped by stage, and the configuration cat
   // Division and Department stay.
   await expect(page.getByLabel('Division', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Department', { exact: true })).toBeVisible()
+})
+
+test('Monitoring overview reads an older backend\'s card names instead of showing NaN', async ({ page }) => {
+  await mockScca(page)
+  await page.route('**/api/scca/monitoring/overview**', (route) => route.fulfill({
+    json: { ...OVERVIEW, cards: { applications_assessed: 12, in_approval: 4, drafts: 13, need_revision: 1, in_revision: 1, overdue_renewals: 2, due_in_90_days: 3, stuck_approvals: 1 } },
+  }))
+  await page.goto('/scca/monitoring')
+  const draft = page.getByRole('region', { name: 'Draft', exact: true })
+  await expect(draft.getByRole('link', { name: 'Waiting for submission: 11' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('link', { name: 'Escalated: 1' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Active: 12' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Overdue: 2' })).toBeVisible()
+  await expect(page.getByText('NaN')).toHaveCount(0)
 })
