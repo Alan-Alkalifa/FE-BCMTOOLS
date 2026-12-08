@@ -197,6 +197,8 @@ export interface SccaHistoryRow {
   note: string | null
   tab?: SccaTab
   status_now: SccaStatus
+  /** A rejected draft: need_revision or in_revision (the badge reads it like everywhere). */
+  revision_state?: SccaRevisionState | null
 }
 
 export interface SccaSettings {
@@ -316,10 +318,15 @@ export function sccaNudgeMany(assessmentIds: number[]) {
   return $fetch<SccaBulkNudgeResult>('/api/scca/approvals/nudge', { method: 'POST', body: { assessment_ids: assessmentIds } })
 }
 
-/** The Excel download of a Monitoring view, with the same filters (all rows). */
-export function sccaExportUrl(view: 'register' | 'renewals' | 'bottlenecks', filters: SccaMonitoringFilters) {
+/** The Excel download of a Monitoring view: the same rows, in the same order, as the list on
+ *  screen (its filters, the column sort and, on Renewals, the KPI card's bucket), all pages. */
+export function sccaExportUrl(
+  view: 'register' | 'renewals' | 'bottlenecks',
+  filters: SccaMonitoringFilters,
+  extra: { sort?: string, dir?: string, bucket?: string } = {},
+) {
   const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(clean({ ...filters, page: undefined, per_page: undefined }))) {
+  for (const [key, value] of Object.entries(clean({ ...filters, ...extra, page: undefined, per_page: undefined }))) {
     query.set(key, String(value))
   }
   const text = query.toString()
