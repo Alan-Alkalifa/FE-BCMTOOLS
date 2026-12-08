@@ -87,6 +87,37 @@ test('a Sites event links to its page in Sites and a BCM Tools one to its own pa
   await expect(part.getByRole('cell', { name: 'DS-2026-0001' })).toBeVisible()
 })
 
+test('the hint says how often BCM Sites recorded the hazard, with its last date and source', async ({ page }) => {
+  await mockRa(page, { sites: SITES })
+  await card(page)
+  const line = page.getByTestId('sites-recorded')
+  await expect(line).toContainText('BCM Sites recorded it 3 times affecting the building from 2017 to 2026.')
+  await expect(line).toContainText('3 disasters, 0 incidents · last on 20 Nov 2026 · Source: BCM Sites')
+  // A hazard with no event: said as none.
+  await card(page, '/ra/manage/1?tab=hazards&hazard=H03')
+  await expect(page.getByTestId('sites-recorded')).toContainText('BCM Sites recorded none affecting the building from 2017 to 2026.')
+})
+
+test('the table shows ten events a page', async ({ page }) => {
+  const many = Array.from({ length: 23 }, (_, index) => event({
+    ref_no: `DS-2026-${String(100 + index).padStart(4, '0')}`, status: 'open', closed_at: null,
+    started_at: new Date(Date.UTC(2026, 10, 28 - index, 2)).toISOString(),
+  }))
+  await mockRa(page, { sites: { ...SITES, hazards: { ...SITES.hazards, H01: { ...SITES.hazards.H01, events: 23, disasters: 23, items: many } } } })
+  const part = await card(page)
+  const rows = part.locator('tbody').getByRole('row')
+  await expect(rows).toHaveCount(10)
+  await expect(part.getByTestId('sites-events-pages')).toContainText('1–10 of 23')
+  await expect(rows.nth(0).getByRole('cell').nth(0)).toContainText('DS-2026-0100')
+  await part.getByRole('button', { name: 'Page 3' }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(part.getByTestId('sites-events-pages')).toContainText('21–23 of 23')
+  await expect(rows.nth(0).getByRole('cell').nth(0)).toContainText('DS-2026-0120')
+  // Few events: no pager.
+  await card(page, '/ra/manage/1?tab=hazards&hazard=H17')
+  await expect(page.getByTestId('sites-events-pages')).toHaveCount(0)
+})
+
 test('a long description is clamped to two lines and Show more opens it', async ({ page }) => {
   await mockRa(page, { sites: SITES })
   const part = await card(page)
@@ -202,12 +233,12 @@ test('BCM Tools own events show even when the Sites source is off', async ({ pag
   await expect(page.getByTestId('sites-context')).not.toContainText('Last read')
 })
 
-test('the hint no longer shows the Sites part', async ({ page }) => {
+test('the hint carries the BCM Sites line but not the table, its links or a suggestion', async ({ page }) => {
   await mockRa(page, { sites: SITES })
   await card(page)
   const hint = page.getByTestId('past-disasters')
   await expect(hint).toContainText('BNPB recorded it 12 times')
-  await expect(hint).not.toContainText('Sites')
+  await expect(hint.getByTestId('sites-recorded')).toContainText('BCM Sites recorded it 3 times')
   await expect(hint.getByRole('link', { name: /DS-2026/ })).toHaveCount(0)
   await expect(hint.getByTestId('sites-events')).toHaveCount(0)
   await expect(hint).not.toContainText('Suggested')
@@ -236,6 +267,8 @@ const VERSION = {
 
 async function mockSettings(page: Page, permissions?: string[], status = STATUS) {
   await signIn(page, permissions ? { permissions } : undefined)
+  // The page reads the hazard types; an unmocked /api call answers 401 and signs the test out.
+  await page.route(/\/api\/ra\/hazard-types/, (route) => route.fulfill({ json: { items: [], updated_at: null, updated_by: null, can_edit: true } }))
   const calls: { method: string, path: string, body: unknown }[] = []
   let state = { ...status }
   await page.route(/\/api\/admin\/ra-config/, async (route) => {

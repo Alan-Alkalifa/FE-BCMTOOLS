@@ -15,7 +15,9 @@ import type { RaRatingValue } from '~/utils/ra'
  * - Media Cloud (each incident hazard with keywords). Indonesian stories since 2016 whose headline
  *   names the hazard and the building's city.
  * RA configuration > Past disasters sets them. A source shows nothing until it has been read.
- * The disasters and incidents from the Sites app have a card of their own (RaSitesEventsCard).
+ * BCM Sites (the disasters and incidents declared in the Sites app and in BCM Tools' own Sites
+ * menu) say how often they affected the building; the events themselves are in a card of their
+ * own (RaSitesEventsCard).
  *
  * DIBI's suggested Historical of occurrence fills an empty rating (`suggested`); a rating already
  * set is never changed.
@@ -88,6 +90,15 @@ const archiveLate = computed(() => {
   const held = archive.value?.held_from
   return held && Number(held.slice(0, 4)) > (archive.value?.from_year ?? 0) ? held : null
 })
+/** BCM Sites: the events that affected the building, once the source was read or an own event is among them. */
+const sitesRecorded = computed(() => {
+  const value = data.value?.sites
+  if (!value) return null
+  const hazard = value.hazards[props.code] ?? null
+  const read = !!(value.enabled && value.read_at)
+  if (!read && !hazard?.items.some((item) => item.source === 'bcm_tools')) return null
+  return { from_year: value.from_year, to_year: value.to_year, events: hazard?.events ?? 0, disasters: hazard?.disasters ?? 0, incidents: hazard?.incidents ?? 0, last: hazard?.last ?? null }
+})
 const GDACS_LEVEL: Record<string, string> = { Green: 'text-success', Orange: 'text-warning', Red: 'text-error' }
 /** GDELT's counts start later than the review. */
 const newsLate = computed(() => {
@@ -115,7 +126,7 @@ const ug = (value: number) => `${formatNumber(value, 1)} µg/m³`
 
 <template>
   <div
-    v-if="data && (dibi || who || air || warned || news || fires || alerts || archive)"
+    v-if="data && (dibi || who || air || warned || news || fires || alerts || archive || sitesRecorded)"
     class="space-y-2 rounded-md border border-default bg-elevated/40 px-3 py-2 text-sm"
     data-testid="past-disasters"
   >
@@ -154,6 +165,34 @@ const ug = (value: number) => `${formatNumber(value, 1)} µg/m³`
           DIBI records are kept from {{ dibiLate }} ·
         </template>
         Source: BNPB DIBI
+      </p>
+    </div>
+
+    <div
+      v-if="sitesRecorded"
+      data-testid="sites-recorded"
+    >
+      <p v-if="sitesRecorded.events">
+        <UIcon
+          name="i-lucide-map-pinned"
+          class="me-1 size-4 align-text-bottom text-muted"
+        />
+        BCM Sites recorded it <span class="font-medium">{{ plural(sitesRecorded.events) }}</span> affecting the building {{ span(sitesRecorded.from_year, sitesRecorded.to_year) }}.
+      </p>
+      <p v-else>
+        <UIcon
+          name="i-lucide-map-pinned"
+          class="me-1 size-4 align-text-bottom text-muted"
+        />
+        <span class="text-muted">BCM Sites recorded none affecting the building {{ span(sitesRecorded.from_year, sitesRecorded.to_year) }}.</span>
+      </p>
+      <p class="mt-1 text-xs text-muted">
+        <template v-if="sitesRecorded.events">
+          {{ formatNumber(sitesRecorded.disasters, 0) }} {{ sitesRecorded.disasters === 1 ? 'disaster' : 'disasters' }}, {{ formatNumber(sitesRecorded.incidents, 0) }} {{ sitesRecorded.incidents === 1 ? 'incident' : 'incidents' }}<template v-if="sitesRecorded.last">
+            · last on {{ formatDate(sitesRecorded.last) }}
+          </template> ·
+        </template>
+        Source: BCM Sites
       </p>
     </div>
 

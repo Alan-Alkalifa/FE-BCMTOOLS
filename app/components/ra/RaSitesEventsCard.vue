@@ -41,6 +41,13 @@ const columns: TableColumn<RaSitesEventItem>[] = [
   { id: 'distance_km', header: 'Distance', meta: { class: { th: 'text-right', td: 'text-right' } } },
   { id: 'description', header: 'Description' },
 ]
+/** The table shows a page at a time. */
+const PER_PAGE = 10
+const page = ref(1)
+watch(items, () => {
+  page.value = 1
+})
+const pageItems = computed(() => items.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE))
 const tableUi = { root: 'overflow-visible', th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }
 const descriptionId = (item: RaSitesEventItem) => `sites-event-description-${props.code}-${item.source}-${item.ref_no}`
 </script>
@@ -76,7 +83,7 @@ const descriptionId = (item: RaSitesEventItem) => `sites-event-description-${pro
       class="overflow-x-auto"
     >
       <UTable
-        :data="items"
+        :data="pageItems"
         :columns="columns"
         :ui="tableUi"
       >
@@ -139,6 +146,22 @@ const descriptionId = (item: RaSitesEventItem) => `sites-event-description-${pro
           </p>
         </template>
       </UTable>
+    </div>
+
+    <div
+      v-if="items.length > PER_PAGE"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-default px-4 py-2"
+      data-testid="sites-events-pages"
+    >
+      <p class="text-xs text-muted">
+        {{ (page - 1) * PER_PAGE + 1 }}–{{ Math.min(page * PER_PAGE, items.length) }} of {{ items.length }}
+      </p>
+      <UPagination
+        v-model:page="page"
+        :total="items.length"
+        :items-per-page="PER_PAGE"
+        size="sm"
+      />
     </div>
 
     <p
