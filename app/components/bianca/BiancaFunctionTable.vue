@@ -227,7 +227,10 @@ const hasGroups = computed(() => groups.value.some((group) => group.label))
  * of the list and the others...) and the name kept on the left have a line down: twenty-odd
  * columns of figures would be easy to misread without them.
  */
-const TH = 'px-3 py-2 text-start text-xs font-semibold uppercase tracking-wide text-muted bg-muted'
+// One line per heading: the column takes the width of its heading.
+const TH = 'px-3 py-2 text-start text-xs font-semibold uppercase tracking-wide whitespace-nowrap text-muted bg-muted'
+// The headings over a group of columns (the loss, the scores, the systems...) sit in its middle.
+const TH_GROUP = TH.replace('text-start', 'text-center')
 const startsGroup = (c: number) => c > 2 && (columns.value[c]?.group ?? '') !== (columns.value[c - 1]?.group ?? '')
 
 // --- picking cells ------------------------------------------------------------------------------
@@ -1051,6 +1054,7 @@ defineExpose({ undo, redo })
           :disabled="!future.length"
           @click="redo"
         />
+        <BiancaTableHelp />
       </template>
       <p class="ms-auto text-xs text-muted">
         As the sheet <span class="font-medium">{{ sheet.sheet }}</span>: copy its rows in the template and paste (Ctrl+V) on the first cell.
@@ -1088,7 +1092,7 @@ defineExpose({ undo, redo })
               :key="i"
               :colspan="group.span"
               class="border-b border-default whitespace-nowrap"
-              :class="[TH, i === 0 ? 'z-20 border-e' : '', startsGroup(group.start) ? 'border-s' : '']"
+              :class="[TH_GROUP, i === 0 ? 'z-20 border-e' : '', startsGroup(group.start) ? 'border-s' : '']"
               :style="i === 0 ? { position: 'sticky', left: `${TICK_WIDTH}px` } : undefined"
             >
               {{ group.label }}
