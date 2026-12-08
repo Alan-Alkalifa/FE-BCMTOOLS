@@ -1,18 +1,18 @@
 <script setup lang="ts">
 /**
- * Sites configuration > Past disasters. GDACS's disaster alerts: on the building map, the alerts
+ * RA configuration > Past disasters. GDACS's disaster alerts: on the building map, the alerts
  * over Indonesia of the last 7 days (read every hour) with the buildings within the radius; on
  * the hazard page, every alert kept (the past year read once), each event type counting for one
  * RA hazard. BCM switches it on or off, sets the radius, picks the disasters shown (every type is
  * still read and kept), the hazard per event type (or none), can go back to the defaults and
  * read again.
  */
-import type { RaGdacsInput } from '~/composables/useSitesConfigAdmin'
+import type { RaGdacsInput } from '~/composables/useRaConfigAdmin'
 
 const toast = useToast()
 const { can } = useAuth()
-const editable = computed(() => can('sites.config.manage'))
-const { data, error, refresh } = useAsyncData('sites-config-gdacs', () => sitesConfigApi.gdacs())
+const editable = computed(() => can('ra.config.manage'))
+const { data, error, refresh } = useAsyncData('ra-config-gdacs', () => raLiveSourcesApi.gdacs())
 const { data: hazardTypes } = useRaHazardTypes()
 const NONE = 'none'
 const hazardItems = computed(() => [
@@ -54,7 +54,7 @@ async function save() {
       types: [...shown.value],
       hazards: Object.fromEntries(Object.entries(hazards.value).map(([kind, code]) => [kind, code === NONE ? null : code])),
     }
-    data.value = await sitesConfigApi.saveGdacs(body)
+    data.value = await raLiveSourcesApi.saveGdacs(body)
     toast.add({ title: 'GDACS settings saved', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const details = (failure as { data?: { details?: Record<string, string> } }).data?.details
@@ -67,7 +67,7 @@ async function save() {
 async function readAgain() {
   reading.value = true
   try {
-    data.value = await sitesConfigApi.readGdacs()
+    data.value = await raLiveSourcesApi.readGdacs()
     toast.add({ title: 'GDACS will be read again', description: 'At the next earthquake poll, within 2 minutes.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     toast.add({ title: adminErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })

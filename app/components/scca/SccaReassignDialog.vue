@@ -72,6 +72,7 @@ async function save() {
             v-model="userId"
             permission="scca.access"
             aria-label="New approver"
+            filters
           />
         </UFormField>
         <UFormField

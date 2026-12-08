@@ -14,7 +14,7 @@ import type { RaRatingValue } from '~/utils/ra'
  * - GDACS (each hazard an event type counts for). Alerts within the radius of the building.
  * - Media Cloud (each incident hazard with keywords). Indonesian stories since 2016 whose headline
  *   names the hazard and the building's city.
- * Sites configuration > Past disasters sets them. A source shows nothing until it has been read.
+ * RA configuration > Past disasters sets them. A source shows nothing until it has been read.
  */
 const props = defineProps<{ locationId: number, code: string, fromYear: number | null, toYear: number | null }>()
 const emit = defineEmits<{ suggested: [rating: RaRatingValue] }>()

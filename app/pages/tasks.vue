@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { Task, TaskCardFilter, TaskLevelFilter, TaskModule, TaskType, TaskView } from '~/composables/useTasks'
+import { canSeeModuleAdminTasks, type Task, type TaskCardFilter, type TaskLevelFilter, type TaskModule, type TaskType, type TaskView } from '~/composables/useTasks'
 
 /**
  * Task Management: one tab per module the user's roles open — SCCA, RA HO, RA Branch (with
@@ -39,6 +39,10 @@ const query = computed(() => ({
   per_page: perPage.value,
 }))
 const { data, status, error, refresh } = useTasks(query)
+// The tab stays open in the background: coming back to it shows what was signed since.
+onActivated(() => {
+  if (data.value) refresh()
+})
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !data.value)
 
 const search = ref(query.value.q ?? '')
@@ -88,7 +92,7 @@ const typeFilter = computed({
   set: (value: TaskType | 'all') => setQuery({ type: value === 'all' ? undefined : value, view: undefined, level: undefined }),
 })
 const TYPE_LABELS: Record<TaskType, string> = { signoff: 'Sign-offs', renewal: 'Renewals', building: 'Buildings', disaster: 'Disasters', incident: 'Incidents' }
-const { can } = useAuth()
+const { can, hasRole } = useAuth()
 /** Buildings waiting for approval are reviewed in Master building: only for who opens it. */
 const moduleTypes = computed(() => (module.value ? TASK_MODULE_TYPES[module.value] : TYPES)
   .filter((type) => type !== 'building' || can('sites.master')))
@@ -100,8 +104,11 @@ const typeItems = computed(() => [
 /** The tab's cards filter the list, like Monitoring's; clicking the active one shows all again.
  *  Waiting for me and In approval first, the same as on Home, then each type; above them the
  *  Admin Task row for the module's BCM. */
+const oversees = computed(() => Boolean(
+  module.value && canSeeModuleAdminTasks(module.value, Boolean(data.value?.oversees), hasRole),
+))
 const shared = computed(() => module.value
-  ? taskCards(module.value, data.value?.counts, Boolean(data.value?.oversees))
+  ? taskCards(module.value, data.value?.counts, oversees.value)
   : { basic: [], admin: [] })
 const adminCards = computed(() => shared.value.admin)
 const cards = computed(() => {
@@ -422,7 +429,7 @@ const columns: TableColumn<Task>[] = [
           </template>
           <template #empty>
             <p class="py-10 text-center text-sm text-muted">
-              {{ filtered ? 'No task matches these filters.' : data?.oversees ? 'Nothing is waiting.' : 'Nothing waits for you.' }}
+              {{ filtered ? 'No task matches these filters.' : oversees ? 'Nothing is waiting.' : 'Nothing waits for you.' }}
             </p>
           </template>
         </UTable>

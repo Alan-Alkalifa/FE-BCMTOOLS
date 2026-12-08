@@ -84,7 +84,7 @@ const backwards = computed(() => from.value !== null && to.value !== null && fro
         variant="subtle"
         icon="i-lucide-power-off"
         title="WHO's outbreak news is switched off"
-        description="BCM switches it on in Administration › Sites configuration › Past disasters."
+        description="BCM switches it on in Administration › RA configuration › Past disasters."
       />
       <UAlert
         v-else-if="report?.error"

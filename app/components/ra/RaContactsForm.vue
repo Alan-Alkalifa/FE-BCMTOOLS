@@ -1,8 +1,29 @@
 <script setup lang="ts">
-import type { RaContact, RaLocationDetail } from '~/composables/useRa'
+import type { RaContact, RaLocationDetail, RaPin } from '~/composables/useRa'
+import type { RaNearbyKind, RaNearbyPlace } from '~/composables/useRaLookups'
+
+/**
+ * A building's emergency contacts: floor wardens, hospital, police and fire brigade.
+ *
+ * With a map pin, a Hospital, Police or Fire brigade without a contact starts with the nearest
+ * place found near it (OpenStreetMap data), as a draft to check: nothing is saved until the
+ * contacts are, and the draft isn't an unsaved change until it is edited. "Nearby places" lists
+ * the others.
+ */
 
 /** `draft`: not saved here; the page collects the contacts (`collect`) and saves them with the rest. */
-const props = defineProps<{ location: RaLocationDetail, draft?: boolean }>()
+const props = withDefaults(defineProps<{
+  location: RaLocationDetail
+  draft?: boolean
+  /** The pin to look around, when it isn't the saved one (a building not saved yet). */
+  pin?: RaPin | null
+  /** Look up nearby places: the contacts are on screen and the user may edit them. */
+  suggest?: boolean
+}>(), {
+  draft: false,
+  pin: undefined,
+  suggest: false,
+})
 const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
 
 const toast = useToast()
@@ -19,6 +40,10 @@ interface Row {
   group_name: string
   floor: string
   address: string
+  osm_ref: string
+  /** From the nearby places and not saved yet. `untouched`: as it was put in, while nothing has
+   *  changed it (null for a place the user picked). */
+  suggestion?: { distance: number, untouched: string | null }
 }
 
 let nextKey = 0
@@ -32,14 +57,26 @@ function toRow(contact: Partial<RaContact> & { kind: RaContactKind }): Row {
     group_name: contact.group_name ?? '',
     floor: contact.floor ?? '',
     address: contact.address ?? '',
+    osm_ref: contact.osm_ref ?? '',
   }
 }
 
 const rows = ref<Row[]>([])
 
-function content() {
-  return JSON.stringify(rows.value.map(({ key: _key, ...row }) => row))
+function values({ key: _key, suggestion: _suggestion, ...row }: Row) {
+  return row
 }
+/** A draft put in by the app that the user hasn't changed. */
+function untouched(row: Row) {
+  return row.suggestion?.untouched === JSON.stringify(values(row))
+}
+/** The user's own content: the untouched drafts don't count. */
+function content() {
+  return JSON.stringify(rows.value.filter((row) => !untouched(row)).map(values))
+}
+
+/** Kinds that get no (more) draft: the user removed one, or saved. */
+const settled = new Set<RaContactKind>()
 
 function reset(location: RaLocationDetail) {
   rows.value = location.contacts.map(toRow)
@@ -48,10 +85,86 @@ function reset(location: RaLocationDetail) {
   if (dirty) dirty.value = false
 }
 
-watch(() => props.location, (location) => reset(location), { immediate: true })
+// --- nearby places -----------------------------------------------------------------------------
+
+const pin = computed(() => (props.pin === undefined ? raPin(props.location) : props.pin))
+const nearby = useRaNearbyContacts({
+  locationId: () => (props.draft ? null : props.location.id),
+  pin: () => pin.value,
+  wanted: () => props.suggest,
+})
+
+function fill(row: Row, place: RaNearbyPlace) {
+  Object.assign(row, { name: place.name, phone: place.phone, address: place.address, osm_ref: place.osm_ref })
+}
+
+/** The nearest place of each kind that has no contact, as its first row. */
+function suggestPlaces() {
+  for (const kind of RA_NEARBY_KINDS) {
+    const place = nearby.places.value?.kinds[kind]?.[0]
+    if (!place || settled.has(kind) || rows.value.some((row) => row.kind === kind)) continue
+    const row = toRow({ kind })
+    fill(row, place)
+    row.suggestion = { distance: place.distance_km, untouched: JSON.stringify(values(row)) }
+    rows.value.push(row)
+  }
+}
+
+watch(() => props.location, (location) => {
+  reset(location)
+  suggestPlaces()
+}, { immediate: true })
+watch(nearby.places, () => {
+  // Drafts of an earlier pin go; the user's own rows stay.
+  if (rows.value.some(untouched)) rows.value = rows.value.filter((row) => !untouched(row))
+  suggestPlaces()
+}, { immediate: true })
 watch(rows, () => {
   if (dirty) dirty.value = content() !== snapshot.value
 }, { deep: true })
+
+function nearbyKind(kind: RaContactKind) {
+  return RA_NEARBY_KINDS.find((value) => value === kind)
+}
+
+const nearbySlow = useDelayedLoading(() => nearby.state.value === 'loading')
+
+const listed = ref<RaNearbyKind>('hospital')
+const listOpen = ref(false)
+function showNearby(kind: RaNearbyKind) {
+  listed.value = kind
+  listOpen.value = true
+}
+const listTitle = computed(() => `Nearby: ${RA_CONTACT_KINDS.find((kind) => kind.value === listed.value)?.label ?? ''}`)
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+/** An OpenStreetMap element was saved as "node/123" before it was "osm:node/123". */
+const element = (ref: string) => ref.replace(/^osm:/, '')
+function isAdded(place: RaNearbyPlace) {
+  const refs = [place.osm_ref, ...place.also_refs ?? []].map(element)
+  return rows.value.some((row) => row.kind === listed.value
+    && ((row.osm_ref && refs.includes(element(row.osm_ref))) || sameName(row.name, place.name)))
+}
+
+/** "Use": the kind's empty row, or a new one. */
+function usePlace(place: RaNearbyPlace) {
+  const kind = listed.value
+  let row = rows.value.find((item) => item.kind === kind && !filled(item))
+  if (!row) {
+    rows.value.push(toRow({ kind }))
+    row = rows.value.at(-1)!
+  }
+  fill(row, place)
+  row.suggestion = { distance: place.distance_km, untouched: null }
+  listOpen.value = false
+}
+
+// Places shown or kept are credited to whoever gave them.
+const credited = computed(() => nearby.state.value === 'ready' || rows.value.some((row) => row.suggestion || row.osm_ref))
+const creditSource = computed(() => nearby.places.value?.source
+  ?? (rows.value.some((row) => row.osm_ref.startsWith('geoapify:')) ? 'geoapify' : 'overpass'))
+
+// --- the contacts ------------------------------------------------------------------------------
 
 const groups = computed(() =>
   RA_CONTACT_KINDS.map((kind) => ({ ...kind, rows: rows.value.filter((row) => row.kind === kind.value) })),
@@ -62,11 +175,12 @@ function add(kind: RaContactKind) {
 }
 
 function remove(row: Row) {
+  settled.add(row.kind)
   rows.value = rows.value.filter((item) => item.key !== row.key)
 }
 
 /** The fields a contact needs: all of them (the API checks the same). */
-function needed(kind: RaContactKind): (keyof Row)[] {
+function needed(kind: RaContactKind): ('name' | 'phone' | 'group_name' | 'floor' | 'address')[] {
   return kind === 'floor_warden' ? ['name', 'phone', 'group_name', 'floor'] : ['name', 'phone', 'address']
 }
 
@@ -75,9 +189,9 @@ function validate() {
   const errors: Record<string, string> = {}
   for (const row of rows.value) {
     const fields = needed(row.kind)
-    if (!fields.some((field) => String(row[field]).trim())) continue
+    if (!fields.some((field) => row[field].trim())) continue
     for (const field of fields) {
-      if (!String(row[field]).trim()) errors[`${row.key}.${field}`] = 'Required.'
+      if (!row[field].trim()) errors[`${row.key}.${field}`] = 'Required.'
     }
   }
   fieldErrors.value = errors
@@ -85,7 +199,7 @@ function validate() {
 }
 
 function filled(row: Row) {
-  return needed(row.kind).some((field) => String(row[field]).trim())
+  return needed(row.kind).some((field) => row[field].trim())
 }
 
 /** The contacts to save, or null when a row is incomplete (the messages show). */
@@ -97,7 +211,11 @@ function collect(): RaContact[] | null {
   }
   return rows.value
     .filter(filled)
-    .map(({ key: _key, ...row }) => blankToNull(row) as RaContact)
+    // Only a contact that came from OpenStreetMap sends its reference.
+    .map((row) => {
+      const { osm_ref: ref, ...contact } = values(row)
+      return blankToNull(ref ? { ...contact, osm_ref: ref } : contact) as RaContact
+    })
 }
 defineExpose({ collect })
 
@@ -106,6 +224,7 @@ async function save() {
   if (!contacts) return
   try {
     const saved = await raApi.setContacts(props.location.id, contacts)
+    for (const kind of RA_NEARBY_KINDS) settled.add(kind)
     reset(saved)
     toast.add({ title: 'Contacts saved', color: 'success', icon: 'i-lucide-circle-check' })
     emit('saved', saved)
@@ -126,22 +245,76 @@ async function save() {
       :description="formError"
     />
 
+    <LoadingStatus
+      v-if="props.suggest && nearbySlow"
+      class="text-sm text-muted"
+    >
+      Looking for nearby hospitals, police and fire stations…
+    </LoadingStatus>
+
+    <!-- Why there are no suggestions, when there are none. -->
+    <div
+      v-if="props.suggest && (!pin || nearby.state.value === 'off' || nearby.state.value === 'failed')"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1"
+    >
+      <p
+        role="status"
+        class="flex items-center gap-1.5 text-sm text-muted"
+      >
+        <UIcon
+          name="i-lucide-map-pin"
+          class="size-4 shrink-0"
+        />
+        <template v-if="!pin">
+          Pin the building on the Map tab to see nearby hospitals, police and fire stations.
+        </template>
+        <template v-else-if="nearby.state.value === 'off'">
+          Nearby places are switched off in RA configuration.
+        </template>
+        <template v-else>
+          {{ nearby.message.value }} Add the contacts by hand.
+        </template>
+      </p>
+      <UButton
+        v-if="pin && nearby.state.value === 'failed'"
+        color="neutral"
+        variant="link"
+        size="sm"
+        label="Try again"
+        class="px-0"
+        @click="nearby.reload()"
+      />
+    </div>
+
     <UCard
       v-for="group in groups"
       :key="group.value"
     >
       <template #header>
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="text-lg font-semibold">
             {{ group.label }}
           </h2>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-plus"
-            :label="`Add ${group.single.toLowerCase()}`"
-            @click="add(group.value)"
-          />
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              v-if="nearbyKind(group.value) && (nearby.state.value === 'ready' || nearby.state.value === 'loading')"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-locate-fixed"
+              label="Nearby places"
+              :aria-label="`Nearby places: ${group.label}`"
+              :loading="nearby.state.value === 'loading'"
+              :disabled="nearby.state.value === 'loading'"
+              @click="showNearby(nearbyKind(group.value)!)"
+            />
+            <UButton
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-plus"
+              :label="`Add ${group.single.toLowerCase()}`"
+              @click="add(group.value)"
+            />
+          </div>
         </div>
       </template>
 
@@ -161,6 +334,18 @@ async function save() {
           :key="row.key"
           class="grid gap-3 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
         >
+          <div
+            v-if="row.suggestion"
+            class="flex flex-wrap items-center gap-2 sm:col-span-3"
+          >
+            <UBadge
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-map"
+              label="From the nearby places, check before saving"
+            />
+            <span class="text-sm text-muted">{{ formatNumber(row.suggestion.distance, 1) }} km away</span>
+          </div>
           <UFormField
             :label="`${group.single} ${index + 1}`"
             required
@@ -231,6 +416,22 @@ async function save() {
         </div>
       </div>
     </UCard>
+
+    <RaPlacesCredit
+      v-if="credited"
+      :source="creditSource"
+    />
+
+    <RaNearbyPlaces
+      v-if="nearby.places.value"
+      v-model:open="listOpen"
+      :title="listTitle"
+      :places="nearby.places.value.kinds[listed] ?? []"
+      :radius-km="nearby.places.value.radius_km"
+      :source="creditSource"
+      :added="isAdded"
+      @use="usePlace"
+    />
 
     <div
       v-if="!draft"

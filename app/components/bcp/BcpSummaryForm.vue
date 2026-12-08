@@ -275,7 +275,7 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
             As submitted{{ plan.submitted_at ? ` on ${formatDateTime(plan.submitted_at)}` : '' }}. The steps approve the BCP in order.
           </template>
           <template v-else>
-            The approval steps of BCP configuration {{ plan.config.code }}. The Ketua RTF and Ketua IMT come from Crisis teams; pick the signer of each chosen step before you submit.
+            The approval steps of BCP configuration {{ plan.config.code }}. The RTF lead and IMT lead come from Crisis teams; pick the signer of each chosen step before you submit.
           </template>
         </p>
       </template>
@@ -395,7 +395,7 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                 <template v-else-if="step.from_teams">
                   <p>{{ step.user?.display_name || '—' }}</p>
                   <p class="text-xs text-muted">
-                    {{ step.user?.job_title ? `${step.user.job_title} · ` : '' }}The Ketua in Crisis teams{{ step.min_level ? ` (min. ${step.min_level})` : '' }}.
+                    {{ step.user?.job_title ? `${step.user.job_title} · ` : '' }}The team lead in Crisis teams{{ step.min_level ? ` (min. ${step.min_level})` : '' }}.
                     <UButton
                       variant="link"
                       size="xs"

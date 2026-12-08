@@ -26,8 +26,8 @@ const PERMISSIONS = [
   { code: 'sites.incident.declare', module: 'sites', description: 'Declare incidents' },
   { code: 'sites.incident.update', module: 'sites', description: 'Update, close and reopen incidents' },
   { code: 'sites.approve', module: 'sites', description: 'Approve or reject new buildings, building deactivations and declared disasters and incidents requested by someone else' },
-  { code: 'sites.config.view', module: 'sites', description: 'Read the Sites configuration: disaster or incident per hazard, earthquakes, past disasters' },
-  { code: 'sites.config.manage', module: 'sites', description: 'Change the Sites configuration: disaster or incident per hazard, earthquakes, past disasters' },
+  { code: 'sites.config.view', module: 'sites', description: 'Read the Sites configuration: disaster or incident per hazard and earthquakes' },
+  { code: 'sites.config.manage', module: 'sites', description: 'Change the Sites configuration: disaster or incident per hazard and earthquakes' },
   { code: 'scca.access', module: 'scca', description: 'See the SCCA menu and open the SCCAs you take part in' },
   { code: 'scca.create', module: 'scca', description: 'Create a new assessment' },
   { code: 'scca.view_all', module: 'scca', description: 'Open and list every SCCA' },
@@ -86,6 +86,11 @@ const SCCA_ACTIVITY_ROWS = [
   scca(3, 'ratings_saved', 'Test User', { sections: ['rating'], fields: ['answers'], category_from: 'Very Important', category_to: 'Critical' }),
   scca(2, 'comment_added', 'Rina Analyst', { tab: 'result', role: 'it_support_pic', note: 'Check the RTO' }, 2),
   scca(1, 'created', 'Test User', { reason: 'new_application', category_to: 'Critical', backfilled: true }),
+]
+
+const BCP_ACTIVITY_ROWS = [
+  { id: 52, event: 'bcp.submitted', username: 'alan@example.com', actor: 'Alan Coordinator', target_type: 'bcp_plans', target_id: 7, detail: { ref_no: 'BCP-2026-0001', org_group: 'Trade Operations' }, ip: '10.0.0.2', created_at: '2026-11-30T03:00:00Z' },
+  { id: 51, event: 'bcp.approval_escalated', username: null, actor: null, target_type: 'bcp_plans', target_id: 8, detail: { ref_no: 'BCP-2026-0002', org_group: 'Treasury Ops', step: 'group_head', working_days: 7 }, ip: null, created_at: '2026-11-29T04:00:00Z' },
 ]
 
 async function mockAdmin(page: Page) {
@@ -224,6 +229,14 @@ async function mockAdmin(page: Page) {
     if (path === '/api/admin/audit/events' && url.searchParams.get('kind') === 'bianca') {
       // As the backend: the BIANCA tab only lists bianca.* events, not the sign-ins below.
       return route.fulfill({ json: { items: [], page: 1, per_page: 20, total: 0, pages: 0 } })
+    }
+    if (path === '/api/admin/audit/events' && url.searchParams.get('kind') === 'bcp') {
+      const group = url.searchParams.get('group')
+      const planId = Number(url.searchParams.get('plan_id')) || null
+      const items = BCP_ACTIVITY_ROWS
+        .filter((row) => !group || (group === 'signoff' ? row.event === 'bcp.submitted' : row.event === 'bcp.approval_escalated'))
+        .filter((row) => !planId || row.target_id === planId)
+      return route.fulfill({ json: { items, page: 1, per_page: 20, total: items.length, pages: 1 } })
     }
     if (path === '/api/admin/audit/events') {
       return route.fulfill({
@@ -483,6 +496,23 @@ test('administrators see who did what on each SCCA', async ({ page }) => {
   await expect(table.getByText('Rejected', { exact: true })).toBeVisible()
 })
 
+test('the activity of the past disaster and emergency place settings links to RA configuration', async ({ page }) => {
+  await mockAdmin(page)
+  const events = ['dibi_settings_updated', 'dibi_imported', 'gdacs_settings_updated', 'nearby_emergency_settings_updated', 'bmkg_settings_updated', 'assessment_period_updated']
+  const items = events.map((event, index) => ({
+    id: 70 + index, event: `ra.${event}`, username: 'rina@example.com', actor: 'Rina Kartika', target_type: 'ra_settings', target_id: 1,
+    detail: { changed: ['enabled'] }, ip: null, created_at: '2026-10-30T03:00:00Z',
+  }))
+  await page.route(/\/api\/admin\/audit\/events\?.*kind=ra/, (route) => route.fulfill({ json: { items, page: 1, per_page: 25, total: items.length, pages: 1 } }))
+  await page.goto('/admin/audit?tab=ra')
+  await expect(page.getByRole('table').getByText('Nearby emergency places settings saved')).toBeVisible({ timeout: 30_000 })
+  const hrefs = await page.getByRole('table').getByRole('row').evaluateAll((rows) => rows.map((row) => row.querySelector('a[href^="/admin/"]')?.getAttribute('href')).filter(Boolean))
+  expect(hrefs).toEqual([
+    '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters', '/admin/ra-config?tab=past-disasters',
+    '/admin/ra-config?tab=emergency-places', '/admin/sites-config?tab=earthquakes', '/admin/ra-config?tab=windows',
+  ])
+})
+
 test('RA activity shows every edit of a building, its profile, its RAs and disasters', async ({ page }) => {
   const { calls } = await mockAdmin(page)
   await page.goto('/admin/audit?tab=ra')
@@ -519,4 +549,27 @@ test('an assessment\'s activity opens filtered to it', async ({ page }) => {
   await page.getByRole('button', { name: 'Show every assessment' }).click()
   await expect(page).not.toHaveURL(/assessment=/)
   await expect(page.getByRole('table').getByText('Rejected', { exact: true })).toBeVisible()
+})
+
+test('administrators see BCP activity, filter by plan or group, and export Excel or PDF', async ({ page }) => {
+  await mockAdmin(page)
+  await page.goto('/admin/audit?tab=bcp')
+  const table = page.getByRole('table', { name: 'BCP audit log activity' })
+  await expect(table.getByText('Submitted for approval')).toBeVisible({ timeout: 30_000 })
+  await expect(table.getByText('Approval escalated')).toBeVisible()
+  await expect(table.getByText('7 working days waiting')).toBeVisible()
+  await expect(table.getByText('BCM Tools', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Export Excel' })).toHaveAttribute('href', '/api/admin/audit/events.xlsx?kind=bcp')
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toHaveAttribute('href', '/api/admin/audit/events.pdf?kind=bcp')
+
+  await page.getByLabel('BCP activity group').click()
+  await page.getByRole('option', { name: 'Sign-off & approvals' }).click()
+  await expect(table.getByText('Approval escalated')).toHaveCount(0)
+  await expect(table.getByText('Submitted for approval')).toBeVisible()
+
+  await page.goto('/admin/audit?tab=bcp&plan=7')
+  await expect(table.getByText('Submitted for approval')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('BCP-2026-0001 · Trade Operations').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Show every BCP' }).click()
+  await expect(page).not.toHaveURL(/plan=/)
 })

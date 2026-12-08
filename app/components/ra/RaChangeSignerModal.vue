@@ -90,6 +90,7 @@ async function save() {
             v-model="userId"
             :permission="side.perm.access"
             aria-label="New signer"
+            filters
           />
         </UFormField>
         <UFormField

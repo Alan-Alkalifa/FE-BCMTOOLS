@@ -7,7 +7,13 @@ import type { RaCallTreeEntry, RaLocationDetail, RaRecoveryTeamMember } from '~/
  * Edited while the RA can be edited and the user may edit buildings; read-only otherwise. Its
  * unsaved changes are its own, not the RA's (the top bar's Save is the RA's).
  */
-const props = defineProps<{ locationId: number, assessmentId: number, editable: boolean }>()
+const props = defineProps<{
+  locationId: number
+  assessmentId: number
+  editable: boolean
+  /** The RA's configuration version: the team charts shown are its. */
+  versionCode?: string | null
+}>()
 
 const ra = useRaModule()
 const { can } = useAuth()
@@ -138,6 +144,7 @@ function saveCallTree(rows: RowValues[]) {
           <RaContactsForm
             :key="`contacts-${formKey}`"
             :location="location"
+            :suggest="canEdit"
             @saved="onSaved"
           />
         </fieldset>
@@ -158,6 +165,7 @@ function saveCallTree(rows: RowValues[]) {
           <RaDiagramButton
             :kind="ra.kind"
             diagram="recovery_team"
+            :version-code="versionCode"
           />
         </div>
         <fieldset
@@ -185,6 +193,7 @@ function saveCallTree(rows: RowValues[]) {
           <RaDiagramButton
             :kind="ra.kind"
             diagram="call_tree"
+            :version-code="versionCode"
           />
         </div>
         <fieldset

@@ -83,12 +83,21 @@ watch(() => props.assessment.location.id, async (id) => {
   }))
   ruled.value = found
 }, { immediate: true })
+/** Assessment windows, as SCCA's: each reason says its window today. A closed one stays
+ *  selectable (a window exception may open it; the API checks). */
+const { data: windowsToday, refresh: refreshWindows } = useRaWindows(() => ra.value.kind)
+onActivated(() => refreshWindows())
+const reasonWindow = (code: string | null | undefined) => windowsToday.value?.reasons.find((row) => row.code === code)
 const reasonItems = computed(() => RA_REASONS.map((reason) => {
   const list = others.value
   let why: string | undefined = ruled.value[reason.value]
   if (list && reason.value === 'new_building' && list.length) why = 'This building already has another RA.'
-  return { label: reason.label, value: reason.value, disabled: Boolean(why) && state.reason !== reason.value, description: why }
+  return { label: reason.label, value: reason.value, disabled: Boolean(why) && state.reason !== reason.value, description: why ?? windowReasonText(reasonWindow(reason.value)) }
 }))
+/** The window of a reason the draft is being changed to. */
+const reasonNote = computed(() => (state.reason === (props.assessment.reason ?? null)
+  ? null
+  : windowReasonNote(reasonWindow(state.reason), ra.value.location.lower)))
 const reasonModel = computed<RaReason | undefined>({
   get: () => (state.reason as RaReason | null) ?? undefined,
   set: (value) => {
@@ -228,6 +237,16 @@ async function onSubmit() {
               aria-label="Reason for assessment"
             />
           </UFormField>
+          <UAlert
+            v-if="reasonNote"
+            class="mt-4"
+            :color="reasonNote.color"
+            variant="subtle"
+            :icon="reasonNote.icon"
+            :title="reasonNote.title"
+            :description="reasonNote.description"
+            data-testid="reason-window"
+          />
           <fieldset
             :disabled="noReason"
             class="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2"
@@ -333,6 +352,7 @@ async function onSubmit() {
     <RaBuildingSection
       :location-id="assessment.location.id"
       :assessment-id="assessment.id"
+      :version-code="assessment.formula_version"
       :editable="!locked"
     />
   </div>

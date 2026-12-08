@@ -5,7 +5,7 @@ import type { RaMapPlace, RaWaqiReport, RaWaqiStation, RaWaqiStationDetail } fro
  * The building map's "Air quality now (WAQI)" tab. The World Air Quality Index project's
  * stations over the buildings, read live by the map page (it draws them) and never kept, the
  * worst first. Each has its AQI and band, when it was measured and the buildings in its area
- * (Sites configuration sets the area and the AQI from which they are affected). "Affected"
+ * (RA configuration sets the area and the AQI from which they are affected). "Affected"
  * lists the stations with an affected building, "With buildings" those with any, "All" every
  * one. The selected station opens with WAQI's own widget, each pollutant and its sources.
  */

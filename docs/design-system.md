@@ -40,6 +40,7 @@ The visual and interaction rules for BCM Tools, CIMB Niaga's internal Business C
   - [Buttons and links](#buttons-and-links)
   - [Forms](#forms)
   - [Data tables](#data-tables)
+  - [User search with filters](#user-search-with-filters)
   - [Feedback](#feedback)
   - [Loading states](#loading-states)
   - [Status badges](#status-badges)
@@ -283,6 +284,8 @@ Use `UForm` + `UFormField` with a [Zod](https://zod.dev) schema for validation.
 - **Dates** are entered and shown as `16 Oct 2026`; send ISO dates (`2026-10-16`) to the API.
 - **Text limits**: every text field shows how many characters it uses of its limit under the field (`<FieldCount>` in the field's `#hint` slot, and `maxlength` on the input), with the limits of `utils/limits.ts` (`TEXT_LIMITS`: 32, 64, 255, 2,000, and 3,000 for an RA hazard's existing mitigation and action plan), the same as the API's.
 - **Money:** prefix `Rp`, no decimals unless the field needs them; format with `formatCurrency` when displayed.
+- **A fixed word before the value** (the Hyspace floor: "Lantai" then the floor) is a leading slot of the `UInput`, not a separate label: the user types only the variable part, the form adds the word on save and takes it off what was saved (`raHyspaceFloorShown` / `raHyspaceFloorStored`), and the length limit is the whole stored text's.
+- **A choice that is closed for now but can be opened by an exception** (SCCA's and RA's reason outside its assessment window) stays selectable, with its window in the option's `description` and a note under the field once picked (`windowReasonText`, `windowReasonNote`).
 
 ### Data tables
 
@@ -306,6 +309,152 @@ Use `UTable` (TanStack Table under the hood). The app config makes every table c
 | Error | `UAlert color="error"` above the table with a "Try again" button; keep the last good data visible if there is any |
 | Missing values | `—`, never blank or `null` |
 | Dates and numbers | Through `format.ts` |
+
+### User search with filters
+
+Finding a person among thousands: the search narrows by six filters, always in this order: **Directorate**, **Sub-directorate**, **Group**, **Province**, **City**, **District** (the HR file's fields). Don't build your own dropdowns for these.
+
+| You are building | Use | You get |
+|---|---|---|
+| A field that picks one user | `<UserPicker filters>` | The picker, a **Filters** button with the number of active filters, and the filters in a popover |
+| A list or table of your own that is narrowed by these fields | `<UserFilters>` | The six dropdowns, the count and **Clear filters** |
+| Your own controls over the same data | `useUserFilters()` | The picks, the values of each list and the query parameters, with no layout |
+
+Filters are on in the approver and signer pickers: RA signers (`RaSignerSelect`), RA **Change the signer**, SCCA and BIA **Reassign** dialogs, and the SCCA form's Contributor and Business stakeholder.
+
+#### How the lists behave
+
+- Each list holds what still finds someone with the **other** picks: a Directorate narrows Sub-directorate and Group, a Province narrows City and District, and a later pick narrows the earlier lists too. To move to another Directorate, set Sub-directorate back to *All sub-directorates* first, or **Clear filters**.
+- When an earlier filter of a chain changes (Directorate → Sub-directorate → Group; Province → City → District), a later pick that its list no longer holds is cleared. This happens when picks are made faster than the lists refresh, or when your code changes the v-model.
+- Each dropdown has a search box and an *All …* item that clears it. A list with nothing to pick is disabled and says so under it (*No districts yet*: the HR file has no District column yet).
+- A search that is cut short says *Showing 20 of 134. Narrow with the filters.*
+
+#### The v-model
+
+One object of the picked values, keyed by the API's query parameters. A filter that isn't picked is left out. The object is replaced on each change, never changed in place, so a plain `watch` sees it.
+
+```ts
+import type { UserFilterValues } from '~/composables/useUserFilters'
+
+const filters = ref<UserFilterValues>({})
+// { directorate?, sub_directorate?, org_group?, province?, city?, district? }
+```
+
+#### `<UserPicker>`
+
+| Prop | Type | Default | |
+|---|---|---|---|
+| `v-model` | `number \| null` | | The picked user's id |
+| `filters` | `boolean` | `false` | Adds the Filters button. Ignored (no button) when `endpoint` isn't `/api/users` |
+| `permission` | `string` | | Only users holding it; passed to the search and the lists |
+| `levels` | `string[]` | | Only these organization levels; passed to the search and the lists |
+| `selected` | `PickedUser \| null` | `null` | Names the current value before a search returns it |
+| `placeholder`, `ariaLabel`, `disabled` | | | As on any select; `disabled` disables the Filters button too |
+| `endpoint` | `string` | `/api/users` | Another search with the same answer shape |
+| `text` | `string` | | Free text mode: the name shown, which need not be a user's. Nothing is searched until the list opens |
+| `compactFilters` | `boolean` | `false` | The Filters button as an icon only (a table row); its name stays "Filters" |
+
+Events: `update:modelValue` (the id), `pick` (the user, or `null` when cleared) and, in free text mode, `type` (the text kept with *Use “…” as typed*, empty when cleared).
+
+A name that can also be a note ("(Sesuai Shift)") or someone outside BCM Tools, as in the recovery team and call tree:
+
+```vue
+<UserPicker
+  :model-value="row.userId"
+  :text="row.name"
+  filters
+  compact-filters
+  aria-label="Name"
+  @pick="(user) => user && fill(row, user)"
+  @type="(text) => keep(row, text)"
+/>
+```
+
+#### `<UserFilters>`
+
+| Prop | Type | Default | |
+|---|---|---|---|
+| `v-model` | `UserFilterValues` | `{}` | The picks |
+| `permission` | `string` | | The lists count only users holding it |
+| `levels` | `string[]` | | The lists count only these organization levels |
+| `layout` | `'inline' \| 'stacked'` | `'stacked'` | `inline` for a row above a table, `stacked` in a popover or a side column |
+| `disabled` | `boolean` | `false` | Disables the dropdowns and **Clear filters** |
+
+Event: `update:modelValue`.
+
+`<UserFilterField>` is the wrapper behind `UserPicker filters`: put it around a picker of your own (`v-model` the picks; props `enabled`, `permission`, `levels`, `disabled`, `subject`, `compact`) and send `userFilterQuery(picks)` with your search.
+
+#### `useUserFilters(options)`
+
+Options, all optional: `values` (a `Ref` the picks live in, e.g. a v-model; its own otherwise), `permission` and `levels` (values, refs or getters) and `debounce` (milliseconds, 250). The lists are read once per combination of picks, and a read that is overtaken is cancelled. It has no events.
+
+| Returns | |
+|---|---|
+| `values` | The picks (`UserFilterValues`), writable |
+| `query` | The picks as query parameters, for your own request |
+| `lists` | `{ directorates, sub_directorates, groups, provinces, cities, districts }`, `null` before the first answer |
+| `pending`, `failed` | The lists are being read, or could not be |
+| `activeCount` | How many filters are picked |
+| `set(key, value)`, `clear()`, `reload()` | Pick or clear one, clear all, read the lists again |
+
+`userFilterQuery(values)` and `userSearchHint(shown, total)` are exported by the same file; `USER_FILTERS` holds the keys, labels and hints in order.
+
+#### API
+
+`GET /api/users` (needs `scca.access`, `ra.access`, `ra_branch.access`, `bianca.access`, `bianca.config.manage` or `admin.users.manage`) answers `{ items, total }`: the first 20 active users by name, and how many match.
+
+| Parameter | |
+|---|---|
+| `q` | Part of the name, email, ID, NIP, department or division |
+| `permission` | Users holding this permission code |
+| `levels` | Organization levels, comma-separated (`D-1,D-2`) |
+| `directorate`, `sub_directorate`, `org_group`, `province`, `city`, `district` | Exact values; all must match |
+
+Item fields: `id`, `display_name`, `email`, `job_title`, `department`, `mobile_phone`, `division`, `directorate`, `org_level`, `sub_directorate`, `org_group`, `province`, `city`, `district`. The last five and `total` are newer than the rest: treat them as optional.
+
+`GET /api/users/filter-options` takes the same parameters except `q`, with the same permissions, and answers `{ directorates: [], sub_directorates: [], groups: [], provinces: [], cities: [], districts: [] }`: sorted values as stored, each list from the users who match every other pick.
+
+#### Examples
+
+A picker with filters:
+
+```vue
+<UFormField label="New approver" name="user_id" required>
+  <UserPicker v-model="userId" permission="scca.access" aria-label="New approver" filters />
+</UFormField>
+```
+
+Filters above your own table (your endpoint must accept the six parameters):
+
+```vue
+<script setup lang="ts">
+import type { UserFilterValues } from '~/composables/useUserFilters'
+
+const filters = ref<UserFilterValues>({})
+const query = computed(() => userFilterQuery(filters.value))
+const { data, status } = useFetch<{ items: { name: string }[] }>('/api/my-feature/people', { query })
+</script>
+
+<template>
+  <UCard :ui="{ body: 'p-0 sm:p-0' }">
+    <UserFilters v-model="filters" layout="inline" class="border-b border-default p-4" />
+    <UTable :data="data?.items ?? []" :loading="status === 'pending'" />
+  </UCard>
+</template>
+```
+
+Filters restricted to a permission (the lists hold only places and units with someone who may sign an RA, at D-1 or D-2):
+
+```vue
+<UserFilters v-model="filters" permission="ra.access" :levels="['D-1', 'D-2']" />
+```
+
+The same without the component:
+
+```ts
+const { values, lists, query, set } = useUserFilters({ permission: 'ra.access' })
+set('province', 'DKI Jakarta') // query.value is { province: 'DKI Jakarta' }
+```
 
 ### Feedback
 
@@ -562,6 +711,7 @@ SCCA categories use `sccaCategory` in `app/utils/scca.ts`: Critical (`error`), V
 | Disaster | What was called an incident or crisis: declared on the building map, with its affected area (Sites › Disaster › Monitoring, Manage, Approval; Declare Disaster). An incident works the same, in Sites › Incident. The LIC and LICOM keep their titles (Location Incident Coordinator / Commander). Code and routes keep `crisis` |
 | Building approver | The sign-off step **Building approved by**: signs an RA only while its building is new and waiting for approval (RA configuration › Sign-off steps, *Signs: Building waiting for approval*), and always **first**, before the other steps (the step editor keeps such steps at the top). The Sign-off tab highlights it with the **building approver card** (`RaBuildingApproverCard`: `ring-warning`, "Must be signed by the … first", the step's signer and status); its text is RA configuration › Statements and notes › *Building approver card*. Their signature also approves the building; until it is approved, the building form's **Active** checkbox stays unticked and disabled |
 | Sites | The menu group for the places RA and RA Branch assess and what happens to them (the routes keep `/locations`; breadcrumbs Home › Sites › Building map): the building map, and the Disaster and Incident groups, each with its guidebook. Called Location before. The register of head office buildings and branches is Administration › Master building |
+| Assessment window | When a reason marked *Windows only* can be started (SCCA, RA HO, RA Branch; RA configuration › Assessment windows): from a first to a last day, then grace days to finish drafts. A **window exception** opens one building, branch or application for one reason until a date |
 | Disaster or incident | Every hazard is one or the other (Sites configuration › Disaster or incident; by default Natural disasters are disasters). The Disaster and Incident menus each have Monitoring, Manage and Approval; words follow the type (Declare Incident, Update incident) |
 | Division | A unit working in a building, picked from the division list in RA configuration; its MTD and critical rating follow it |
 | LRP | Location Risk Profile, the RA scorecard workbook |
@@ -578,7 +728,7 @@ SCCA categories use `sccaCategory` in `app/utils/scca.ts`: Critical (`error`), V
 | Import from Excel | A dialog on RA HO › New assessment (HO workbook) and RA Branch › New assessment (Cabang workbook), opened from **Import from Excel** in the page actions as SCCA's Upload Excel, never in Manage or Master building (`RaImportModal`, the type follows the module, no type picker). New assessment has no Cancel button. One workbook at a time, the reason first, as SCCA's upload. New building shows the building's details at once, Annual review and Structural change pick the registered building. Then the template, then the file, whose review shows **Values** as counts (*8 emergency contacts*), **To fix in the workbook** (errors with sheet and cell, as SCCA's: a required input missing or unreadable blocks Import) and **Check after import** (warnings). The footer says what is still missing. Nothing is saved before **Import**. Wording is short and plain, for every user |
 | RA migration | Administration › RA migration is the same page as SCCA migration (choose, review, import, runs with undo). Several signed workbooks at once belong here, not in Import from Excel. A migrated RA's page carries a neutral alert, *Brought in from the signed workbook*, with **Signed workbook** to download it |
 | Active, not in force | Say *active* for what applies now (BMKG's warnings, *Active (3)*, *No active weather warning.*) and *current RA* for a building's latest approved RA. Don't write *in force* |
-| Team diagrams | The recovery team structure and location call tree charts (the HO workbook's LCP pictures by default), per kind, set in RA configuration › Team diagrams. A location's Recovery team and Call tree tabs open them with **View structure chart** / **View call tree chart** (`RaDiagramButton`, neutral outline; `compact` is a small link for lists such as a disaster's affected places), and the downloads print them |
+| Team diagrams | The recovery team structure and location call tree charts (the HO workbook's LCP pictures by default), per kind and configuration version, set in a draft of RA configuration › Team diagrams. A location's Recovery team and Call tree tabs open them with **View structure chart** / **View call tree chart** (`RaDiagramButton`, neutral outline; `compact` is a small link for lists such as a disaster's affected places), and the downloads print them |
 | BOSM / BM / NRSOH | Branch roles in RA Branch: BOSM is the assessor and prepares the RA, the branch manager (BM) approves it, and NRSOH is the incident lead and reviews it |
 | Disaster | One of the 33 RA hazards happening now at a point, with an affected radius; open until closed, with a history |
 | Map legend | Every map has one under it (`RaMapLegend`): the symbols that map can draw (the same `RaMapSymbol` as the pins) and what the pin colours mean. The Location map lists all of them; the disaster dialog and disaster page only theirs. Maps in a dialog or on the disaster pages zoom with the scroll wheel; the Location map has a **Scroll to zoom** switch |
@@ -604,7 +754,7 @@ RA risk levels use `raRiskLevel` in `app/utils/ra.ts`: High (`error`), Medium (`
 
 RA and RA Branch share their screens (`app/components/ra/Ra*Page.vue`, used by thin pages under `pages/ra/` and `pages/ra-branch/`). Anything that differs on screen — titles, "location" or "branch", the LIC/LICOM hints, the sign-off roles, the region field — comes from `RA_MODULES` in `app/utils/ra.ts` through `useRaModule()`; don't branch on the route in a component. The places both assess live in the **Sites** menu group (`/sites/map`, `/disasters/guidebook`, and the Disaster and Incident groups nested in it); the one register for buildings and branches, with a Type filter, is Administration › Master building, and a location page provides its own kind (`raKindKey`) so its children still say *building* or *branch*. Page actions sit in the top bar, as in SCCA: **New assessment** on Manage, **Building map** and **Input building data** on Master building, **New assessment** on a building page. The page's main action is the primary (red) button, right-most; the others are `neutral` outline. Reports download only once an RA is approved. Like SCCA, each module has **Monitoring** (read-only), **Manage** (drafts) and **Approval** (inbox, history, BCM board); build links with `raPath()` / `raRecordPath()`, never by hand. The Hazards tab is a table of every hazard; its pencil opens the hazard's page, where the group and type are dropdowns. Monitoring's Renewals, List and Approval tabs read like SCCA's: Renewals has a checkbox column for the rows the user may generate, **Generate annual review (n)** (primary) above the table and an **Act** menu per row; the List keeps its checkbox column for the Excel export and opens **RA(s)** in a dialog (Current `success` badge, Replaced `neutral`); the List shows **Directorate**, **Sub directorate** (a branch's region) and **Group / Area** (the location's Group, a branch's area) side by side, Group / Area where Department was, and the toolbar adds the Directorate, Sub Directorate, Group / Area and Division filters after the region. A branch has an optional free-text **Region Description** right below its name (its own words for the region; the Region and Area themselves come from the directory). The building form puts its **Organization** card (Directorate, Sub Directorate, Group, Organization level) on the right of the building card, stacked below when the form is narrow (`@container` / `@3xl:`). RA configuration has an **Access scope** tab, the same table and rule dialog as SCCA's. As SCCA's record, Manage puts the open tab's **Save** in the top bar (primary, right-most) next to **View report**, with an *Unsaved changes* badge; there is no Delete. A changed signer is saved before Submit. **View report** opens the printable report (Print primary; Download, once approved, `neutral` outline); printed, the hazards table starts on a new page with ten hazards to a page (a page break after every tenth row, the headings repeated), and the whole report is landscape (mark a page that only prints in landscape with `data-print-landscape`). On screen the report's hazards table has the Hazards tab's Hazard group column and filter. A wide table never squeezes its headings into each other: columns size to their content (short headings `whitespace-nowrap`, text columns with a minimum width) and the table scrolls sideways on screen, as the list tables do. In Manage, a draft's tabs carry SCCA's red count badge (`color: 'error'`, `variant: 'subtle'`) for what is still needed before Submit. A hazard ends with the action plan at full width; it has no CIM ref. no. Previous hazard and Next hazard sit at the bottom of the hazard and slide the reader back to the top of the next one (a smooth scroll; instant when the system asks for reduced motion). A step is named by its title (*Prepared by Location Incident Coordinator (LIC)*), as in SCCA; its short name (*LIC*) is the smaller line under it where both show. The LIC is always the assessor: a read-only field (no picker) in the location incident team, with no "Signs as …" help under either member. As SCCA's **Assessor**, the person who made the RA shows read-only under Assessment date (on New assessment it is the signed-in user), and Monitoring's List and Renewals tabs have an **Assessor** column, not the LIC. Nobody acts for the signer of an RA they made, a BCM admin included (as SCCA's): on the BCM board its row says "Your own RA: reminders only" and Change the signer and Approve on behalf are disabled; the Sign-off tab doesn't show the *Act for the signer* card. Both follow the API's `can_act` / `can_act_for_signer`.
 
-**The Sites menu has its own permission** (`sites.access`): the Sites menu needs it, and with it every building and branch page opens read-only; editing still follows the RA side's edit permission. An RA reference the user can't open is plain text, never a link that ends on Forbidden. In Roles and permissions it is its own **Sites** group, between RA and Administration, with `sites.master`, `sites.disaster.declare`, `sites.disaster.update`, `sites.incident.declare`, `sites.incident.update`, `sites.approve`, `sites.config.view` and `sites.config.manage`. Every Sites permission code starts with `sites.`. Its live settings (Disaster or incident per hazard, Earthquakes, Past disasters) are their own page, Administration › **Sites configuration**, beside RA configuration, with the same tab bar and cards.
+**The Sites menu has its own permission** (`sites.access`): the Sites menu needs it, and with it every building and branch page opens read-only; editing still follows the RA side's edit permission. An RA reference the user can't open is plain text, never a link that ends on Forbidden. In Roles and permissions it is its own **Sites** group, between RA and Administration, with `sites.master`, `sites.disaster.declare`, `sites.disaster.update`, `sites.incident.declare`, `sites.incident.update`, `sites.approve`, `sites.config.view` and `sites.config.manage`. Every Sites permission code starts with `sites.`. Its live settings (Disaster or incident per hazard and Earthquakes) are their own page, Administration › **Sites configuration**, beside RA configuration, with the same tab bar and cards. **Sites configuration is closed**: it keeps only those two tabs, and gets no new tabs or settings. A new live setting is a live tab of RA configuration (like Past disasters and Emergency places, which moved there on 2 Dec 2026: no version or module picker when it is the same for RA and RA Branch), or belongs on the page it affects.
 
 **Four-eyes approval of buildings and disasters** works like publishing a configuration version: a new building, making a building inactive and a declared disaster each wait for someone else with `sites.approve`. `RaApprovalBanner` shows where it stands at the top of the building or disaster page — a `warning` banner while it waits (who asked, when) with **Approve** (primary) and **Reject** (`error` outline, always asks for a reason), a `error` banner with the reason once rejected and, for a building, **Submit for approval** again. The requester never sees Approve, except the Administrator and BCM admin (`ra.manage`), who may decide on their own requests. Building status uses `raBuildingStatus` (Waiting for approval, Rejected, Deactivation requested, Active, Inactive). Buildings and disasters have no Delete button anywhere: a building no longer used is made inactive, a disaster declared by mistake is rejected and a real one closed (the API's delete is a soft delete); a pending disaster is `warning` / *Pending approval* in `raCrisisStatus`, on the map too. Declaring a disaster is the page's primary action, not a destructive one: `color="primary"`, never `error`. Everything waiting is also on **Task Management** (KPI cards per kind of task that filter the list, like Monitoring's, a search, a task filter and a module filter; disasters use `error` tone, buildings and renewals `warning`, sign-offs `info`), and the RA activity tab of the Audit log shows the same changes as Action (icon + label, the tone of the outcome) with a one-line detail such as "Changed address, postal code" or "4 → 5 rows".
 

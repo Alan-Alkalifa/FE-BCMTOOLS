@@ -4,11 +4,13 @@ import type { RaAssessment, RaFormula, RaRating } from '~/composables/useRa'
 /**
  * The Risk Summary tab: the Risk Summary note (the CIM follow-up), the Type of hazard counted by
  * residual risk (High, Medium, Low, NA), each level opening to its hazards with their existing
- * mitigation measures, and the Risk Matrix as two tables, gross and residual side by side (RA Branch
- * rates one residual risk, so it has only that one). Text is left-aligned, numbers right.
+ * mitigation measures, and the Risk Assessment Matrix: one table comparing each hazard's gross
+ * and residual risk (RA Branch rates one residual risk, so it has only that). A search narrows
+ * both; its term is in the URL (`?hazard_q=`). Text is left-aligned, numbers right.
  */
 /** `report` (the printable report): each level is its count and every hazard's name, with no
- *  Risk Matrix. The report's Hazards table already shows the ratings and mitigation. */
+ *  Risk Assessment Matrix (the report's Hazards table already shows the ratings and mitigation).
+ *  The search is there too (on screen only; a printout says how many hazards it shows). */
 const props = defineProps<{ assessment: RaAssessment, formula: RaFormula, report?: boolean }>()
 const emit = defineEmits<{ select: [code: string] }>()
 
@@ -28,21 +30,51 @@ function byNumber(a: RaRating, b: RaRating) {
 }
 
 const rated = computed(() => props.assessment.ratings.filter((row) => row.result.is_rated).sort(byNumber))
+const unrated = computed(() => props.assessment.summary.total - rated.value.length)
+
+// --- search --------------------------------------------------------------------------------------
+
+const route = useRoute()
+const router = useRouter()
+const saved = route.query.hazard_q
+const term = ref(typeof saved === 'string' ? saved : '')
+const searching = computed(() => Boolean(term.value.trim()))
+/** A search opens the levels with a match; the user's own choices apply again without it. */
+const found = ref<Record<string, boolean>>({})
+
+function search(value: string) {
+  term.value = value
+  found.value = {}
+  router.replace({ query: { ...route.query, hazard_q: value || undefined }, hash: route.hash })
+}
+
+/** By code, Type of hazard and hazard name. */
+const matching = computed(() => {
+  const wanted = term.value.trim().toLowerCase()
+  if (!wanted) return rated.value
+  return rated.value.filter((row) => {
+    const hazard = hazards.value.get(row.code)
+    return [row.code, hazard?.short_name, hazard?.name].some((text) => text?.toLowerCase().includes(wanted))
+  })
+})
 const groups = computed(() => LEVELS.map((level) => ({
   ...level,
-  rows: rated.value.filter((row) => (row.result.residual_level ?? 'na') === level.key),
+  rows: matching.value.filter((row) => (row.result.residual_level ?? 'na') === level.key),
 })))
-const unrated = computed(() => props.assessment.summary.total - rated.value.length)
 
 const open = ref<Record<string, boolean>>(props.report
   ? { High: false, Medium: false, Low: false, na: false }
   : { High: true, Medium: true, Low: false, na: false })
+function isOpen(key: string) {
+  return searching.value ? found.value[key] ?? true : Boolean(open.value[key])
+}
 function toggle(key: string) {
-  open.value = { ...open.value, [key]: !open.value[key] }
+  if (searching.value) found.value = { ...found.value, [key]: !isOpen(key) }
+  else open.value = { ...open.value, [key]: !open.value[key] }
 }
 
 /** True when at least one open level has hazards. Only then are the detail columns shown. */
-const anyOpen = computed(() => groups.value.some((level) => open.value[level.key] && level.rows.length > 0))
+const anyOpen = computed(() => groups.value.some((level) => isOpen(level.key) && level.rows.length > 0))
 
 function name(code: string) {
   return hazards.value.get(code)?.short_name ?? code
@@ -54,36 +86,30 @@ function rating(value: number | null) {
   return value === null ? '—' : value === 0 ? 'N/A' : String(value)
 }
 
-/** The Risk Matrix as tables: every rated hazard with its probability, impact and level. */
-const matrices = computed(() => [
-  ...(singleRisk.value
-    ? []
-    : [{
-        key: 'gross',
-        title: 'Gross',
-        description: 'Before the existing mitigation measures.',
-        rows: rated.value.map((row) => ({
-          code: row.code,
-          probability: row.result.gross_probability,
-          impact: row.result.gross_impact,
-          level: raLevelKey({ level: row.result.gross_level, rated: true }),
-        })),
-      }]),
-  {
-    key: 'residual',
-    title: 'Residual',
-    description: singleRisk.value
-      ? 'Probability against the impact after the existing mitigation measures.'
-      : 'After the existing mitigation measures.',
-    rows: rated.value.map((row) => ({
-      code: row.code,
+/** The Risk Assessment Matrix: every rated hazard, the highest residual level first, then the highest
+ *  gross (then the workbook's order). */
+const matrix = computed(() => matching.value
+  .map((row) => {
+    const gross = {
+      probability: row.result.gross_probability,
+      impact: row.result.gross_impact,
+      level: raLevelKey({ level: row.result.gross_level, rated: true }),
+    }
+    const residual = {
       probability: row.result.residual_probability,
       impact: row.result.residual_impact,
       level: raLevelKey({ level: row.result.residual_level, rated: true }),
-    })),
-  },
+    }
+    return { code: row.code, gross, residual }
+  })
+  .sort((a, b) => raRiskRank(b.residual.level) - raRiskRank(a.residual.level)
+    || (singleRisk.value ? 0 : raRiskRank(b.gross.level) - raRiskRank(a.gross.level))))
+/** The columns of each side of the matrix. */
+const sides = computed(() => [
+  ...(singleRisk.value ? [] : [{ key: 'gross' as const, label: 'Gross risk' }]),
+  { key: 'residual' as const, label: 'Residual risk' },
 ])
-const matrixOpen = ref<Record<string, boolean>>({ gross: false, residual: false })
+const matrixOpen = ref(false)
 </script>
 
 <template>
@@ -111,6 +137,42 @@ const matrixOpen = ref<Record<string, boolean>>({ gross: false, residual: false 
           </template>
         </p>
       </template>
+      <div
+        class="flex flex-wrap items-center gap-3 border-b border-default px-4 py-3 print:border-0 print:py-1"
+        :class="report && !searching ? 'print:hidden' : ''"
+      >
+        <UInput
+          :model-value="term"
+          icon="i-lucide-search"
+          placeholder="Search hazards"
+          aria-label="Search hazards"
+          class="w-full sm:w-72 print:hidden"
+          :ui="{ trailing: 'pe-1' }"
+          @update:model-value="(value: string | number) => search(String(value))"
+        >
+          <template
+            v-if="term"
+            #trailing
+          >
+            <UButton
+              color="neutral"
+              variant="link"
+              size="sm"
+              icon="i-lucide-x"
+              aria-label="Clear search"
+              @click="search('')"
+            />
+          </template>
+        </UInput>
+        <p
+          role="status"
+          class="text-sm text-muted"
+        >
+          <template v-if="searching">
+            {{ formatNumber(matching.length, 0) }} of {{ formatNumber(rated.length, 0) }} hazards
+          </template>
+        </p>
+      </div>
       <div class="overflow-x-auto">
         <table class="w-full min-w-[48rem] text-left text-sm">
           <thead class="border-b border-default text-muted">
@@ -185,9 +247,9 @@ const matrixOpen = ref<Record<string, boolean>>({ gross: false, residual: false 
                   color="neutral"
                   variant="ghost"
                   size="sm"
-                  :trailing-icon="open[level.key] ? 'i-lucide-minus' : 'i-lucide-plus'"
+                  :trailing-icon="isOpen(level.key) && level.rows.length ? 'i-lucide-eye-off' : 'i-lucide-eye'"
                   :label="formatNumber(level.rows.length, 0) ?? '0'"
-                  :aria-expanded="open[level.key] ? 'true' : 'false'"
+                  :aria-expanded="isOpen(level.key) && level.rows.length ? 'true' : 'false'"
                   :aria-label="`${level.label}: ${level.rows.length} ${level.rows.length === 1 ? 'hazard' : 'hazards'}`"
                   :disabled="!level.rows.length"
                   class="tabular-nums"
@@ -198,7 +260,10 @@ const matrixOpen = ref<Record<string, boolean>>({ gross: false, residual: false 
                 :colspan="singleRisk ? 3 : 4"
                 class="px-4 py-2 text-muted"
               >
-                <template v-if="!open[level.key] && level.rows.length">
+                <template v-if="searching && !level.rows.length">
+                  No matching hazards
+                </template>
+                <template v-else-if="!isOpen(level.key) && level.rows.length">
                   <template v-if="report">
                     {{ level.rows.map((row) => name(row.code)).join(', ') }}
                   </template>
@@ -208,7 +273,7 @@ const matrixOpen = ref<Record<string, boolean>>({ gross: false, residual: false 
                 </template>
               </td>
             </tr>
-            <template v-if="open[level.key]">
+            <template v-if="isOpen(level.key)">
               <tr
                 v-for="row in level.rows"
                 :key="row.code"
@@ -259,64 +324,64 @@ const matrixOpen = ref<Record<string, boolean>>({ gross: false, residual: false 
         id="ra-heat-map-matrix"
         class="text-lg font-semibold"
       >
-        Risk Matrix
+        Risk Assessment Matrix
       </h2>
-      <div
-        class="grid items-start gap-6"
-        :class="{ 'lg:grid-cols-2': matrices.length > 1 }"
-      >
-        <UCard
-          v-for="matrix in matrices"
-          :key="matrix.key"
-          :ui="{ body: 'p-0 sm:p-0' }"
+      <UCard :ui="{ body: 'p-0 sm:p-0' }">
+        <template #header>
+          <div class="flex items-start justify-between gap-3">
+            <p class="text-sm text-muted">
+              {{ singleRisk
+                ? 'Probability against the impact after the existing mitigation measures.'
+                : 'Gross risk, before the existing mitigation measures, against residual risk, after them.' }}
+            </p>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :icon="matrixOpen ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              :label="matrixOpen ? 'Hide' : 'Show'"
+              :aria-expanded="matrixOpen ? 'true' : 'false'"
+              :aria-label="`${matrixOpen ? 'Hide' : 'Show'} the risk assessment matrix table`"
+              class="shrink-0"
+              @click="matrixOpen = !matrixOpen"
+            />
+          </div>
+        </template>
+        <div
+          v-if="matrixOpen"
+          class="overflow-x-auto"
         >
-          <template #header>
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <h3 class="font-semibold">
-                  {{ matrix.title }}
-                </h3>
-                <p class="text-sm text-muted">
-                  {{ matrix.description }}
-                </p>
-              </div>
-              <UButton
-                color="neutral"
-                variant="outline"
-                size="sm"
-                :icon="matrixOpen[matrix.key] ? 'i-lucide-minus' : 'i-lucide-plus'"
-                :label="matrixOpen[matrix.key] ? 'Hide' : 'Show'"
-                :aria-expanded="matrixOpen[matrix.key] ? 'true' : 'false'"
-                :aria-label="`${matrixOpen[matrix.key] ? 'Hide' : 'Show'} the ${matrix.title.toLowerCase()} risk table`"
-                @click="matrixOpen = { ...matrixOpen, [matrix.key]: !matrixOpen[matrix.key] }"
-              />
-            </div>
-          </template>
-          <div
-            v-if="matrixOpen[matrix.key]"
-            class="overflow-x-auto"
+          <table
+            class="w-full text-left text-sm"
+            aria-label="Risk assessment matrix"
           >
-            <table
-              class="w-full text-left text-sm"
-              :aria-label="`${matrix.title} risk`"
-            >
-              <thead class="border-b border-default text-muted">
-                <tr>
+            <thead class="border-b border-default text-muted">
+              <tr>
+                <th
+                  scope="col"
+                  rowspan="2"
+                  class="px-4 py-2 align-bottom font-medium"
+                >
+                  Hazard
+                </th>
+                <th
+                  v-for="side in sides"
+                  :key="side.key"
+                  scope="colgroup"
+                  colspan="3"
+                  class="border-l border-default px-4 py-2 font-medium text-default"
+                >
+                  {{ side.label }}
+                </th>
+              </tr>
+              <tr>
+                <template
+                  v-for="side in sides"
+                  :key="side.key"
+                >
                   <th
                     scope="col"
-                    class="px-4 py-2 text-right font-medium"
-                  >
-                    No
-                  </th>
-                  <th
-                    scope="col"
-                    class="px-4 py-2 font-medium"
-                  >
-                    Type of hazard
-                  </th>
-                  <th
-                    scope="col"
-                    class="px-4 py-2 text-right font-medium"
+                    class="border-l border-default px-4 py-2 text-right font-medium"
                   >
                     Probability
                   </th>
@@ -330,49 +395,54 @@ const matrixOpen = ref<Record<string, boolean>>({ gross: false, residual: false 
                     scope="col"
                     class="px-4 py-2 font-medium"
                   >
-                    Risk level
+                    Level
                   </th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-default">
-                <tr
-                  v-for="row in matrix.rows"
-                  :key="row.code"
+                </template>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-default">
+              <tr
+                v-for="row in matrix"
+                :key="row.code"
+              >
+                <th
+                  scope="row"
+                  class="px-4 py-2 text-left font-normal"
                 >
-                  <td class="px-4 py-2 text-right text-muted tabular-nums">
-                    {{ hazards.get(row.code)?.no }}
-                  </td>
-                  <td class="px-4 py-2">
-                    {{ name(row.code) }}
+                  <span class="text-muted">{{ row.code }}</span> {{ name(row.code) }}
+                </th>
+                <template
+                  v-for="side in sides"
+                  :key="side.key"
+                >
+                  <td class="border-l border-default px-4 py-2 text-right tabular-nums">
+                    {{ rating(row[side.key].probability) }}
                   </td>
                   <td class="px-4 py-2 text-right tabular-nums">
-                    {{ rating(row.probability) }}
-                  </td>
-                  <td class="px-4 py-2 text-right tabular-nums">
-                    {{ rating(row.impact) }}
+                    {{ rating(row[side.key].impact) }}
                   </td>
                   <td class="px-4 py-2">
                     <StatusBadge
-                      v-if="row.level"
+                      v-if="row[side.key].level"
                       :scale="raRiskLevel"
-                      :value="row.level"
+                      :value="row[side.key].level"
                       size="sm"
                     />
                   </td>
-                </tr>
-                <tr v-if="!matrix.rows.length">
-                  <td
-                    colspan="5"
-                    class="px-4 py-6 text-center text-muted"
-                  >
-                    No hazards rated yet. Rate them on the Hazards tab.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </UCard>
-      </div>
+                </template>
+              </tr>
+              <tr v-if="!matrix.length">
+                <td
+                  :colspan="singleRisk ? 4 : 7"
+                  class="px-4 py-6 text-center text-muted"
+                >
+                  {{ searching && rated.length ? 'No matching hazards.' : 'No hazards rated yet. Rate them on the Hazards tab.' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
     </section>
   </div>
 </template>

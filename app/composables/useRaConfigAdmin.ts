@@ -1,9 +1,10 @@
-import type { RaDivision, RaDivisionInput, RaFormula, RaSignoffStep } from '~/composables/useRa'
+import type { RaCrisisType, RaDivision, RaDivisionInput, RaFormula, RaSignoffStep } from '~/composables/useRa'
 
 /**
  * Administration > RA configuration, like the SCCA one: versions per kind (RA and RA Branch)
- * with the hazards and guides, sign-off steps, statements and notes; the live default and fixed
- * signers, the division list and the reminder rules (live, not versioned).
+ * with the hazards and guides, sign-off steps, statements and notes, divisions, team diagrams
+ * and assessment windows; the live default and fixed signers, the reminder rules, the access
+ * scope and the past disasters and emergency places (not versioned).
  */
 export interface RaConfigVersionMeta {
   id: number
@@ -34,6 +35,10 @@ export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVers
   stored_texts: Record<RaConfigTextField, string | null>
   default_texts: Partial<Record<RaConfigTextField, string>>
   default_steps: RaSignoffStep[]
+  /** The reasons for assessment, when each can be started, and the assessment windows. */
+  reasons: { code: string, label: string }[]
+  availability: Record<string, WindowAvailability>
+  windows: ConfigWindow[]
   problems: string[]
   can: { edit: boolean, request_publish: boolean, withdraw_request: boolean, publish: boolean, discard: boolean }
 }
@@ -98,6 +103,8 @@ export interface RaDiagramInfo {
   width: number
   height: number
   size: number
+  /** The configuration version that holds it. */
+  version_code: string | null
   /** Changes with the image. */
   version: string
   updated_at: string | null
@@ -141,21 +148,24 @@ export const raConfigApi = {
   requestPublish: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/request-publish'), { method: 'POST' }),
   withdrawRequest: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/withdraw-request'), { method: 'POST' }),
   publish: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/publish'), { method: 'POST' }),
-  divisions: () => $fetch<{ items: RaDivision[] }>(`${BASE}/divisions`),
-  createDivision: (body: RaDivisionInput) => $fetch<RaDivision>(`${BASE}/divisions`, { method: 'POST', body }),
-  updateDivision: (id: number, body: Partial<RaDivisionInput> & { is_active?: boolean }) =>
-    $fetch<RaDivision>(`${BASE}/divisions/${id}`, { method: 'PATCH', body }),
-  deleteDivision: (id: number) => $fetch(`${BASE}/divisions/${id}`, { method: 'DELETE' }),
+  setWindows: (version: RaVersionRef, body: { windows: ConfigWindow[], availability: Record<string, WindowAvailability> }) =>
+    $fetch<RaConfigVersion>(at(version, '/windows'), { method: 'PUT', body }),
+  divisions: (version: RaVersionRef) => $fetch<{ items: RaDivision[] }>(at(version, '/divisions')),
+  createDivision: (version: RaVersionRef, body: RaDivisionInput) =>
+    $fetch<RaDivision>(at(version, '/divisions'), { method: 'POST', body }),
+  updateDivision: (version: RaVersionRef, id: number, body: Partial<RaDivisionInput> & { is_active?: boolean }) =>
+    $fetch<RaDivision>(at(version, `/divisions/${id}`), { method: 'PATCH', body }),
+  deleteDivision: (version: RaVersionRef, id: number) => $fetch(at(version, `/divisions/${id}`), { method: 'DELETE' }),
   settings: () => $fetch<RaSettings>(`${BASE}/settings`),
   saveSettings: (body: RaSettings) => $fetch<RaSettings>(`${BASE}/settings`, { method: 'PUT', body }),
-  diagrams: (kind: RaKind) => $fetch<{ items: RaDiagramInfo[] }>(`${BASE}/diagrams?kind=${kind}`),
-  uploadDiagram: (kind: RaKind, diagram: RaDiagram, file: File) => {
+  diagrams: (version: RaVersionRef) => $fetch<{ items: RaDiagramInfo[] }>(at(version, '/diagrams')),
+  uploadDiagram: (version: RaVersionRef, diagram: RaDiagram, file: File) => {
     const body = new FormData()
     body.append('file', file)
-    return $fetch<RaDiagramInfo>(`${BASE}/diagrams/${diagram}?kind=${kind}`, { method: 'PUT', body })
+    return $fetch<RaDiagramInfo>(at(version, `/diagrams/${diagram}`), { method: 'PUT', body })
   },
-  resetDiagram: (kind: RaKind, diagram: RaDiagram) =>
-    $fetch<RaDiagramInfo>(`${BASE}/diagrams/${diagram}?kind=${kind}`, { method: 'DELETE' }),
+  resetDiagram: (version: RaVersionRef, diagram: RaDiagram) =>
+    $fetch<RaDiagramInfo>(at(version, `/diagrams/${diagram}`), { method: 'DELETE' }),
 }
 
 function copy<T>(value: T): T {
@@ -260,4 +270,423 @@ export const raAccessApi = {
   update: (id: number, body: RaAccessRuleInput) => $fetch<RaAccessRule>(`${ACCESS}/${id}`, { method: 'PUT', body }),
   remove: (id: number) => $fetch(`${ACCESS}/${id}`, { method: 'DELETE' }),
   check: (userId: number) => $fetch<RaAccessCheck>(`${ACCESS}/check`, { query: { user_id: userId } }),
+}
+
+// --- RA configuration > Past disasters and Emergency places (live settings), moved here from
+// Sites configuration --------------------------------------------------------------------------
+
+/** RA configuration > Past disasters: BNPB's DIBI, read on schedule by the backend. */
+export interface RaDibiStatus {
+  enabled: boolean
+  every_days: number
+  years: number
+  /** The last read that worked. */
+  synced_at: string | null
+  tried_at: string | null
+  /** The years the last read couldn't read, and why. */
+  error: string | null
+  rows: number
+  first: string | null
+  last: string | null
+  source: string
+  /** Every DIBI category read (and those mapped but not read yet), with its RA hazard. */
+  categories: { category: string, rows: number, hazard_code: string | null }[]
+}
+
+export interface RaDibiInput {
+  enabled: boolean
+  every_days: number
+  years: number
+  hazards: Record<string, string | null>
+}
+
+/** An area of the stored DIBI records: a regency and province as stored from BNPB. */
+export interface RaDibiArea {
+  /** The area in `dibi/records/area`. */
+  area_key: string
+  area: string
+  /** Its records that match the search and filters. */
+  times: number
+  /** The buildings and branches in service there. */
+  affected_buildings: number
+}
+
+export type RaDibiSort = 'area' | 'times' | 'affected_buildings'
+
+/** The area table's search, filters (stored values) and order. */
+export interface RaDibiRecordFilters {
+  q?: string
+  event_type?: RaCrisisType
+  hazard_type?: string
+  hazard?: string
+  /** "2025", or "2020-2025". */
+  year?: string
+  /** Only areas with, or without, affected buildings. */
+  affected?: 'with' | 'without'
+  sort?: RaDibiSort
+  order?: 'asc' | 'desc'
+}
+
+export interface RaDibiAreaPage {
+  items: RaDibiArea[]
+  total_areas: number
+  /** The sum of `times` over every matching area. */
+  total_events: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+/** One area opened: what happened there, grouped, and its buildings. */
+export interface RaDibiAreaDetail {
+  area_key: string
+  area: string
+  times: number
+  records: {
+    /** The Disaster or incident setting of the hazard the category is mapped to, '' when mapped to none. */
+    event_type: RaCrisisType | ''
+    /** DIBI's "Jenis Bencana". */
+    hazard_type: string
+    /** DIBI's "Nama Kejadian". */
+    hazard: string
+    year: number
+    times: number
+  }[]
+  buildings: { id: number, code: string | null, name: string, kind: RaKind }[]
+}
+
+/** What the table's filters offer. */
+export interface RaDibiRecordOptions {
+  event_types: RaCrisisType[]
+  hazard_types: string[]
+  hazards: string[]
+  years: number[]
+}
+
+/** The message of a refused download, whose answer arrives as a file's bytes. */
+export async function downloadErrorText(error: unknown) {
+  const body = (error as { data?: unknown } | undefined)?.data
+  if (body instanceof Blob) {
+    try {
+      const { details, message } = JSON.parse(await body.text()) as { details?: Record<string, string>, message?: string }
+      const found = Object.values(details ?? {}).join(' ') || message
+      if (found) return found
+    } catch {
+      // Not the API's answer (a gateway's page): say the general message.
+    }
+  }
+  return adminErrorText(error)
+}
+
+/** RA configuration > Past disasters: WHO's Disease Outbreak News, read daily by the backend. */
+export interface RaOutbreakStatus {
+  enabled: boolean
+  hazard_code: string
+  country: string
+  synced_at: string | null
+  tried_at: string | null
+  error: string | null
+  rows: number
+  first: string | null
+  last: string | null
+  source: string
+}
+
+export interface RaOutbreakInput {
+  enabled: boolean
+  hazard_code: string
+}
+
+/** RA configuration > Past disasters: OpenAQ's PM2.5 near each building. */
+export interface RaAirQualityStatus {
+  enabled: boolean
+  /** An OpenAQ API key is set on the server. */
+  configured: boolean
+  hazard_code: string
+  threshold: number
+  every_days: number
+  tried_at: string | null
+  error: string | null
+  /** Active buildings with coordinates. */
+  locations: number
+  /** Read within the interval with the current threshold. */
+  read: number
+  with_station: number
+  last_read_at: string | null
+  per_run: number
+  source: string
+}
+
+export interface RaAirQualityInput {
+  enabled: boolean
+  hazard_code: string
+  threshold: number
+  every_days: number
+}
+
+/** RA configuration > Past disasters: BMKG's weather early warnings, read with the earthquakes. */
+export interface RaWeatherStatus {
+  enabled: boolean
+  hazard_code: string
+  polled_at: string | null
+  poll_error: string | null
+  stale: boolean
+  rows: number
+  over_places: number
+  active: number
+  source: string
+  source_url: string
+}
+
+export interface RaWeatherInput {
+  enabled: boolean
+  hazard_code: string
+}
+
+/** RA configuration > Past disasters: GDELT's disaster news, the map's places every hour and
+ *  each city's history (Indonesian news) every few days. */
+export interface RaGdeltStatus {
+  enabled: boolean
+  polled_at: string | null
+  poll_error: string | null
+  stale: boolean
+  /** The radius around an incident news place (the map has incident news only). */
+  incident_radius_km: number
+  /** Each hazard's type (Sites configuration › Disaster or incident). */
+  hazard_types: Record<string, RaCrisisType>
+  every_days: number
+  /** GDELT GKG themes per hazard, for the map. */
+  themes: Record<string, string[]>
+  /** Keywords per hazard, for the history. */
+  keywords: Record<string, string[]>
+  default_themes: Record<string, string[]>
+  default_keywords: Record<string, string[]>
+  themes_url: string
+  /** Map places shown: their article's headline names the hazard and the place. */
+  points: number
+  /** Articles by their title check: kept, left out (the keyword only in the body), waiting. */
+  titles: { kept: number, dropped: number, waiting: number }
+  history: {
+    cities: number
+    pairs: number
+    read: number
+    due: number
+    failing: number
+    held_from: string | null
+    ran_at: string | null
+    error: string | null
+  }
+  source: string
+  source_url: string
+}
+
+export interface RaGdeltInput {
+  enabled: boolean
+  incident_radius_km: number
+  every_days: number
+  themes: Record<string, string[]>
+  keywords: Record<string, string[]>
+}
+
+/** RA configuration > Past disasters: Media Cloud's news archive, the history of each
+ *  incident hazard since 2016 (the hazard and the city in the headline, Indonesian). */
+export interface RaMediacloudStatus {
+  /** Switched on and the server has a key. */
+  enabled: boolean
+  switched_on: boolean
+  configured: boolean
+  key_url: string
+  every_days: number
+  /** The collections searched; empty is every source (Indonesian language). */
+  collections: RaMediacloudCollection[]
+  history_start: string
+  /** The incident hazards with keywords: the ones searched. */
+  hazards: string[]
+  example_query: string | null
+  history: {
+    /** Regencies and cities a headline can name: Indonesia's 514 and the buildings' cities. */
+    cities: number
+    hazards: number
+    /** Hazards read up to yesterday or today. */
+    complete: number
+    /** The earliest last day read among the hazards. */
+    read_until: string | null
+    due: number
+    failing: number
+    stories: number
+    /** Stories whose headline named a regency or city. */
+    tagged: number
+    held_from: string | null
+    ran_at: string | null
+    error: string | null
+  }
+  source: string
+  source_url: string
+}
+
+export interface RaMediacloudCollection {
+  id: number
+  name: string | null
+}
+
+/** A collection in Media Cloud's directory, found by name. */
+export interface RaMediacloudFound extends RaMediacloudCollection {
+  sources: number | null
+  description: string | null
+}
+
+export interface RaMediacloudInput {
+  enabled: boolean
+  every_days: number
+  collections: RaMediacloudCollection[]
+}
+
+/** RA configuration > Past disasters: NASA FIRMS's fire hotspots, the map every hour (the last
+ *  7 days) and each building's history (the past year, then every few days). */
+export interface RaFirmsStatus {
+  /** Switched on and the server has a MAP_KEY. */
+  enabled: boolean
+  switched_on: boolean
+  configured: boolean
+  key_url: string
+  polled_at: string | null
+  poll_error: string | null
+  stale: boolean
+  radius_km: number
+  hazard_code: string
+  sources: string[]
+  default_sources: string[]
+  all_sources: string[]
+  confidence: 'low' | 'nominal' | 'high'
+  every_days: number
+  hotspots: number
+  history: {
+    buildings: number
+    read: number
+    due: number
+    failing: number
+    held_from: string | null
+    ran_at: string | null
+    error: string | null
+  }
+  source: string
+  source_url: string
+}
+
+export interface RaFirmsInput {
+  enabled: boolean
+  radius_km: number
+  hazard_code: string
+  sources: string[]
+  confidence: 'low' | 'nominal' | 'high'
+  every_days: number
+}
+
+/** RA configuration > Past disasters: GDACS's disaster alerts, the last week every hour, kept
+ *  for good (the past year read once). */
+export interface RaGdacsStatus {
+  enabled: boolean
+  polled_at: string | null
+  poll_error: string | null
+  stale: boolean
+  radius_km: number
+  /** The RA hazard each GDACS event type counts for. */
+  hazards: Record<string, string>
+  default_hazards: Record<string, string>
+  /** The event types shown on the map and the hazard page (every type is still read). */
+  types: string[]
+  event_types: Record<string, string>
+  events: number
+  first: string | null
+  history: { held_from: string | null, done: boolean, ran_at: string | null, error: string | null }
+  source: string
+  source_url: string
+}
+
+export interface RaGdacsInput {
+  enabled: boolean
+  radius_km: number
+  types: string[]
+  hazards: Record<string, string | null>
+}
+
+/** RA configuration > Past disasters: WAQI's air quality stations, read live. */
+export interface RaWaqiSettings {
+  /** The server has a WAQI token. */
+  configured: boolean
+  radius_km: number
+  threshold: number
+  source: string
+  source_url: string
+}
+
+export interface RaWaqiSettingsInput {
+  radius_km: number
+  threshold: number
+}
+
+/** RA configuration > Emergency places: the nearby hospitals, police and fire stations, who
+ *  gives them, and today's calls against the server's daily limit. */
+export interface RaNearbyEmergencySettings {
+  enabled: boolean
+  radius_km: number
+  per_kind: number
+  daily_limit: number
+  calls_today: number
+  /** "Geoapify" or the Overpass fallback (optional: an older backend). */
+  source?: string
+  /** Whether the server has a Geoapify key (never the key). */
+  key_set?: boolean
+}
+
+export type RaNearbyEmergencySettingsInput = Pick<RaNearbyEmergencySettings, 'enabled' | 'radius_km' | 'per_kind'>
+
+export const raLiveSourcesApi = {
+  nearbyEmergency: () => $fetch<RaNearbyEmergencySettings>(`${BASE}/nearby-emergency`),
+  saveNearbyEmergency: (body: RaNearbyEmergencySettingsInput) =>
+    $fetch<RaNearbyEmergencySettings>(`${BASE}/nearby-emergency`, { method: 'PUT', body }),
+  dibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi`),
+  saveDibi: (body: RaDibiInput) => $fetch<RaDibiStatus>(`${BASE}/dibi`, { method: 'PUT', body }),
+  readDibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi/read`, { method: 'POST' }),
+  dibiRecords: (query: RaDibiRecordFilters & { page: number, page_size: number }) =>
+    $fetch<RaDibiAreaPage>(`${BASE}/dibi/records`, { query }),
+  dibiArea: (areaKey: string, filters: RaDibiRecordFilters) =>
+    $fetch<RaDibiAreaDetail>(`${BASE}/dibi/records/area`, { query: { area_key: areaKey, ...filters } }),
+  dibiRecordFilters: () => $fetch<RaDibiRecordOptions>(`${BASE}/dibi/records/filters`),
+  /** Every area the search and filters match, and its records, as Excel; throws when the
+   *  server refuses. */
+  downloadDibiRecords: (filters: RaDibiRecordFilters) => {
+    const query = new URLSearchParams(Object.entries(filters).filter((entry): entry is [string, string] => !!entry[1]))
+    return downloadNamed(`${BASE}/dibi/records/export?${query}`, 'dibi-records.xlsx')
+  },
+  /** A DIBI download (Excel or CSV), kept by record id. */
+  importDibi: (file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return $fetch<{ read: number, kept: number, skipped: number, years: number[], status: RaDibiStatus }>(`${BASE}/dibi/import`, { method: 'POST', body })
+  },
+  outbreaks: () => $fetch<RaOutbreakStatus>(`${BASE}/outbreaks`),
+  saveOutbreaks: (body: RaOutbreakInput) => $fetch<RaOutbreakStatus>(`${BASE}/outbreaks`, { method: 'PUT', body }),
+  readOutbreaks: () => $fetch<RaOutbreakStatus>(`${BASE}/outbreaks/read`, { method: 'POST' }),
+  airQuality: () => $fetch<RaAirQualityStatus>(`${BASE}/air-quality`),
+  saveAirQuality: (body: RaAirQualityInput) => $fetch<RaAirQualityStatus>(`${BASE}/air-quality`, { method: 'PUT', body }),
+  readAirQuality: () => $fetch<RaAirQualityStatus>(`${BASE}/air-quality/read`, { method: 'POST' }),
+  weather: () => $fetch<RaWeatherStatus>(`${BASE}/weather`),
+  saveWeather: (body: RaWeatherInput) => $fetch<RaWeatherStatus>(`${BASE}/weather`, { method: 'PUT', body }),
+  readWeather: () => $fetch<RaWeatherStatus>(`${BASE}/weather/read`, { method: 'POST' }),
+  gdelt: () => $fetch<RaGdeltStatus>(`${BASE}/gdelt`),
+  saveGdelt: (body: RaGdeltInput) => $fetch<RaGdeltStatus>(`${BASE}/gdelt`, { method: 'PUT', body }),
+  readGdelt: () => $fetch<RaGdeltStatus>(`${BASE}/gdelt/read`, { method: 'POST' }),
+  mediacloud: () => $fetch<RaMediacloudStatus>(`${BASE}/mediacloud`),
+  saveMediacloud: (body: RaMediacloudInput) => $fetch<RaMediacloudStatus>(`${BASE}/mediacloud`, { method: 'PUT', body }),
+  readMediacloud: () => $fetch<RaMediacloudStatus>(`${BASE}/mediacloud/read`, { method: 'POST' }),
+  findMediacloudCollections: (q: string) => $fetch<{ items: RaMediacloudFound[] }>(`${BASE}/mediacloud/collections`, { query: { q } }),
+  firms: () => $fetch<RaFirmsStatus>(`${BASE}/firms`),
+  saveFirms: (body: RaFirmsInput) => $fetch<RaFirmsStatus>(`${BASE}/firms`, { method: 'PUT', body }),
+  readFirms: () => $fetch<RaFirmsStatus>(`${BASE}/firms/read`, { method: 'POST' }),
+  gdacs: () => $fetch<RaGdacsStatus>(`${BASE}/gdacs`),
+  saveGdacs: (body: RaGdacsInput) => $fetch<RaGdacsStatus>(`${BASE}/gdacs`, { method: 'PUT', body }),
+  readGdacs: () => $fetch<RaGdacsStatus>(`${BASE}/gdacs/read`, { method: 'POST' }),
+  waqi: () => $fetch<RaWaqiSettings>(`${BASE}/waqi`),
+  saveWaqi: (body: RaWaqiSettingsInput) => $fetch<RaWaqiSettings>(`${BASE}/waqi`, { method: 'PUT', body }),
 }

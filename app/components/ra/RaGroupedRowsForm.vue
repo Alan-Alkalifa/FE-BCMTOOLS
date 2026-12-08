@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { RaLocationDetail } from '~/composables/useRa'
+import type { PickedUser } from '~/components/UserPicker.vue'
+import type { RaRowField } from '~/utils/ra'
 
 /**
  * Editable rows grouped in cards (recovery teams, call tree levels), saved together. Inside a
@@ -8,15 +10,11 @@ import type { RaLocationDetail } from '~/composables/useRa'
  * it. Every field takes free text, so a note such as "Sesuai Tab LRP (front)" or "(Jika ada)"
  * goes where a person would. The API gets one row per person with the lead repeated, in order.
  * Rows with nothing filled in are dropped; a filled row needs its required fields and a lead.
+ *
+ * A `lookup` field (the name, the contact) searches the BCM Tools users, with the filters, and
+ * also takes typed text. Picking a user keeps their id (`user_id`) and fills the empty fields the
+ * lookup names; everything stays editable.
  */
-interface Field {
-  key: string
-  label: string
-  required?: boolean
-  placeholder?: string
-  wide?: boolean
-}
-
 interface Group {
   value: string | number
   label: string
@@ -30,7 +28,7 @@ const props = defineProps<{
   groupKey: string
   /** The field written once for its people (caller, role); always required. */
   lead: { key: string, label: string, placeholder?: string }
-  fields: Field[]
+  fields: RaRowField[]
   initial: Values[]
   /** One person under a lead: "contact", "member". */
   itemLabel: string
@@ -52,6 +50,8 @@ const snapshot = ref('')
 interface Row {
   key: number
   values: Record<string, string>
+  /** The user picked as the lookup field's name. */
+  userId: number | null
 }
 
 interface Block {
@@ -67,6 +67,7 @@ function toRow(values: Values = {}): Row {
   return {
     key: nextKey,
     values: Object.fromEntries(props.fields.map((field) => [field.key, String(values[field.key] ?? '')])),
+    userId: typeof values.user_id === 'number' ? values.user_id : null,
   }
 }
 
@@ -76,7 +77,7 @@ function toBlock(group: string | number, lead = '', rows: Row[] = [toRow()]): Bl
 }
 
 const blocks = ref<Block[]>([])
-const content = () => JSON.stringify(blocks.value.map(({ group, lead, rows }) => ({ group, lead, rows: rows.map((row) => row.values) })))
+const content = () => JSON.stringify(blocks.value.map(({ group, lead, rows }) => ({ group, lead, rows: rows.map((row) => [row.values, row.userId]) })))
 
 /** Consecutive rows of a group with the same lead are one block, as the workbook's merged cell. */
 function reset(source: Values[]) {
@@ -125,6 +126,21 @@ function removeRow(block: Block, row: Row) {
   block.rows = block.rows.filter((item) => item.key !== row.key)
 }
 
+function pickUser(row: Row, field: RaRowField, user: PickedUser | null) {
+  if (!user) return
+  row.userId = user.id
+  row.values[field.key] = user.display_name || user.email || `User ${user.id}`
+  for (const [target, source] of Object.entries(field.lookup ?? {})) {
+    if (!row.values[target]?.trim()) row.values[target] = user[source] ?? ''
+  }
+}
+
+/** Typed text (or nothing, cleared) is no user. */
+function typeName(row: Row, field: RaRowField, text: string) {
+  row.userId = null
+  row.values[field.key] = text
+}
+
 function filled(row: Row) {
   return Object.values(row.values).some((value) => value.trim())
 }
@@ -133,7 +149,7 @@ function missingIn(row: Row) {
   return props.fields.filter((field) => field.required && !row.values[field.key]?.trim())
 }
 
-function invalid(row: Row, field: Field) {
+function invalid(row: Row, field: RaRowField) {
   return Boolean(errors.value[row.key]) && Boolean(field.required) && !row.values[field.key]?.trim()
 }
 
@@ -167,6 +183,8 @@ function collect(): Values[] | null {
       [props.groupKey]: block.group,
       [props.lead.key]: block.lead.trim(),
       ...blankToNull(row.values),
+      // Only a picked user is sent.
+      ...(row.userId === null ? {} : { user_id: row.userId }),
     })),
   )
 }
@@ -313,16 +331,36 @@ async function onSave() {
                 class="grid gap-2 max-md:!grid-cols-1"
                 :style="{ gridTemplateColumns: columns }"
               >
-                <UInput
+                <template
                   v-for="field in fields"
                   :key="field.key"
-                  v-model="row.values[field.key]"
-                  :placeholder="field.placeholder ?? field.label"
-                  :title="row.values[field.key] || undefined"
-                  :aria-label="`${field.label}, ${group.label} ${leadWord} ${b + 1} row ${r + 1}`"
-                  :aria-invalid="invalid(row, field)"
-                  class="w-full"
-                />
+                >
+                  <div
+                    v-if="field.lookup"
+                    class="min-w-0"
+                  >
+                    <UserPicker
+                      :model-value="row.userId"
+                      :text="row.values[field.key] ?? ''"
+                      filters
+                      compact-filters
+                      :placeholder="field.placeholder ?? field.label"
+                      :aria-label="`${field.label}, ${group.label} ${leadWord} ${b + 1} row ${r + 1}`"
+                      :aria-invalid="invalid(row, field)"
+                      @pick="(user: PickedUser | null) => pickUser(row, field, user)"
+                      @type="(text: string) => typeName(row, field, text)"
+                    />
+                  </div>
+                  <UInput
+                    v-else
+                    v-model="row.values[field.key]"
+                    :placeholder="field.placeholder ?? field.label"
+                    :title="row.values[field.key] || undefined"
+                    :aria-label="`${field.label}, ${group.label} ${leadWord} ${b + 1} row ${r + 1}`"
+                    :aria-invalid="invalid(row, field)"
+                    class="w-full"
+                  />
+                </template>
                 <UTooltip text="Remove row">
                   <UButton
                     color="neutral"

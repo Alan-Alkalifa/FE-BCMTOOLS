@@ -108,6 +108,8 @@ export interface RaContact {
   group_name: string | null
   floor: string | null
   address: string | null
+  /** The OpenStreetMap element it came from ("node/123"), for a nearby place used. */
+  osm_ref?: string | null
 }
 
 export interface RaUserRef {
@@ -171,6 +173,8 @@ export interface RaWorkflow {
   awaiting_signer: RaUserRef | null
   can_edit: boolean
   can_submit: boolean
+  /** The assessment window or exception it was started under, or null. */
+  window?: RaWindowState | null
   /** False while the building stops it being submitted (inactive, rejected, or new and waiting
    *  for approval without a building approver step in its version); why in location_problem. */
   location_approved?: boolean
@@ -238,6 +242,8 @@ export interface RaRecoveryTeamMember {
   name: string
   mobile: string | null
   home_phone: string | null
+  /** The BCM Tools user picked as the name; the name text is kept either way. */
+  user_id?: number | null
 }
 
 export interface RaCallTreeEntry {
@@ -248,6 +254,8 @@ export interface RaCallTreeEntry {
   division: string | null
   mobile: string | null
   home_phone: string | null
+  /** The BCM Tools user picked as the contact; the contact text is kept either way. */
+  user_id?: number | null
 }
 
 export interface RaLocationRef {
@@ -361,6 +369,12 @@ export interface RaMapAlert extends RaPin {
   level: RaGdacsLevel
   radiusM: number
   active?: boolean
+}
+
+/** An area the map's view fits: outlines as [[lat, lon], ...] rings, or just points. */
+export interface RaMapFocus {
+  polygons: [number, number][][]
+  points?: [number, number][]
 }
 
 /** A polygon area on the map: a BMKG weather warning. Each polygon as [[lat, lon], ...]. */
@@ -652,6 +666,10 @@ export interface RaLocation extends RaLocationRef {
   city?: string | null
   district?: string | null
   zip_code?: string | null
+  /** The codes of the places picked from the region list; null for typed names. */
+  province_code?: string | null
+  regency_code?: string | null
+  district_code?: string | null
   /** How many people the building can hold on site. */
   onsite_capacity?: number | null
   /** The building has a Hyspace, then on which floor and for how many people. */
@@ -855,6 +873,9 @@ export interface RaLocationInput {
   city?: string | null
   district?: string | null
   zip_code?: string | null
+  province_code?: string | null
+  regency_code?: string | null
+  district_code?: string | null
   onsite_capacity?: number | null
   /** With true, the Hyspace floor and capacity are required; with false they are cleared. */
   hyspace_available?: boolean
@@ -980,8 +1001,13 @@ export interface RaDivision {
 
 export type RaDivisionInput = Pick<RaDivision, 'name' | 'mtd' | 'critical_rating'>
 
-export function useRaDivisions() {
-  return useFetch<{ items: RaDivision[] }>('/api/ra/divisions', { key: 'ra-divisions', default: () => ({ items: [] }) })
+/** The divisions a module's buildings pick from: its active RA configuration's. */
+export function useRaDivisions(kind: MaybeRefOrGetter<RaKind>) {
+  return useFetch<{ items: RaDivision[] }>('/api/ra/divisions', {
+    key: computed(() => `ra-divisions-${toValue(kind)}`),
+    query: computed(() => ({ kind: toValue(kind) })),
+    default: () => ({ items: [] }),
+  })
 }
 
 /** Lookups derived from the formula: hazards by code, the risk matrix, guides per scale. */
@@ -1057,7 +1083,7 @@ export function raReportUrl(id: number, format: RaReportFormat) {
 }
 
 /** Download a file named by the server (else `fallback`); throws when the server refuses. */
-async function downloadNamed(path: string, fallback: string) {
+export async function downloadNamed(path: string, fallback: string) {
   const response = await $fetch.raw<Blob>(path, { responseType: 'blob' })
   const disposition = response.headers.get('content-disposition') ?? ''
   const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1]
@@ -1638,7 +1664,7 @@ export interface RaImportPreview {
 }
 export interface RaImportOptions {
   location_id?: number
-  location?: Partial<Pick<RaLocationInput, 'name' | 'address' | 'region' | 'area' | 'region_description'>> & Pick<RaLocationInput, 'province' | 'city' | 'district' | 'zip_code'>
+  location?: Partial<Pick<RaLocationInput, 'name' | 'address' | 'region' | 'area' | 'region_description' | 'directorate' | 'sub_directorate' | 'org_group'>> & Pick<RaLocationInput, 'province' | 'city' | 'district' | 'zip_code'>
   replace_profile?: boolean
   assessment?: {
     period_year: number
@@ -1699,7 +1725,6 @@ export const raApi = {
   updateLocation: (id: number, body: RaLocationInput) =>
     $fetch<RaLocationDetail>(`${LOCATIONS}/${id}`, { method: 'PUT', body }),
   getLocation: (id: number) => $fetch<RaLocationDetail>(`${LOCATIONS}/${id}`),
-  createDivision: (body: RaDivisionInput) => $fetch<RaDivision>('/api/ra/divisions', { method: 'POST', body }),
   removeLocation: (id: number) => $fetch(`${LOCATIONS}/${id}`, { method: 'DELETE' }),
   approveLocation: (id: number, note: string | null) =>
     $fetch<RaLocationDetail>(`${LOCATIONS}/${id}/approve`, { method: 'POST', body: { note } }),
@@ -1805,6 +1830,8 @@ export interface RaMonitorLocation {
   renewal_status?: RaStatus | 'not_started'
   /** Renewals only: this user may generate its annual review (as SCCA's). */
   can_generate?: boolean
+  /** Renewals only: why the assessment windows keep it from being generated now. */
+  window_problem?: string | null
 }
 
 /** List > RA(s): one RA of a location, `current` (the latest final) or `replaced`. */
@@ -1924,7 +1951,7 @@ export function useRaOverview(filters: MaybeRefOrGetter<RaMonitoringFilters>) {
 }
 
 export function useRaRenewals(query: Paged<RaMonitoringFilters>) {
-  return useFetch<RaPage<RaMonitorLocation> & { counts?: Record<string, number>, contributor_levels?: string[] }>('/api/ra/monitoring/renewals', {
+  return useFetch<RaPage<RaMonitorLocation> & { counts?: Record<string, number>, contributor_levels?: string[], window?: ReasonWindow | null }>('/api/ra/monitoring/renewals', {
     key: computed(() => `/api/ra/monitoring/renewals-${JSON.stringify(toValue(query))}`),
     query: computed(() => toValue(query) as unknown as Record<string, unknown>),
   })
@@ -2095,4 +2122,9 @@ export interface RaBulkNudgeResult {
 /** BCM board > Send reminder (n). */
 export function raNudgeMany(assessmentIds: number[]) {
   return $fetch<RaBulkNudgeResult>('/api/ra/approvals/nudge', { method: 'POST', body: { assessment_ids: assessmentIds } })
+}
+
+/** The Sign-off history as Excel (the card's Download (Excel)). */
+export function raSignoffHistoryUrl(assessmentId: number) {
+  return `/api/ra/assessments/${assessmentId}/signoff-history.xlsx`
 }

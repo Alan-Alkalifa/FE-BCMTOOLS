@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { MenuNode } from '~/composables/useAuth'
-import type { TaskCardFilter, TaskModule } from '~/composables/useTasks'
+import { canSeeModuleAdminTasks, type TaskCardFilter, type TaskModule } from '~/composables/useTasks'
 
-const { user, menu } = useAuth()
+const { user, menu, hasRole } = useAuth()
 
 const subtitle = computed(() =>
   [user.value?.job_title, user.value?.department].filter(Boolean).join(' · '),
@@ -52,7 +52,11 @@ const modules = computed(() =>
  * sign-offs, overdue renewals, and in RA HO and RA Branch the buildings waiting for approval).
  * Each card opens that list in Task Management. A count not read yet shows 0.
  */
-const { data: summary } = useTaskSummary()
+const { data: summary, refresh: refreshSummary } = useTaskSummary()
+// Home stays open in its tab: coming back to it counts again (after an approval, say).
+onActivated(() => {
+  if (summary.value) refreshSummary()
+})
 function tasksLink(module: TaskModule, filter: TaskCardFilter) {
   const query: Record<string, string> = { module }
   for (const [key, value] of Object.entries(filter))
@@ -60,12 +64,15 @@ function tasksLink(module: TaskModule, filter: TaskCardFilter) {
   return `/tasks?${new URLSearchParams(query).toString()}`
 }
 const glances = computed(() =>
-  (summary.value?.modules ?? []).map((glance) => ({
-    module: glance.module,
-    oversees: glance.oversees,
-    mine: glance.mine ?? 0,
-    ...taskCards(glance.module, glance, glance.oversees),
-  })),
+  (summary.value?.modules ?? []).map((glance) => {
+    const oversees = canSeeModuleAdminTasks(glance.module, glance.oversees, hasRole)
+    return {
+      module: glance.module,
+      oversees,
+      mine: glance.mine ?? 0,
+      ...taskCards(glance.module, glance, oversees),
+    }
+  }),
 )
 const overviewTab = ref<TaskModule>()
 const glance = computed(

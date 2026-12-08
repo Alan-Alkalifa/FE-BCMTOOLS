@@ -1,33 +1,39 @@
 <script setup lang="ts">
-import type { RaDiagramInfo } from '~/composables/useRaConfigAdmin'
+import type { RaConfigVersion, RaDiagramInfo } from '~/composables/useRaConfigAdmin'
 
 /**
  * RA configuration > Team diagrams: the recovery team structure and the location call tree
- * charts of the kind picked above. The location pages open them from the Recovery team and
- * Call tree tabs, and the Excel and PDF downloads print them. By default they are the pictures
- * of the HO workbook's LCP sheets; BCM can upload a PNG or JPEG instead, and go back. Live: not
- * part of a configuration version.
+ * charts of the version picked above. The location pages open the active version's from the
+ * Recovery team and Call tree tabs; an assessment and its Excel and PDF downloads use its own
+ * version's. By default they are the pictures of the HO workbook's LCP sheets; in a draft BCM
+ * can upload a PNG or JPEG instead, and go back.
  */
-const props = defineProps<{ kind: RaKind }>()
+const props = defineProps<{ version: RaConfigVersion }>()
+/** A chart changed: the version (its publish request) is read again. */
+const emit = defineEmits<{ changed: [] }>()
 
 const MAX_BYTES = 5 * 1024 * 1024
 const TYPES = ['image/png', 'image/jpeg']
 
 const toast = useToast()
 const confirm = useConfirm()
-const { can } = useAuth()
-const editable = computed(() => can('ra.config.manage'))
-const kindTitle = computed(() => RA_MODULES[props.kind].title)
+const editable = computed(() => props.version.can.edit)
+const kind = computed(() => props.version.kind)
+const kindTitle = computed(() => RA_MODULES[kind.value].title)
+const ref_ = computed(() => ({ code: props.version.code, kind: kind.value }))
 
 const { data, status, error, refresh } = useAsyncData(
-  () => `ra-config-diagrams-${props.kind}`,
-  () => raConfigApi.diagrams(props.kind),
-  { watch: [() => props.kind] },
+  () => `ra-config-diagrams-${props.version.kind}-${props.version.code}`,
+  () => raConfigApi.diagrams(ref_.value),
+  { watch: [() => props.version.code, () => props.version.kind] },
 )
+// The tabs are kept alive: read them again when the page is shown again.
+onActivated(() => refresh())
 
 const inputs = ref<Partial<Record<RaDiagram, HTMLInputElement | null>>>({})
 const busy = ref<string | null>(null)
 const errors = ref<Partial<Record<RaDiagram, string>>>({})
+watch(() => `${props.version.kind}-${props.version.code}`, () => (errors.value = {}))
 
 function sizeText(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -41,6 +47,7 @@ function details(item: RaDiagramInfo) {
 function replaced(saved: RaDiagramInfo) {
   if (!data.value) return
   data.value = { items: data.value.items.map((item) => (item.diagram === saved.diagram ? saved : item)) }
+  emit('changed')
 }
 
 async function onFile(item: RaDiagramInfo, event: Event) {
@@ -59,8 +66,8 @@ async function onFile(item: RaDiagramInfo, event: Event) {
   }
   busy.value = `upload-${item.diagram}`
   try {
-    replaced(await raConfigApi.uploadDiagram(props.kind, item.diagram, file))
-    toast.add({ title: `${item.label} replaced`, description: 'The location pages and the downloads use it from now on.', color: 'success', icon: 'i-lucide-circle-check' })
+    replaced(await raConfigApi.uploadDiagram(ref_.value, item.diagram, file))
+    toast.add({ title: `${item.label} replaced`, description: 'The location pages and the downloads use it once this version is published.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
     const detail = (failure as { data?: { details?: Record<string, string> } }).data?.details?.file
     errors.value = { ...errors.value, [item.diagram]: detail ?? adminErrorText(failure) }
@@ -72,14 +79,14 @@ async function onFile(item: RaDiagramInfo, event: Event) {
 async function reset(item: RaDiagramInfo) {
   const ok = await confirm({
     title: `Go back to the workbook's ${item.label.toLowerCase()}?`,
-    description: `The uploaded picture (${item.filename}) is removed. ${kindTitle.value} locations and downloads show the picture of the HO workbook's LCP sheet again.`,
+    description: `The uploaded picture (${item.filename}) is removed from this draft. Once it is published, ${kindTitle.value} locations and downloads show the picture of the HO workbook's LCP sheet again.`,
     confirmLabel: 'Use the workbook picture',
     destructive: true,
   })
   if (!ok) return
   busy.value = `reset-${item.diagram}`
   try {
-    replaced(await raConfigApi.resetDiagram(props.kind, item.diagram))
+    replaced(await raConfigApi.resetDiagram(ref_.value, item.diagram))
     errors.value = { ...errors.value, [item.diagram]: undefined }
     toast.add({ title: `${item.label}: workbook picture restored`, color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
@@ -93,7 +100,7 @@ async function reset(item: RaDiagramInfo) {
 <template>
   <div class="space-y-6">
     <p class="text-sm text-muted">
-      The charts {{ kindTitle }} locations open from their Recovery team and Call tree tabs, and the Excel and PDF downloads print. They start as the pictures of the HO workbook's LCP sheets. Changes apply at once: they are not part of a version.
+      The charts {{ kindTitle }} locations open from their Recovery team and Call tree tabs, and the Excel and PDF downloads print. They start as the pictures of the HO workbook's LCP sheets. A change takes effect when the draft is published; each assessment keeps its own version's charts.
     </p>
 
     <UAlert
@@ -156,14 +163,14 @@ async function reset(item: RaDiagramInfo) {
 
         <div class="space-y-3">
           <a
-            :href="raDiagramUrl(kind, item.diagram, item.version)"
+            :href="raDiagramUrl(kind, item.diagram, item.version, version.code)"
             target="_blank"
             rel="noopener"
             class="block rounded-md border border-default bg-white focus-visible:outline-2 focus-visible:outline-primary"
             :aria-label="`Open the ${item.label.toLowerCase()} full size`"
           >
             <img
-              :src="raDiagramUrl(kind, item.diagram, item.version)"
+              :src="raDiagramUrl(kind, item.diagram, item.version, version.code)"
               :alt="`${item.label}: ${RA_DIAGRAMS[item.diagram].description}`"
               class="mx-auto max-h-80 w-auto"
             >

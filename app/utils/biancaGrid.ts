@@ -14,11 +14,11 @@
  */
 import type { BiancaDependency, BiancaFunction, BiancaItDependency, BiancaLookups, BiancaPreview } from '~/composables/useBianca'
 import type { BiancaListKey } from '~/composables/useBiancaConfigAdmin'
-import { biancaPartDone, type BiancaPart } from '~/utils/biancaParts'
+import { biancaFloor, biancaPartDone, type BiancaPart } from '~/utils/biancaParts'
 import { TEXT_LIMITS } from '~/utils/limits'
 
 export type GridKind = 'text' | 'long' | 'number' | 'int' | 'score' | 'select' | 'app' | 'readonly'
-export interface GridChoice { value: string, label: string }
+export interface GridChoice { value: string, label: string, disabled?: boolean }
 export type FunctionPreview = BiancaPreview['functions'][number]
 
 export interface GridContext {
@@ -53,6 +53,8 @@ export interface GridColumn {
   choices?: (ctx: GridContext) => GridChoice[]
   /** Why the cell can't be filled now (null: it can), on top of the function's lock. */
   blocked?: (ctx: GridContext) => string | null
+  /** The least it takes: Part 1's impact never goes down over time (the highest period before). */
+  floor?: (ctx: GridContext) => { value: number, period: string } | null
 }
 
 export const GRID_PARTS: { value: BiancaPart, label: string, sheet: string }[] = [
@@ -63,12 +65,28 @@ export const GRID_PARTS: { value: BiancaPart, label: string, sheet: string }[] =
   { value: 'p4', label: 'Part 4 · Critical timings', sheet: 'Part 4 Critical Timings' },
 ]
 
-/** The rows each function takes in the sheet of `part`. */
+/** The rows each function takes in the sheet of `part` (Part 2a / 2b: the template's four). */
 export function rowsPerFunction(part: BiancaPart, lookups: BiancaLookups) {
   if (part === 'p1') return 2
   if (part === 'p2a') return lookups.it_slots
   if (part === 'p2b') return lookups.dependency_slots
   return 1
+}
+/**
+ * The rows a function takes in the table: the template's, or more when it has more IT systems or
+ * upstreams / downstreams (MoM 7 Dec: as many as wanted, up to the web's limit).
+ */
+export function rowsOfFunction(part: BiancaPart, lookups: BiancaLookups, fn: BiancaFunction) {
+  const least = rowsPerFunction(part, lookups)
+  if (part === 'p2a') return Math.max(least, fn.it_dependencies?.length ?? 0)
+  if (part === 'p2b') return Math.max(least, fn.dependencies?.length ?? 0)
+  return least
+}
+/** How many the web takes a function in Part 2a / 2b. */
+export function maxRows(part: BiancaPart, lookups: BiancaLookups) {
+  if (part === 'p2a') return lookups.max_it_systems ?? 50
+  if (part === 'p2b') return lookups.max_dependency_rows ?? 50
+  return rowsPerFunction(part, lookups)
 }
 
 // --- values -----------------------------------------------------------------------------------
@@ -125,11 +143,15 @@ export function parseCell(column: GridColumn, ctx: GridContext, raw: string): Pa
       const number = parseNumber(value)
       if (number == null || number < 0) return { ok: false, reason: `"${value}" isn't a number` }
       if (column.kind === 'int' && !Number.isInteger(number)) return { ok: false, reason: `"${value}" isn't a whole number` }
+      const floor = column.floor?.(ctx)
+      if (floor && number < floor.value) return { ok: false, reason: `${number.toLocaleString('en-US')} is less than ${floor.period} (${floor.value.toLocaleString('en-US')}): the loss can't go down over time` }
       return { ok: true, value: number }
     }
     case 'score': {
       const number = Number(value)
       if (!ctx.lookups.scores.includes(number)) return { ok: false, reason: `"${value}" isn't a score (${ctx.lookups.scores.join(', ')})` }
+      const floor = column.floor?.(ctx)
+      if (floor && number < floor.value) return { ok: false, reason: `${number} is lower than ${floor.period} (${floor.value}): the score can't go down over time` }
       return { ok: true, value: number }
     }
     case 'select': {
@@ -213,7 +235,20 @@ function period(name: 'loss' | 'regulatory_scores' | 'customer_scores', i: numbe
       const periods = ctx.lookups.periods.length
       const values = Array.from({ length: periods }, (_, at) => ctx.fn[name]?.[at])
       values[i] = value as number | undefined
+      // A score raised raises the later periods that were lower: it never goes down over time.
+      if (name !== 'loss' && typeof value === 'number') {
+        for (let at = i + 1; at < periods; at++) {
+          const later = values[at]
+          if (typeof later === 'number' && later < value) values[at] = value
+        }
+      }
       ctx.fn[name] = values
+    },
+    floor: (ctx: GridContext) => {
+      const values = ctx.fn[name]
+      const floor = biancaFloor(values, i)
+      if (floor == null) return null
+      return { value: floor, period: ctx.lookups.periods[values?.findIndex((item, at) => at < i && item === floor) ?? 0] ?? '' }
     },
   }
 }
@@ -340,6 +375,7 @@ export function gridColumns(part: BiancaPart, lookups: BiancaLookups): GridColum
           kind: 'score', width: 'min-w-16', required: true,
           get: (ctx) => (ctx.sub === 0 ? period('regulatory_scores', i) : period('customer_scores', i)).get(ctx),
           set: (ctx, value) => (ctx.sub === 0 ? period('regulatory_scores', i) : period('customer_scores', i)).set(ctx, value),
+          floor: (ctx) => (ctx.sub === 0 ? period('regulatory_scores', i) : period('customer_scores', i)).floor(ctx),
         })),
         {
           key: 'suggested_mtd', letter: 'U', header: 'Suggested MTD', kind: 'select', width: 'min-w-36', required: true, first: true,

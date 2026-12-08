@@ -52,6 +52,9 @@ onMounted(() => {
 })
 
 function onKey(event: KeyboardEvent) {
+  // The table behind moves on these keys too: the editor's key is the editor's only (else a Tab
+  // would move two cells, an Enter go down and open the next cell).
+  event.stopPropagation()
   if (event.key === 'Escape') {
     event.preventDefault()
     cancel()
@@ -96,6 +99,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 /** NA first (no IT system), then the systems found. */
 const appRows = computed(() => [{ na: true as const, label: 'NA: no IT application system' }, ...found.value.map((app) => ({ na: false as const, label: app.label, app }))])
 function onAppKey(event: KeyboardEvent) {
+  event.stopPropagation()
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     highlighted.value = Math.min(highlighted.value + 1, appRows.value.length - 1)
@@ -160,6 +164,7 @@ function onAppKey(event: KeyboardEvent) {
       v-for="choice in choices"
       :key="choice.value"
       :value="choice.value"
+      :disabled="choice.disabled"
     >
       {{ choice.label }}
     </option>

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { ASSESSMENT, LOCATIONS, mockRa, SUMMARY } from '../fixtures/ra'
+import { mockRaLookups } from '../fixtures/lookups'
 import PREVIEW from '../fixtures/ra/import-preview.json' with { type: 'json' }
 
 test.setTimeout(90_000)
@@ -67,6 +68,11 @@ async function pickReason(page: Page, dialog: Locator, label: string) {
 }
 
 const importButton = (dialog: Locator) => dialog.getByRole('button', { name: 'Import', exact: true })
+
+async function pick(page: Page, dialog: Locator, name: string, option: string) {
+  await dialog.getByRole('button', { name, exact: true }).click()
+  await page.getByRole('option', { name: option, exact: true }).click()
+}
 
 test('Import from Excel takes one workbook: the reason first, then the template and the file', async ({ page }) => {
   await mockImport(page)
@@ -159,8 +165,15 @@ test('a new building is checked, then imported as a draft RA', async ({ page }) 
   await dialog.getByRole('textbox', { name: 'Province' }).fill('Banten')
   await dialog.getByRole('textbox', { name: 'City' }).fill('Tangerang Selatan')
   await dialog.getByRole('textbox', { name: 'District' }).fill('Pondok Aren')
-  // A head office building has no region description.
+  // A head office building has no region description, and says its Sub Directorate and Group
+  // (picked from the user master while there is no organization structure).
   await expect(dialog.getByRole('textbox', { name: 'Region Description' })).toHaveCount(0)
+  await importButton(dialog).click()
+  await expect(dialog.getByText('Choose the Sub Directorate.')).toBeVisible()
+  await expect(dialog.getByText('Choose the group.')).toBeVisible()
+  expect(sent).toHaveLength(0)
+  await pick(page, dialog, 'Sub Directorate', 'Ops Support')
+  await pick(page, dialog, 'Group', 'Building Management')
   // The LICOM's number from the file is filled in.
   await expect(dialog.getByRole('textbox', { name: 'LICOM mobile number' })).toHaveValue('081802331872')
   await importButton(dialog).click()
@@ -174,9 +187,43 @@ test('a new building is checked, then imported as a draft RA', async ({ page }) 
     name: 'Griya CIMB Niaga 2',
     address: 'Jl. Wahid Hasyim Blok B4 No.3 Bintaro Jaya Sektor 7 Tangerang 15224',
     province: 'Banten', city: 'Tangerang Selatan', district: 'Pondok Aren', zip_code: '15224',
+    sub_directorate: 'Ops Support', org_group: 'Building Management',
   })
   expect(options.assessment).toMatchObject({ licom_user_id: 12, licom_phone: '081802331872', reason: 'new_building' })
   expect(options.assessment.period_year).toBe(Number(String(options.assessment.assessment_date).slice(0, 4)))
+})
+
+test('a new head office building takes its Region and Group from the organization structure', async ({ page }) => {
+  const sent = await mockImport(page)
+  await mockRaLookups(page)
+  const dialog = await openImport(page)
+  await pickReason(page, dialog, 'New building')
+  await dialog.getByLabel('Choose the RA workbook').setInputFiles(WORKBOOK)
+  await expect(dialog.getByRole('textbox', { name: /Building name/ })).toHaveValue('Griya CIMB Niaga 2')
+  for (const [name, value] of [['Province', 'Banten'], ['City', 'Tangerang Selatan'], ['District', 'Pondok Aren']] as const) {
+    await dialog.getByRole('textbox', { name }).fill(value)
+  }
+  await expect(dialog.getByText('Choose the region first.')).toBeVisible()
+  await importButton(dialog).click()
+  await expect(dialog.getByText('Choose the region.', { exact: true })).toBeVisible()
+  expect(sent).toHaveLength(0)
+
+  // A region in two directorates asks which.
+  await pick(page, dialog, 'Region', 'Shared Services')
+  await importButton(dialog).click()
+  await expect(dialog.getByText('Choose the group.')).toBeVisible()
+  await expect(dialog.getByText('Choose the directorate.')).toBeVisible()
+  expect(sent).toHaveLength(0)
+  // A region without groups needs none: the group's message goes.
+  await pick(page, dialog, 'Region', 'Digital')
+  await expect(dialog.getByText('This region has no groups.')).toBeVisible()
+  await expect(dialog.getByText('Choose the group.')).toHaveCount(0)
+  // Back: the directorate is kept, as both regions are in it.
+  await pick(page, dialog, 'Region', 'Shared Services')
+  await pick(page, dialog, 'Group of the region', 'Clearing')
+  await importButton(dialog).click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]!.options).toMatchObject({ location: { sub_directorate: 'Shared Services', org_group: 'Clearing', directorate: 'Technology' } })
 })
 
 test('a new building already registered without an RA gets its first one', async ({ page }) => {
@@ -296,6 +343,8 @@ test('a new branch keeps the workbook\'s region as its Region Description and pi
   await page.getByRole('option', { name: /Jabar Area I(?!I)/ }).click()
   await importButton(dialog).click()
   await expect.poll(() => sent.length).toBe(1)
+  // A branch takes its organization from the region directory.
+  expect((sent[0]!.options as { location: object }).location).not.toHaveProperty('sub_directorate')
   expect(sent[0]!.options).toMatchObject({ location: {
     name: 'KC Bandung Asia Afrika', region: JABAR, area: `${JABAR} - Jabar Area I`, region_description: JABAR, zip_code: '40261',
   } })
@@ -365,7 +414,8 @@ test('Upload Excel on a draft replaces its ratings from the workbook, the status
   await expect(page.getByRole('button', { name: 'Upload Excel' })).toBeVisible({ timeout: 60_000 })
   // The status, highest residual and hazards rated are in the top bar: once on the page, before
   // Upload Excel. The completion badge is no longer shown.
-  await expect(page.getByText('Draft', { exact: true })).toHaveCount(1)
+  // (The Sign-off tab's Approval card has its own badge, not shown here.)
+  await expect(page.getByText('Draft', { exact: true }).filter({ visible: true })).toHaveCount(1)
   await expect(page.getByText('Incomplete', { exact: true })).toHaveCount(0)
   await expect(page.getByTitle(/^Highest residual risk:/)).toHaveCount(1)
   await expect(page.getByTitle(/ hazards rated$/)).toHaveCount(1)

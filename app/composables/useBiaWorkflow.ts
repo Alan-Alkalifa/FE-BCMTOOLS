@@ -318,6 +318,9 @@ export interface BiaAssessmentDetail {
   status_detail?: BiaStatusDetailKey
   status_detail_label?: string
   can_edit?: boolean
+  can_decide?: boolean
+  can_renew?: boolean
+  open_renewal?: { id: number, ref_no: string, status: string } | null
   current_signoff_role: string | null
   current_step_title: string | null
   highest_category: BiaCategory | null
@@ -545,6 +548,7 @@ export interface BiaOverviewResponse {
   by_category: { category: BiaCategory | 'none', groups: number }[]
   approved_per_month: { month: string, assessments: number }[]
   available_years?: number[]
+  escalation_days?: number
 }
 
 export interface BiaPaginatedResponse<T> {
@@ -587,7 +591,9 @@ export function useBiaOverview(filters: MaybeRefOrGetter<BiaMonitoringFilters>) 
   })
 }
 
-export function useBiaRenewals(filters: MaybeRefOrGetter<BiaMonitoringFilters>) {
+export function useBiaRenewals(
+  filters: MaybeRefOrGetter<BiaMonitoringFilters & { bucket?: string, page?: number, per_page?: number, sort?: string, dir?: 'asc' | 'desc' }>,
+) {
   return useFetch<BiaRenewalsResponse>('/api/bianca/monitoring/renewals', {
     query: computed(() => toValue(filters)),
   })
@@ -682,7 +688,7 @@ export function biaExportUrl(
     query.set('tab', tab)
   }
   if (selectedIds?.length) {
-    query.set(tab === 'assessments' ? 'bia_ids' : 'group_ids', selectedIds.join(','))
+    query.set(tab === 'assessments' || tab === 'bottlenecks' ? 'bia_ids' : 'group_ids', selectedIds.join(','))
   }
   const text = query.toString()
   return `/api/bianca/monitoring/export.xlsx${text ? `?${text}` : ''}`
@@ -712,6 +718,8 @@ export function biaDetailSectionExportUrl(
 
 export interface BiaActivityQuery {
   group?: string
+  status?: string
+  event?: string
   q?: string
   from?: string
   to?: string
@@ -735,6 +743,7 @@ export function useBiaAssessmentActivity(
 export function biaAssessmentActivityExportUrl(
   id: number,
   params: Omit<BiaActivityQuery, 'page' | 'per_page'> = {},
+  format: 'xlsx' | 'pdf' = 'xlsx',
 ) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
@@ -742,8 +751,8 @@ export function biaAssessmentActivityExportUrl(
   }
   const qs = query.toString()
   return qs
-    ? `/api/bianca/monitoring/assessments/${id}/activity.xlsx?${qs}`
-    : `/api/bianca/monitoring/assessments/${id}/activity.xlsx`
+    ? `/api/bianca/monitoring/assessments/${id}/activity.${format}?${qs}`
+    : `/api/bianca/monitoring/assessments/${id}/activity.${format}`
 }
 
 export interface BiancaSettings {
@@ -778,7 +787,7 @@ export const biancaSettingsApi = {
 }
 
 export interface BiaManualRemindResult {
-  reminded: { id: number, ref_no: string | null, group: string, signer?: string, coordinator?: string, reminders_sent?: number }[]
+  reminded: { id: number, ref_no: string | null, group: string, signer?: string, coordinator?: string, reminders_sent?: number, sent?: boolean }[]
   skipped: { id: number, ref_no: string | null, group?: string, reason: string }[]
 }
 

@@ -150,18 +150,19 @@ async function decide() {
       ? await bcpApprovalApi.approve(props.plan.id, note.value.trim() || null)
       : await bcpApprovalApi.reject(props.plan.id, note.value.trim())
     dialog.value = null
+    const emailWarn = updated.email_sent === false ? ' Notification email could not be sent.' : ''
     toast.add(kind === 'approve'
       ? {
           title: updated.status === 'final' ? 'Approved: the BCP is final' : 'Approved',
-          description: updated.status === 'final'
-            ? undefined
-            : `It goes on to ${updated.signoffs.find((step) => step.current)?.name ?? 'the next signer'}.`,
-          color: 'success',
+          description: ((updated.status === 'final'
+            ? ''
+            : `It goes on to ${updated.signoffs.find((step) => step.current)?.name ?? 'the next signer'}.`) + emailWarn).trim() || undefined,
+          color: updated.email_sent === false ? 'warning' : 'success',
           icon: 'i-lucide-badge-check',
         }
       : {
           title: 'Returned for changes',
-          description: 'The BCP went back to draft so the BCM Coordinator can update it.',
+          description: `The BCP went back to draft so the BCM Coordinator can update it.${emailWarn}`,
           color: 'warning',
           icon: 'i-lucide-undo-2',
         })
@@ -291,12 +292,14 @@ async function sendReminder() {
     </UAlert>
 
     <UAlert
-      v-else-if="plan.status === 'in_approval' && can('bcp.approval.manage') && plan.can_board_act && current"
+      v-else-if="plan.status === 'in_approval' && can('bcp.approval.manage') && current"
       color="info"
       variant="subtle"
       icon="i-lucide-shield-check"
       :title="`BCM board · waiting for ${current.title}${current.name ? ` (${current.name})` : ''}`"
-      description="You can reassign a pending step or approve the current step on behalf with supporting evidence."
+      :description="plan.can_board_act
+        ? 'You can remind the signer, reassign a pending step, or approve on behalf with supporting evidence.'
+        : 'Participant restrictions prevent you from reassigning or approving on behalf of your own BCP, but you can still send a reminder.'"
     >
       <template #actions>
         <UButton
@@ -312,6 +315,7 @@ async function sendReminder() {
           variant="outline"
           icon="i-lucide-user-round-pen"
           label="Reassign step"
+          :disabled="!plan.can_board_act"
           @click="openReassign"
         />
         <UButton
@@ -319,6 +323,7 @@ async function sendReminder() {
           variant="outline"
           icon="i-lucide-file-check-2"
           label="Approve on behalf"
+          :disabled="!plan.can_board_act"
           @click="openOnBehalf"
         />
       </template>
@@ -597,19 +602,30 @@ async function sendReminder() {
               :items="commentTabOptions"
               :search-input="false"
               aria-label="Comment tab"
-              class="sm:w-52 shrink-0"
+              class="sm:w-52 shrink-0 self-start"
             />
-            <UInput
-              v-model="commentBody"
-              placeholder="Add a review comment for this tab (visible to coordinator and reviewers)"
-              aria-label="Review comment"
-              class="flex-1"
-            />
+            <div class="min-w-0 flex-1 space-y-1">
+              <UTextarea
+                v-model="commentBody"
+                :rows="2"
+                :maxlength="TEXT_LIMITS.long"
+                placeholder="Add a review comment for this tab (visible to coordinator and reviewers)"
+                aria-label="Review comment"
+                class="w-full"
+              />
+              <div class="flex justify-end">
+                <FieldCount
+                  :value="commentBody"
+                  :max="TEXT_LIMITS.long"
+                />
+              </div>
+            </div>
             <UButton
               type="submit"
               size="sm"
               icon="i-lucide-send"
               label="Post comment"
+              class="self-start"
               :loading="commenting"
               :disabled="commenting"
             />
@@ -645,7 +661,6 @@ async function sendReminder() {
             :label="dialog === 'approve' ? 'Note (optional)' : 'Reason for returning'"
             name="note"
             :required="dialog === 'reject'"
-            :error="dialog === 'reject' && failure ? failure : undefined"
           >
             <template #hint>
               <FieldCount
@@ -670,6 +685,7 @@ async function sendReminder() {
           color="neutral"
           variant="outline"
           label="Cancel"
+          :disabled="busy"
           @click="dialog = null"
         />
         <UButton

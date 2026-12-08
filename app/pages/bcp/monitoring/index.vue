@@ -9,7 +9,7 @@ import type { BcpMonitoringFilters, BcpMonitoringState, BcpMonitorRow, BcpRenewa
  * function and no BCP yet counted as Waiting for Submission Task. Read-only: a BCP opens in
  * /bcp/monitoring/:id, a Group still waiting opens its BIA.
  */
-definePageMeta({ permission: 'bcp.monitor' })
+definePageMeta({ permission: 'bcp.access' })
 
 const route = useRoute()
 const router = useRouter()
@@ -244,9 +244,9 @@ const cardSections = computed(() => {
       cols: 'sm:grid-cols-2 xl:grid-cols-4',
       cards: [
         { key: 'full_approved', label: 'Full Approved', hint: 'Final BCP, its BIA > 90 days before renewal', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', state: 'full_approved' }, tone: 'neutral' as const },
-        { key: 'expired', label: 'Expired', hint: 'Prior final BCPs superseded by a newer one', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', state: 'expired' }, tone: 'neutral' as const },
-        { key: 'cancelled', label: 'Cancelled', hint: 'Cancelled BCPs', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', state: 'cancelled' }, tone: 'neutral' as const },
-        { key: 'invalid', label: 'Invalid', hint: 'The organization changed; the Group needs a new BCP', icon: 'i-lucide-octagon-x', value: value?.invalid ?? 0, to: { tab: 'register', state: 'invalid' }, tone: 'error' as const },
+        { key: 'expired', label: 'Expired', hint: 'Replaced by a newer final BCP of the same Group; kept for history', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', state: 'expired' }, tone: 'neutral' as const },
+        { key: 'cancelled', label: 'Cancelled', hint: 'Stopped before it became final; the Group needs a new BCP', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', state: 'cancelled' }, tone: 'neutral' as const },
+        { key: 'invalid', label: 'Invalid', hint: 'Its Group changed in the organization (renamed, merged, closed); needs a new BCP', icon: 'i-lucide-octagon-x', value: value?.invalid ?? 0, to: { tab: 'register', state: 'invalid' }, tone: 'error' as const },
       ],
     },
     {
@@ -341,10 +341,12 @@ const selectCol: TableColumn<BcpMonitorRow> = { id: 'select', header: '', size: 
 const actionsCol: TableColumn<BcpMonitorRow> = { id: 'actions', header: '' }
 
 // Checkbox + Group stay at the left edge and the row's action at the right while the table scrolls.
+// No vertical rules: the BCM Tools tables have none (bug report 4 Dec); the pinned cells only
+// take the page background so the scrolled cells don't show through.
 const pinning = { left: ['select', 'org_group'], right: ['actions'] }
 const pinnedUi = {
-  th: 'first:ps-4 last:pe-4 whitespace-nowrap data-[pinned]:bg-default data-[pinned=left]:shadow-[inset_-1px_0_0_var(--ui-border)] data-[pinned=right]:shadow-[inset_1px_0_0_var(--ui-border)]',
-  td: 'first:ps-4 last:pe-4 align-top data-[pinned]:bg-default data-[pinned=left]:shadow-[inset_-1px_0_0_var(--ui-border)] data-[pinned=right]:shadow-[inset_1px_0_0_var(--ui-border)]',
+  th: 'first:ps-4 last:pe-4 whitespace-nowrap data-[pinned]:bg-default',
+  td: 'first:ps-4 last:pe-4 align-top data-[pinned]:bg-default',
 }
 
 const renewalColumns: TableColumn<BcpMonitorRow>[] = [

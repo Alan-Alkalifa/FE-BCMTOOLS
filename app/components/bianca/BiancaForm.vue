@@ -247,6 +247,7 @@ function pageLoaded() {
     else window.addEventListener('load', () => resolve(), { once: true })
   })
 }
+// Its Show Guidance has to be on screen: the form's, or the Table view's.
 const hintWanted = () => tab.value === 'functions' && !referenceOpen.value && part.value !== 'p4' && !hintQuiet()
 async function scheduleHint() {
   clearTimeout(hintTimer)
@@ -288,11 +289,20 @@ onMounted(() => {
   }
 })
 watch(functionsView, (value) => {
+  // The hint points at the Show Guidance of the view shown: close it, then show it there.
+  scheduleHint()
   try {
     localStorage.setItem(VIEW_KEY, value)
   } catch {
     // No storage: the choice lasts until the page is left.
   }
+})
+/** The Table view's guidance: the same panel, beside the table in a slideover (the table keeps its width). */
+const tableReferenceOpen = computed({
+  get: () => functionsView.value === 'table' && referenceShown.value,
+  set: (open: boolean) => {
+    referenceOpen.value = open
+  },
 })
 const viewItems = [
   { label: 'Form', value: 'form', icon: 'i-lucide-panels-top-left' },
@@ -1144,10 +1154,11 @@ async function save(quiet = false) {
 }
 
 async function submit() {
+  if (!canSubmit.value) return
   if (!await confirm({
-    title: 'Submit this BIA for approval?',
-    description: 'This records the assigned signers and locks the draft. Each signer then approves it in turn in BIANCA > Approval, or returns it to you for changes.',
-    confirmLabel: 'Submit',
+    title: 'Submit for approval?',
+    description: 'The BIA is locked while the sign-off steps approve it in order. You can\'t recall it: to change it, an approver must return it to draft.',
+    confirmLabel: 'Submit for approval',
   })) return
   submitting.value = true
   failure.value = null
@@ -1198,7 +1209,25 @@ async function onImported(result: BiancaAssessment) {
 /** What still blocks Submit, as the API counted it at the last save. */
 const problems = computed(() => (dirty.value ? [] : [...(saved.value?.problems ?? []), ...(saved.value?.approval_problems ?? [])]))
 const warnings = computed(() => saved.value?.warnings ?? [])
-const canSubmit = computed(() => !!saved.value && !dirty.value && !problems.value.length)
+/**
+ * Submit for approval sits under the approval template (as SCCA's on Result and sign-off): off
+ * until the draft is saved and nothing required is missing, saying why.
+ */
+const submitBlockers = computed(() => {
+  const found: string[] = []
+  if (dirty.value) found.push('Save your changes first: what is required is checked on the saved draft.')
+  else if (problems.value.length) found.push(`Fill in what is listed in Required before you can submit (${problems.value.length}) first.`)
+  return found
+})
+const canSubmit = computed(() => !!saved.value && !submitBlockers.value.length)
+/** The Save in the top bar says what the open tab is (it saves the whole draft). */
+const SAVE_LABELS: Record<string, string> = {
+  sign: 'Save sign off page',
+  ra: 'Save RA questionnaire',
+  functions: 'Save business functions',
+  appendix: 'Save appendix',
+  approval: 'Save approval template',
+}
 
 const currentFunction = computed({
   get: () => functions.value[selected.value]!,
@@ -1234,6 +1263,12 @@ function notesOf(value: BiancaPart) {
       : []
   }
   return noteGroups.find((group) => group.part === value)?.notes ?? []
+}
+/** Part 2a's note is required once an RTO reaches the Expected MTD of its function, as Submit checks. */
+const rtoNoteRequired = computed(() => !!preview.value?.functions.some((fn) => fn.it_dependencies.some((dep) => dep.rto_reaches_mtd)))
+const noteRequired = (key: NoteKey) => key === 'justification_rto' && rtoNoteRequired.value
+function noteError(key: NoteKey) {
+  return noteRequired(key) && !header[key]?.trim() ? 'Required: an RTO reaches the Expected MTD. Explain why.' : undefined
 }
 /** "1 function", "2 of 3 functions": where you are among the functions. */
 const functionCount = computed(() => {
@@ -1336,21 +1371,14 @@ const people = [
               @click="remove"
             />
           </UTooltip>
+          <!-- One Save for the whole draft, named after the open tab (as on an SCCA). Submit for
+               approval is under the approval template. -->
           <UButton
             icon="i-lucide-save"
-            :label="saved ? 'Save draft' : 'Create draft'"
+            :label="saved ? SAVE_LABELS[tab] ?? 'Save draft' : 'Create draft'"
             :loading="saving"
             :disabled="submitting"
             @click="save()"
-          />
-          <UButton
-            v-if="saved"
-            color="success"
-            icon="i-lucide-send"
-            label="Submit"
-            :disabled="!canSubmit"
-            :loading="submitting"
-            @click="submit"
           />
         </template>
       </div>
@@ -1588,7 +1616,7 @@ const people = [
               />
             </h2>
             <p class="text-xs text-muted">
-              Informasi umum unit kerja / Group
+              General information on the work unit / Group
             </p>
           </template>
           <div class="space-y-5">
@@ -1635,7 +1663,7 @@ const people = [
               Work locations
             </h2>
             <p class="text-xs text-muted">
-              Lokasi kerja utama dan alternatif: building and floor
+              Primary and alternative work locations: building and floor
             </p>
           </template>
           <div class="grid gap-6 sm:grid-cols-2">
@@ -1690,7 +1718,7 @@ const people = [
               />
             </h2>
             <p class="text-xs text-muted">
-              Strategi pemulihan dari Group
+              Recovery strategy from the Group
             </p>
           </template>
           <BiancaField
@@ -2583,14 +2611,66 @@ const people = [
           ? 'Every function in a table, laid out as the sheets of the Excel template: fill them in like a spreadsheet, paste rows from the template, or set a value on many at once.'
           : 'One function at a time, part by part.' }}
       </p>
-      <UTabs
-        v-model="functionsView"
-        :items="viewItems"
-        :content="false"
-        size="xs"
-        aria-label="Fill the business functions in"
-      />
+      <div class="flex items-center gap-3">
+        <UPopover
+          v-if="functionsView === 'table' && part !== 'p4'"
+          v-model:open="guidanceHint"
+          :content="{ side: 'bottom', align: 'end', sideOffset: 4, onOpenAutoFocus: (event: Event) => event.preventDefault() }"
+          arrow
+        >
+          <UButton
+            color="neutral"
+            variant="link"
+            icon="i-lucide-book-open"
+            label="Show Guidance"
+            class="px-0"
+            @click="guidanceHint = false; toggleReference()"
+          />
+          <template #content>
+            <div class="max-w-60 space-y-2 p-3 text-xs">
+              <div class="flex items-start gap-2">
+                <UIcon
+                  name="i-lucide-info"
+                  class="mt-px size-4 shrink-0 text-primary"
+                />
+                <p>You can see the details here: the workbook's guidance for this part.</p>
+              </div>
+              <div class="flex justify-end">
+                <UButton
+                  size="xs"
+                  label="Got it!"
+                  @click="quietHint"
+                />
+              </div>
+            </div>
+          </template>
+        </UPopover>
+        <UTabs
+          v-model="functionsView"
+          :items="viewItems"
+          :content="false"
+          size="xs"
+          aria-label="Fill the business functions in"
+        />
+      </div>
     </div>
+    <USlideover
+      v-if="lookups"
+      v-model:open="tableReferenceOpen"
+      side="right"
+      title="Guidance"
+      :ui="{ content: 'max-w-2xl' }"
+    >
+      <template #content>
+        <div class="h-full overflow-y-auto">
+          <BiancaReference
+            :part="referencePart"
+            :lookups="lookups"
+            @close="referenceOpen = false"
+          />
+        </div>
+      </template>
+    </USlideover>
     <UCard
       v-if="functionsView === 'table' && lookups"
       v-show="tab === 'functions'"
@@ -2621,6 +2701,8 @@ const people = [
               v-for="note in notesOf(shown)"
               :key="note.key"
               :label="note.label"
+              :required="noteRequired(note.key)"
+              :error="noteError(note.key)"
             >
               <BiancaTextarea
                 v-model="header[note.key]"
@@ -2732,12 +2814,13 @@ const people = [
             :key="selected"
             v-model="currentFunction"
             v-model:part="part"
-            v-model:hint="guidanceHint"
+            :hint="guidanceHint && functionsView === 'form'"
             :reference-open="referenceShown"
             :lookups="lookups"
             :preview="preview?.functions[selected] ?? null"
             :disabled="!editable"
             :personnel-total="totalStaff || null"
+            @update:hint="guidanceHint = $event"
             @toggle-reference="toggleReference"
             @quiet-hint="quietHint"
           >
@@ -2758,6 +2841,8 @@ const people = [
                   v-for="note in notesOf(shown)"
                   :key="note.key"
                   :label="note.label"
+                  :required="noteRequired(note.key)"
+                  :error="noteError(note.key)"
                 >
                   <BiancaTextarea
                     v-model="header[note.key]"
@@ -2851,7 +2936,7 @@ const people = [
         leave-to-class="opacity-0"
       >
         <aside
-          v-if="referenceShown"
+          v-if="referenceShown && functionsView === 'form'"
           class="lg:col-span-2 xl:sticky xl:top-4 xl:col-span-1 xl:max-h-[calc(100vh-9.5rem)] xl:overflow-y-auto"
         >
           <BiancaReference
@@ -3079,6 +3164,34 @@ const people = [
         >
           After Submit, each signer approves the BIA in turn (BIANCA > Approval), or returns it to you for changes.
         </p>
+
+        <!-- Submit for approval, as on an SCCA: off, saying why, until the saved draft is complete -->
+        <template v-if="editable && saved?.status === 'draft'">
+          <USeparator />
+          <div class="space-y-2">
+            <p class="text-sm text-muted">
+              Draft. When it is complete, submit it: the sign-off steps approve one by one and each person is emailed when it's their turn.
+            </p>
+            <ul
+              v-if="submitBlockers.length"
+              class="list-disc space-y-1 pl-5 text-sm text-muted"
+            >
+              <li
+                v-for="blocker in submitBlockers"
+                :key="blocker"
+              >
+                {{ blocker }}
+              </li>
+            </ul>
+            <UButton
+              icon="i-lucide-send"
+              label="Submit for approval"
+              :disabled="!canSubmit"
+              :loading="submitting"
+              @click="submit"
+            />
+          </div>
+        </template>
       </div>
     </UCard>
 
