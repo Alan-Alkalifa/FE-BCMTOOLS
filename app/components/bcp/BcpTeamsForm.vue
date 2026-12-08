@@ -56,7 +56,7 @@ const TEAMS = [
         </h2>
         <BcpTemplateRef :part="team.part" />
         <p class="mt-1 text-sm text-muted">
-          Required: {{ hint(team.key) || '—' }}. The lead signs the Proposal for Approval, so pick them from Users.
+          Required: {{ hint(team.key) || '—' }}. The lead signs the Proposal for Approval, so pick them from Users. The list shows only users with BCP access.
         </p>
       </template>
       <BcpPeopleTable
@@ -64,6 +64,7 @@ const TEAMS = [
         :label="team.title"
         :roles="roles(team.key)"
         :disabled="!plan.permissions.can_edit"
+        permission="bcp.access"
       />
     </UCard>
     <UCard>

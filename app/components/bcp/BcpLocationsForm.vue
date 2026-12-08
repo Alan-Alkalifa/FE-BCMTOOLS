@@ -32,11 +32,17 @@ const FIELDS = [
   { key: 'ext', label: 'Ext.' },
   { key: 'fax', label: 'Fax' },
 ] as const
-// D84: the BIA's mode decides what a location needs. Work From Home has no building, so no
+// D88: the BIA's mode decides what a location needs. Work From Home has no building, so no
 // address, map, floor layout or assembly area; Hyspace without a site still needs its building.
 // The mode comes from the saved BCP (the BIA), never from the form.
 const homeOf = (key: 'main' | 'alt') => props.plan.locations?.[key]?.mode === 'work_from_home'
 const hyspaceOf = (key: 'main' | 'alt') => props.plan.locations?.[key]?.mode === 'hyspace'
+// A building the BIA picked from the master stays as the BIA has it: it is changed in the BIA
+// (then Review and sync), so the BCP and the BIA never name two different buildings. A site
+// typed by hand (Hyspace without a site) stays editable. The server keeps the same rule.
+const fromMaster = (key: 'main' | 'alt') => !!props.plan.locations?.[key]?.location_id
+const LOCKED = new Set(['building', 'address'])
+const locked = (key: 'main' | 'alt', field: string) => fromMaster(key) && LOCKED.has(field)
 const altHome = computed(() => homeOf('alt'))
 const mainHome = computed(() => homeOf('main'))
 </script>
@@ -71,6 +77,9 @@ const mainHome = computed(() => homeOf('main'))
           <BcpTemplateRef :part="site.part" />
           <p class="mt-1 text-sm text-muted">
             Building, address and floor come from the BIA{{ plan.bia.ref_no ? ` (${plan.bia.ref_no})` : '' }}; a sync refreshes them.
+            <template v-if="fromMaster(site.key)">
+              The building and address are the BIA's office building: change them in the BIA, then Review and sync.
+            </template>
           </p>
           <p
             v-if="homeOf(site.key)"
@@ -107,6 +116,8 @@ const mainHome = computed(() => homeOf('main'))
               v-model="draft[site.key][field.key]"
               class="w-full"
               maxlength="255"
+              :readonly="locked(site.key, field.key)"
+              :variant="locked(site.key, field.key) ? 'soft' : undefined"
               :aria-label="`${field.label} of the ${site.key === 'main' ? 'main' : 'alternate'} location`"
             />
           </UFormField>

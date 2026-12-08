@@ -268,6 +268,7 @@ export async function mockBcp(page: Page, options: { drafts?: BcpPlanSummary[], 
     if (/\/api\/bcp\/plans\/\d+$/.test(path)) return route.fulfill({ json: plan })
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
-  await mockUserSearch(page, BCP_USERS)
-  return { calls }
+  const users = await mockUserSearch(page, BCP_USERS)
+  // `searches`: the query of every user search, to check what a picker asks for.
+  return { calls, searches: users.log.searches }
 }

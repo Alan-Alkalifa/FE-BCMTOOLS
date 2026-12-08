@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { ALL_PERMISSIONS } from '../fixtures/auth'
-import { BEHIND, ELIGIBLE, bcpPlan, bcpSummary, finalBcpPlan, mockBcp, renewalBcpPlan } from '../fixtures/bcp'
+import { BCP_USER_PERMISSIONS, BEHIND, ELIGIBLE, bcpPlan, bcpSummary, finalBcpPlan, mockBcp, renewalBcpPlan } from '../fixtures/bcp'
 
 test.describe.configure({ timeout: 60000 })
 
@@ -184,6 +184,16 @@ async function pickUser(page: Page, field: string, name: string) {
   await page.getByRole('option', { name: new RegExp(`^${name}`) }).click()
   await expect(page.getByRole('listbox')).toHaveCount(0)
 }
+
+test('the signer picker offers only users with BCP access', async ({ page }) => {
+  const { searches } = await mockBcp(page)
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByRole('heading', { name: 'Sign-off' })).toBeVisible({ timeout: 30000 })
+  await pickUser(page, 'Signer of Approval by: Head of terkait', 'Sari Signer')
+  expect(searches.length).toBeGreaterThan(0)
+  expect(searches.every((query) => query.permission === 'bcp.access')).toBe(true)
+  await expect(page.getByText('Only users with BCP access.').first()).toBeVisible()
+})
 
 test('uploads and removes the supporting document', async ({ page }) => {
   const { calls } = await mockBcp(page)
@@ -432,6 +442,18 @@ test('uploads a lampiran image', async ({ page }) => {
   expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/images/alt_site_map'))).toBe(true)
 })
 
+test('the building and address of an office from the BIA are read-only', async ({ page }) => {
+  await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=locations')
+  const building = page.getByRole('textbox', { name: 'Building of the main location' })
+  await expect(building).toHaveValue('Graha CIMB Niaga', { timeout: 30000 })
+  await expect(building).toHaveAttribute('readonly', '')
+  await expect(page.getByRole('textbox', { name: 'Address of the alternate location' })).toHaveAttribute('readonly', '')
+  // The unit's own details stay editable.
+  await expect(page.getByRole('textbox', { name: 'Floor and room of the main location' })).not.toHaveAttribute('readonly', '')
+  await expect(page.getByText('change them in the BIA, then Review and sync').first()).toBeVisible()
+})
+
 test('a work from home alternate location needs no building, map or floor layout', async ({ page }) => {
   const plan = bcpPlan()
   plan.locations = { ...plan.locations!, alt: { ...plan.locations!.alt, location_id: null, building: '', address: '', floor_room: '', mode: 'work_from_home' } }
@@ -587,4 +609,27 @@ test('the list marks a renewal and the final BCP it renews', async ({ page }) =>
   await final.getByRole('button', { name: /Actions for/ }).click()
   await expect(page.getByRole('menuitem', { name: 'Open renewal BCP-2026-0002' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Start renewal' })).toHaveCount(0)
+})
+
+test('a draft BCP offers a draft PDF preview but no Word yet', async ({ page }) => {
+  await mockBcp(page)
+  await page.goto('/bcp/manage/7')
+  const preview = page.getByRole('link', { name: 'Preview PDF (draft)' })
+  await expect(preview).toBeVisible({ timeout: 30000 })
+  await expect(preview).toHaveAttribute('href', '/api/bcp/plans/7/document.pdf')
+  await expect(page.getByRole('link', { name: 'Download Word' })).toHaveCount(0)
+})
+
+test('a final BCP downloads as Word and PDF', async ({ page }) => {
+  await mockBcp(page, { plan: finalBcpPlan() })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByRole('link', { name: 'Download Word' })).toHaveAttribute('href', '/api/bcp/plans/7/document.docx', { timeout: 30000 })
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toHaveAttribute('href', '/api/bcp/plans/7/document.pdf')
+})
+
+test('the BCP document needs the download permission', async ({ page }) => {
+  await mockBcp(page, { plan: finalBcpPlan(), permissions: BCP_USER_PERMISSIONS.filter((code) => code !== 'bcp.report.download') })
+  await page.goto('/bcp/manage/7')
+  await expect(page.getByRole('link', { name: 'Back' })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('link', { name: /Download (Word|PDF)/ })).toHaveCount(0)
 })
