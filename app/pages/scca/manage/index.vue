@@ -337,9 +337,23 @@ function openRow(_event: Event, row: { original: SccaAssessmentSummary }) {
         <template #updated_at-cell="{ row }">
           {{ formatDateTime(row.original.updated_at) || '—' }}
         </template>
+        <template #empty>
+          <div class="py-10 text-center">
+            <p class="text-sm text-muted">
+              {{ filtered ? 'No drafts match these filters.' : 'You have no drafts. Create an assessment, or start a renewal from a final SCCA in Monitoring.' }}
+            </p>
+            <!-- <UButton
+              v-if="can('scca.create') && !filtered"
+              class="mt-3"
+              to="/scca/manage/new"
+              icon="i-lucide-plus"
+              label="New assessment"
+            /> -->
+          </div>
+        </template>
       </UTable>
 
-      <div
+      <!-- <div
         v-if="data && !data.items.length"
         class="py-10 text-center"
       >
@@ -353,7 +367,7 @@ function openRow(_event: Event, row: { original: SccaAssessmentSummary }) {
           icon="i-lucide-plus"
           label="New assessment"
         />
-      </div>
+      </div> -->
 
       <TablePagination
         v-if="data"

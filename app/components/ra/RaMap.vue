@@ -32,7 +32,7 @@ const props = withDefaults(defineProps<{
   recentre?: boolean
   /** The editable pin's look: a building pin, or a disaster point. */
   pinVariant?: 'location' | 'crisis'
-  /** The crisis point's name, e.g. "Incident point" (default "Disaster point"). */
+  /** The event point's name, e.g. "Incident point" (default "Disaster point"). */
   pinLabel?: string
   /** Zoom with the mouse wheel or trackpad (off by default, so scrolling the page never gets
    *  caught by a map). The + and - buttons and double-click always zoom. */
