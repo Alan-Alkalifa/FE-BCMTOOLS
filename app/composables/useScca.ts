@@ -124,7 +124,9 @@ export interface SccaRef {
   id: number
   ref_no: string | null
   status: SccaStatus
-  /** A draft a signer rejected, not resubmitted yet. */
+  /** A draft a signer rejected: Need revision until a change is saved, then In revision. */
+  revision_state?: SccaRevisionState | null
+  need_revision?: boolean
   in_revision?: boolean
   finalised_at?: string | null
 }
@@ -201,12 +203,23 @@ export interface SccaAssessmentFields {
   dr_business_accepts: boolean | null
   dr_accept_note: string | null
   dr_accepted_by: string | null
-  /** New application: required to submit, and not in the past. */
-  planned_go_live?: string | null
 }
 
 /** An assessment window as the SCCA pages see it (GET /api/scca/windows/current). */
-export type SccaWindow = WindowView
+export interface SccaWindow {
+  id: number
+  key: string
+  name: string
+  reasons: string[]
+  starts_on: string
+  ends_on: string
+  grace_days: number
+  grace_ends_on: string
+  reminder_days: number[]
+  due_by: string | null
+  /** A yearly window: these are this run's dates, and the name ends with its year. */
+  repeat_yearly?: boolean
+}
 
 export interface SccaWindowException {
   id: number
@@ -225,8 +238,15 @@ export interface SccaWindowException {
   active: boolean
 }
 
-export interface SccaReasonWindow extends ReasonWindow {
+export interface SccaReasonWindow {
+  code: string
+  label: string
+  availability: SccaAvailability
   kind: 'annual' | 'change' | 'new' | null
+  /** Can be started today (all year, or a window is open). */
+  open: boolean
+  window: SccaWindow | null
+  next_window: SccaWindow | null
 }
 
 /** What an SCCA started under when its reason is Windows only, or under an exception. */
@@ -268,6 +288,8 @@ export interface SccaApplication {
     id: number
     ref_no: string | null
     status: SccaStatus
+    revision_state?: SccaRevisionState | null
+    need_revision?: boolean
     in_revision?: boolean
     assessment_date: string | null
     due_date: string | null
@@ -280,7 +302,10 @@ export interface SccaAssessment extends SccaAssessmentFields {
   dr_decision: SccaDrDecision | null
   permissions: SccaPermissions
   status: SccaStatus
-  /** A draft a signer rejected, not resubmitted yet: shown as In revision. */
+  /** A draft a signer rejected: Need revision until a change to its content is saved, then In
+   *  revision until it is submitted again (never both). */
+  revision_state?: SccaRevisionState | null
+  need_revision?: boolean
   in_revision?: boolean
   /** Brought in by Administration > SCCA migration, else null. */
   migrated?: {
@@ -341,7 +366,10 @@ export interface SccaAssessmentSummary {
   final_category: SccaCategory | null
   is_complete: boolean
   status: SccaStatus
-  /** A draft a signer rejected, not resubmitted yet: shown as In revision. */
+  /** A draft a signer rejected: Need revision until a change to its content is saved, then In
+   *  revision until it is submitted again (never both). */
+  revision_state?: SccaRevisionState | null
+  need_revision?: boolean
   in_revision?: boolean
   migrated?: boolean
   pending_role: SccaSignoffRole | null

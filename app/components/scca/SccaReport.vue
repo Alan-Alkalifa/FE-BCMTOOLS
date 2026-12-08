@@ -356,6 +356,12 @@ function printReport() {
               <th class="px-3 py-2">
                 System
               </th>
+              <th class="px-3 py-2 whitespace-nowrap">
+                SCCA REF. NO.
+              </th>
+              <th class="px-3 py-2 whitespace-nowrap">
+                Final date
+              </th>
               <th class="px-3 py-2">
                 SCC
               </th>
@@ -377,6 +383,16 @@ function printReport() {
               </td>
               <td class="px-3 py-2">
                 {{ row.system_name }}
+                <span
+                  v-if="row.application_code"
+                  class="text-muted"
+                >({{ row.application_code }})</span>
+              </td>
+              <td class="px-3 py-2 whitespace-nowrap">
+                {{ row.source?.ref_no || '—' }}
+              </td>
+              <td class="px-3 py-2 whitespace-nowrap tabular-nums">
+                {{ row.source?.ref_no && row.source.finalised_at ? formatDate(row.source.finalised_at) : '—' }}
               </td>
               <td class="px-3 py-2">
                 {{ row.criticality_category || '—' }}
