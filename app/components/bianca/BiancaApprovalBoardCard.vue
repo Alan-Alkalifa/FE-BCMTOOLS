@@ -98,7 +98,7 @@ const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(r
         v-if="mode === 'all'"
         class="text-sm text-muted"
       >
-        Administrator view: assign or reassign any pending approval step and approve on behalf without participant restrictions.
+        Administrator view: assign or reassign any pending approval step and approve on behalf, except BIAs you created, coordinate, or alternate.
       </p>
       <p
         v-else

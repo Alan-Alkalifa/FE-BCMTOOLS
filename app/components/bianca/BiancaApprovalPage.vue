@@ -14,7 +14,8 @@ import BiancaReassignDialog from '~/components/bianca/BiancaReassignDialog.vue'
 /**
  * BIANCA Approval, as SCCA's and RA's: my inbox (BIAs whose current sign-off step is mine, with
  * those coming to me later), my history (what I submitted, approved or returned), and for BCM,
- * the BCM board (every BIA in approval; Administrators get full assign/reassign/on-behalf access).
+ * the BCM board (every BIA in approval; Administrators can assign any pending step except on
+ * BIAs they created, coordinate, or alternate).
  */
 const route = useRoute()
 const router = useRouter()
@@ -312,7 +313,7 @@ async function onBehalf(row: BiancaBoardRow) {
 }
 
 function boardActions(row: BiancaBoardRow): DropdownMenuItem[] {
-  const actAllowed = isAdmin.value || row.can_act
+  const actAllowed = row.can_act
   return [
     { label: 'Open', icon: 'i-lucide-folder-open', to: biancaApprovalPath(row.id) },
     { label: 'Send a reminder now', icon: 'i-lucide-bell-ring', onSelect: () => nudge(row) },
