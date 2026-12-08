@@ -328,6 +328,26 @@ const statusMessage = computed(() => {
         label="Activity"
       />
       <UButton
+        v-if="plan && can('bcp.report.download')"
+        :to="bcpDocumentUrl(plan.id, 'pdf')"
+        external
+        download
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-down"
+        :label="plan.status === 'final' ? 'Download PDF' : 'Preview PDF (draft)'"
+      />
+      <UButton
+        v-if="plan?.status === 'final' && can('bcp.report.download')"
+        :to="bcpDocumentUrl(plan.id, 'docx')"
+        external
+        download
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-text"
+        label="Download Word"
+      />
+      <UButton
         :to="BCP_SECTIONS[section].to"
         color="neutral"
         variant="outline"

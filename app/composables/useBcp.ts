@@ -296,6 +296,15 @@ export function bcpManageExportUrl(filters: BcpListQuery) {
   return `/api/bcp/plans/export.xlsx${text ? `?${text}` : ''}`
 }
 
+/**
+ * The BCP document (Template BCP Unit Kerja ver.23). The Word is the signed document, so the
+ * backend gives it for a final BCP only (409 otherwise); the PDF is given at any time, marked
+ * DRAFT until the BCP is final.
+ */
+export function bcpDocumentUrl(planId: number, format: 'docx' | 'pdf') {
+  return `/api/bcp/plans/${planId}/document.${format}`
+}
+
 export function useBcpPlans(query: MaybeRefOrGetter<BcpListQuery>) {
   return useFetch<{ items: BcpPlanSummary[], total: number, page: number, per_page: number }>('/api/bcp/plans', {
     query: computed(() => toValue(query)),
