@@ -86,7 +86,7 @@ const FIELDS = [
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 8–10: maps, floor layout and assembly areas
+          Appendix 8–10: maps, floor layout and assembly areas
         </h2>
         <p class="mt-1 text-sm text-muted">
           PNG or JPEG, 5 MB at most. Saved at once.
@@ -96,7 +96,7 @@ const FIELDS = [
         <BcpImageField
           :plan="plan"
           purpose="alt_site_map"
-          label="Lampiran 8 · Map of the alternate location"
+          label="Appendix 8 · Map of the alternate location"
           required
           @changed="(value) => emit('images', value)"
         />
@@ -104,7 +104,7 @@ const FIELDS = [
           <BcpImageField
             :plan="plan"
             purpose="alt_layout"
-            label="Lampiran 9 · Floor layout of the alternate location"
+            label="Appendix 9 · Floor layout of the alternate location"
             required
             @changed="(value) => emit('images', value)"
           />
@@ -123,7 +123,7 @@ const FIELDS = [
           <BcpImageField
             :plan="plan"
             purpose="assembly_main"
-            label="Lampiran 10 · Assembly area of the main location"
+            label="Appendix 10 · Assembly area of the main location"
             required
             @changed="(value) => emit('images', value)"
           />
@@ -142,7 +142,7 @@ const FIELDS = [
           <BcpImageField
             :plan="plan"
             purpose="assembly_alt"
-            label="Lampiran 10 · Assembly area of the alternate location"
+            label="Appendix 10 · Assembly area of the alternate location"
             @changed="(value) => emit('images', value)"
           />
           <UFormField label="Assembly area note (alternate)">
