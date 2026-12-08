@@ -7,6 +7,7 @@ import type {
   SccaMonitorRef,
   SccaMonitoringFilters,
   SccaMonitoringStatus,
+  SccaOverview,
   SccaRegisterRow,
   SccaRenewalRow,
 } from '~/composables/useSccaWorkflow'
@@ -200,54 +201,55 @@ const bottlenecks = useSccaBottlenecks(paged)
 
 type Tone = 'neutral' | 'warning' | 'error'
 interface OverviewCard { key: string, label: string, hint: string, icon: string, value?: number, to: Record<string, string | undefined>, tone: Tone }
-interface OverviewPanel { key: string, title: string, total?: number, to: Record<string, string | undefined>, cards: OverviewCard[] }
+interface OverviewSection { key: string, title: string, cols: string, cards: OverviewCard[] }
 
-// Four panels like BIA Monitoring: Draft, In approval, Renewal and Final. Each card is the
-// row count of the list it opens, and the Draft cards add up to the Draft total.
-const panels = computed<OverviewPanel[]>(() => {
-  const value = overview.data.value?.cards
+// Grouped like BIA Monitoring: Draft, In approval, Final and In renewal, each a row of cards.
+// Each card is the row count of the list it opens; the Draft cards add up to the drafts.
+// A backend from before the grouped cards sends only the older names: read those where they
+// give the same number, so a card shows "—" rather than NaN.
+const sections = computed<OverviewSection[]>(() => {
+  const value = overview.data.value?.cards as (SccaOverview['cards'] & Record<string, number | undefined>) | undefined
   const register = (status: SccaMonitoringStatus) => ({ tab: 'register', status, bucket: undefined })
   const renewal = (bucketKey: SccaRenewalBucket) => ({ tab: 'renewals', bucket: bucketKey, status: undefined })
+  const waiting = value?.waiting_submission
+    ?? (value?.drafts != null ? value.drafts - (value.need_revision ?? 0) - (value.in_revision ?? 0) : undefined)
   return [
     {
       key: 'draft',
       title: 'Draft',
-      total: value?.drafts,
-      to: register('draft'),
+      cols: 'sm:grid-cols-3',
       cards: [
-        { key: 'waiting_submission', label: 'Waiting for submission', hint: 'Not submitted yet, never rejected', icon: 'i-lucide-file-pen', value: value?.waiting_submission, to: register('waiting_submission'), tone: 'neutral' },
-        { key: 'need_revision', label: 'Need revision', hint: 'Rejected, no change saved since', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
-        { key: 'in_revision', label: 'In revision', hint: 'Rejected, a change was saved since', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: register('in_revision'), tone: 'warning' },
+        { key: 'need_revision', label: 'Need revision', hint: 'Rejected by an approver; no change saved since', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
+        { key: 'in_revision', label: 'In revision', hint: 'Rejected by an approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: register('in_revision'), tone: 'warning' },
+        { key: 'waiting_submission', label: 'Waiting for submission', hint: 'Draft SCCAs not submitted yet', icon: 'i-lucide-file-pen', value: waiting, to: register('waiting_submission'), tone: 'neutral' },
       ],
     },
     {
       key: 'in_approval',
       title: 'In approval',
-      total: value?.in_approval,
-      to: register('in_approval'),
+      cols: 'sm:grid-cols-2',
       cards: [
-        { key: 'in_approval', label: 'In approval', hint: 'SCCAs being signed off', icon: 'i-lucide-hourglass', value: value?.in_approval, to: register('in_approval'), tone: 'neutral' },
-        { key: 'escalated', label: 'Escalated', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.escalated, to: register('escalated'), tone: 'warning' },
-      ],
-    },
-    {
-      key: 'renewal',
-      title: 'Renewal',
-      total: value ? value.overdue + value.due_30 + value.due_90 : undefined,
-      to: { tab: 'renewals', bucket: undefined, status: undefined },
-      cards: [
-        { key: 'overdue', label: 'Overdue', hint: 'Past the renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue, to: renewal('overdue'), tone: 'error' },
-        { key: 'due_30', label: 'Due in 30 days', hint: 'Renewal date within 30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30, to: renewal('due_30'), tone: 'warning' },
-        { key: 'due_90', label: 'Due in 31–90 days', hint: 'Renewal date in 31 to 90 days', icon: 'i-lucide-calendar', value: value?.due_90, to: renewal('due_90'), tone: 'neutral' },
+        { key: 'in_approval', label: 'In approval', hint: 'All SCCAs waiting for sign-off (incl. escalated)', icon: 'i-lucide-hourglass', value: value?.in_approval, to: register('in_approval'), tone: 'warning' },
+        { key: 'escalated', label: 'Escalated', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.escalated ?? value?.stuck_approvals, to: register('escalated'), tone: 'error' },
       ],
     },
     {
       key: 'final',
       title: 'Final',
-      total: value?.active,
-      to: register('final'),
+      // One card: the full width of the row.
+      cols: '',
       cards: [
-        { key: 'active', label: 'Active', hint: 'Applications with a final SCCA', icon: 'i-lucide-shield-check', value: value?.active, to: register('final'), tone: 'neutral' },
+        { key: 'active', label: 'Active', hint: 'Applications with a final SCCA', icon: 'i-lucide-badge-check', value: value?.active ?? value?.applications_assessed, to: register('final'), tone: 'neutral' },
+      ],
+    },
+    {
+      key: 'renewal',
+      title: 'In renewal',
+      cols: 'sm:grid-cols-3',
+      cards: [
+        { key: 'overdue', label: 'Overdue', hint: 'Final SCCA past its renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue ?? value?.overdue_renewals, to: renewal('overdue'), tone: 'error' },
+        { key: 'due_30', label: 'Due in 30 days', hint: 'Renewal date within 0–30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30, to: renewal('due_30'), tone: 'warning' },
+        { key: 'due_90', label: 'Due in 31–90 days', hint: 'Renewal date in 31–90 days', icon: 'i-lucide-calendar', value: value?.due_90, to: renewal('due_90'), tone: 'neutral' },
       ],
     },
   ]
@@ -583,40 +585,31 @@ function pageTo(next: number) {
     >
       <template #overview>
         <div class="mt-4 space-y-6">
-          <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <section
-              v-for="panel in panels"
-              :key="panel.key"
-              class="flex flex-col gap-3 rounded-lg border border-default bg-elevated/30 p-3"
-              :aria-label="`${panel.title}: ${panel.total ?? 'loading'}`"
+          <section
+            v-for="section in sections"
+            :key="section.key"
+            class="space-y-2.5"
+            :aria-label="section.title"
+          >
+            <h2 class="text-xs font-semibold uppercase tracking-wide text-muted">
+              {{ section.title }}
+            </h2>
+            <div
+              class="grid gap-4"
+              :class="section.cols"
             >
-              <div class="flex items-baseline justify-between gap-2 px-1">
-                <h2 class="text-xs font-semibold uppercase tracking-wide text-muted">
-                  {{ panel.title }}
-                </h2>
-                <ULink
-                  :to="cardLink(panel.to)"
-                  class="text-sm font-semibold tabular-nums text-highlighted hover:underline"
-                  :aria-label="`All ${panel.title.toLowerCase()}: ${panel.total ?? 'loading'}`"
-                >
-                  {{ panel.total ?? '—' }}
-                </ULink>
-              </div>
-              <div class="grid gap-3">
-                <KpiCard
-                  v-for="card in panel.cards"
-                  :key="card.key"
-                  :to="cardLink(card.to)"
-                  :label="card.label"
-                  :value="card.value"
-                  :hint="card.hint"
-                  :icon="card.icon"
-                  :tone="card.tone"
-                  compact
-                />
-              </div>
-            </section>
-          </div>
+              <KpiCard
+                v-for="card in section.cards"
+                :key="card.key"
+                :to="cardLink(card.to)"
+                :label="card.label"
+                :value="card.value"
+                :hint="card.hint"
+                :icon="card.icon"
+                :tone="card.tone"
+              />
+            </div>
+          </section>
           <div class="grid gap-4 lg:grid-cols-2">
             <SccaBarChart
               title="Applications by final category"
