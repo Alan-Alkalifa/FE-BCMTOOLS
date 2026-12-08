@@ -247,6 +247,7 @@ function pageLoaded() {
     else window.addEventListener('load', () => resolve(), { once: true })
   })
 }
+// Its Show Guidance has to be on screen: the form's, or the Table view's.
 const hintWanted = () => tab.value === 'functions' && !referenceOpen.value && part.value !== 'p4' && !hintQuiet()
 async function scheduleHint() {
   clearTimeout(hintTimer)
@@ -288,11 +289,20 @@ onMounted(() => {
   }
 })
 watch(functionsView, (value) => {
+  // The hint points at the Show Guidance of the view shown: close it, then show it there.
+  scheduleHint()
   try {
     localStorage.setItem(VIEW_KEY, value)
   } catch {
     // No storage: the choice lasts until the page is left.
   }
+})
+/** The Table view's guidance: the same panel, beside the table in a slideover (the table keeps its width). */
+const tableReferenceOpen = computed({
+  get: () => functionsView.value === 'table' && referenceShown.value,
+  set: (open: boolean) => {
+    referenceOpen.value = open
+  },
 })
 const viewItems = [
   { label: 'Form', value: 'form', icon: 'i-lucide-panels-top-left' },
@@ -1253,6 +1263,12 @@ function notesOf(value: BiancaPart) {
       : []
   }
   return noteGroups.find((group) => group.part === value)?.notes ?? []
+}
+/** Part 2a's note is required once an RTO reaches the Expected MTD of its function, as Submit checks. */
+const rtoNoteRequired = computed(() => !!preview.value?.functions.some((fn) => fn.it_dependencies.some((dep) => dep.rto_reaches_mtd)))
+const noteRequired = (key: NoteKey) => key === 'justification_rto' && rtoNoteRequired.value
+function noteError(key: NoteKey) {
+  return noteRequired(key) && !header[key]?.trim() ? 'Required: an RTO reaches the Expected MTD. Explain why.' : undefined
 }
 /** "1 function", "2 of 3 functions": where you are among the functions. */
 const functionCount = computed(() => {
@@ -2603,14 +2619,66 @@ const people = [
           ? 'Every function in a table, laid out as the sheets of the Excel template: fill them in like a spreadsheet, paste rows from the template, or set a value on many at once.'
           : 'One function at a time, part by part.' }}
       </p>
-      <UTabs
-        v-model="functionsView"
-        :items="viewItems"
-        :content="false"
-        size="xs"
-        aria-label="Fill the business functions in"
-      />
+      <div class="flex items-center gap-3">
+        <UPopover
+          v-if="functionsView === 'table' && part !== 'p4'"
+          v-model:open="guidanceHint"
+          :content="{ side: 'bottom', align: 'end', sideOffset: 4, onOpenAutoFocus: (event: Event) => event.preventDefault() }"
+          arrow
+        >
+          <UButton
+            color="neutral"
+            variant="link"
+            icon="i-lucide-book-open"
+            label="Show Guidance"
+            class="px-0"
+            @click="guidanceHint = false; toggleReference()"
+          />
+          <template #content>
+            <div class="max-w-60 space-y-2 p-3 text-xs">
+              <div class="flex items-start gap-2">
+                <UIcon
+                  name="i-lucide-info"
+                  class="mt-px size-4 shrink-0 text-primary"
+                />
+                <p>You can see the details here: the workbook's guidance for this part.</p>
+              </div>
+              <div class="flex justify-end">
+                <UButton
+                  size="xs"
+                  label="Got it!"
+                  @click="quietHint"
+                />
+              </div>
+            </div>
+          </template>
+        </UPopover>
+        <UTabs
+          v-model="functionsView"
+          :items="viewItems"
+          :content="false"
+          size="xs"
+          aria-label="Fill the business functions in"
+        />
+      </div>
     </div>
+    <USlideover
+      v-if="lookups"
+      v-model:open="tableReferenceOpen"
+      side="right"
+      title="Guidance"
+      :ui="{ content: 'max-w-2xl' }"
+    >
+      <template #content>
+        <div class="h-full overflow-y-auto">
+          <BiancaReference
+            :part="referencePart"
+            :lookups="lookups"
+            @close="referenceOpen = false"
+          />
+        </div>
+      </template>
+    </USlideover>
     <UCard
       v-if="functionsView === 'table' && lookups"
       v-show="tab === 'functions'"
@@ -2641,6 +2709,8 @@ const people = [
               v-for="note in notesOf(shown)"
               :key="note.key"
               :label="note.label"
+              :required="noteRequired(note.key)"
+              :error="noteError(note.key)"
             >
               <BiancaTextarea
                 v-model="header[note.key]"
@@ -2752,12 +2822,13 @@ const people = [
             :key="selected"
             v-model="currentFunction"
             v-model:part="part"
-            v-model:hint="guidanceHint"
+            :hint="guidanceHint && functionsView === 'form'"
             :reference-open="referenceShown"
             :lookups="lookups"
             :preview="preview?.functions[selected] ?? null"
             :disabled="!editable"
             :personnel-total="totalStaff || null"
+            @update:hint="guidanceHint = $event"
             @toggle-reference="toggleReference"
             @quiet-hint="quietHint"
           >
@@ -2778,6 +2849,8 @@ const people = [
                   v-for="note in notesOf(shown)"
                   :key="note.key"
                   :label="note.label"
+                  :required="noteRequired(note.key)"
+                  :error="noteError(note.key)"
                 >
                   <BiancaTextarea
                     v-model="header[note.key]"
@@ -2871,7 +2944,7 @@ const people = [
         leave-to-class="opacity-0"
       >
         <aside
-          v-if="referenceShown"
+          v-if="referenceShown && functionsView === 'form'"
           class="lg:col-span-2 xl:sticky xl:top-4 xl:col-span-1 xl:max-h-[calc(100vh-9.5rem)] xl:overflow-y-auto"
         >
           <BiancaReference
