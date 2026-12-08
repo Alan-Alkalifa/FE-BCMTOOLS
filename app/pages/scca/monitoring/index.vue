@@ -45,7 +45,7 @@ function text(name: string) {
 
 type Period = 'all' | 'year' | '12m' | 'custom'
 
-const MONITORING_STATUSES: readonly SccaMonitoringStatus[] = ['draft', 'in_approval', 'final', 'need_revision', 'in_revision']
+const MONITORING_STATUSES: readonly SccaMonitoringStatus[] = ['draft', 'waiting_submission', 'need_revision', 'in_revision', 'in_approval', 'escalated', 'overdue', 'due_30', 'due_90', 'final']
 
 const filters = computed<SccaMonitoringFilters>(() => {
   const rawStatus = text('status')
@@ -105,27 +105,44 @@ const toDate = computed<CalendarDate | undefined>({
   set: (value) => setQuery({ to: value?.toString() }),
 })
 
+// The categories of the active SCCA configuration (labels and order), as on the record.
+const { data: orgData } = useSccaOrgValues()
+const categoryItems = computed(() =>
+  orgData.value?.categories?.length
+    ? orgData.value.categories.map((item) => ({ label: item.label, value: item.code }))
+    : SCCA_CATEGORIES.map((category) => ({ label: sccaCategory[category].label, value: category })),
+)
 const categories = computed<SccaCategory[]>({
   get: () => (filters.value.category?.split(',').filter((value) => SCCA_CATEGORIES.includes(value as SccaCategory)) ?? []) as SccaCategory[],
   set: (value) => setQuery({ category: value.length ? value.join(',') : undefined }),
 })
-const categoryItems = SCCA_CATEGORIES.map((category) => ({ label: sccaCategory[category].label, value: category }))
 
 const status = computed<SccaMonitoringStatus | 'any'>({
   get: () => filters.value.status ?? 'any',
   set: (value) => setQuery({ status: value === 'any' ? undefined : value }),
 })
-const statusItems = [
-  { label: 'Any state', value: 'any' as const },
-  { label: 'Has a final SCCA', value: 'final' as const },
-  { label: 'Draft open', value: 'draft' as const },
-  { label: 'Need revision', value: 'need_revision' as const },
-  { label: 'In revision', value: 'in_revision' as const },
-  { label: 'In approval', value: 'in_approval' as const },
+// Grouped like the overview panels: Draft, In approval, In renewal and Final.
+const statusItems: { label: string, value: SccaMonitoringStatus | 'any' }[][] = [
+  [{ label: 'Any status', value: 'any' }],
+  [
+    { label: 'Draft: All', value: 'draft' },
+    { label: 'Draft: Waiting for submission', value: 'waiting_submission' },
+    { label: 'Draft: Need revision', value: 'need_revision' },
+    { label: 'Draft: In revision', value: 'in_revision' },
+  ],
+  [
+    { label: 'In approval: All', value: 'in_approval' },
+    { label: 'In approval: Escalated', value: 'escalated' },
+  ],
+  [
+    { label: 'In renewal: Overdue', value: 'overdue' },
+    { label: 'In renewal: Due in 30 days', value: 'due_30' },
+    { label: 'In renewal: Due in 31–90 days', value: 'due_90' },
+  ],
+  [{ label: 'Final: Active', value: 'final' }],
 ]
 
 // The application owner's Directorate / Sub Directorate / Division / Department (HR fields).
-const { data: orgData } = useSccaOrgValues()
 type OrgField = 'directorate' | 'sub_directorate' | 'division' | 'department'
 function orgFilter(field: OrgField) {
   return computed<string>({
@@ -181,26 +198,67 @@ const renewalCards = [
 const register = useSccaRegister(paged)
 const bottlenecks = useSccaBottlenecks(paged)
 
-const cards = computed(() => {
+type Tone = 'neutral' | 'warning' | 'error'
+interface OverviewCard { key: string, label: string, hint: string, icon: string, value?: number, to: Record<string, string | undefined>, tone: Tone }
+interface OverviewPanel { key: string, title: string, total?: number, to: Record<string, string | undefined>, cards: OverviewCard[] }
+
+// Four panels like BIA Monitoring: Draft, In approval, Renewal and Final. Each card is the
+// row count of the list it opens, and the Draft cards add up to the Draft total.
+const panels = computed<OverviewPanel[]>(() => {
   const value = overview.data.value?.cards
+  const register = (status: SccaMonitoringStatus) => ({ tab: 'register', status, bucket: undefined })
+  const renewal = (bucketKey: SccaRenewalBucket) => ({ tab: 'renewals', bucket: bucketKey, status: undefined })
   return [
-    { key: 'applications_assessed', label: 'Applications assessed', hint: 'With a final SCCA', icon: 'i-lucide-shield-check', value: value?.applications_assessed, to: { tab: 'register', status: 'final' }, tone: 'neutral' },
-    { key: 'in_approval', label: 'In approval', hint: 'SCCAs being signed off', icon: 'i-lucide-hourglass', value: value?.in_approval, to: { tab: 'bottlenecks' }, tone: 'neutral' },
-    { key: 'drafts', label: 'Drafts', hint: 'Applications with a draft open', icon: 'i-lucide-file-pen', value: value?.drafts, to: { tab: 'register', status: 'draft' }, tone: 'neutral' },
-    { key: 'need_revision', label: 'Need revision', hint: 'In revision but no change yet', icon: 'i-lucide-undo-2', value: value?.need_revision, to: { tab: 'register', status: 'need_revision' }, tone: 'error' },
-    { key: 'in_revision', label: 'In revision', hint: 'Rejected drafts being revised', icon: 'i-lucide-file-pen-line', value: value?.in_revision, to: { tab: 'register', status: 'in_revision' }, tone: 'warning' },
-    { key: 'overdue_renewals', label: 'Overdue renewals', hint: 'Past the 2-year renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue_renewals, to: { tab: 'renewals' }, tone: 'error' },
-    { key: 'due_in_90_days', label: 'Due in 90 days', hint: 'Renewals coming up', icon: 'i-lucide-calendar-clock', value: value?.due_in_90_days, to: { tab: 'renewals' }, tone: 'warning' },
-    { key: 'stuck_approvals', label: 'Stuck approvals', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.stuck_approvals, to: { tab: 'bottlenecks' }, tone: 'error' },
-  ] as const
+    {
+      key: 'draft',
+      title: 'Draft',
+      total: value?.drafts,
+      to: register('draft'),
+      cards: [
+        { key: 'waiting_submission', label: 'Waiting for submission', hint: 'Not submitted yet, never rejected', icon: 'i-lucide-file-pen', value: value?.waiting_submission, to: register('waiting_submission'), tone: 'neutral' },
+        { key: 'need_revision', label: 'Need revision', hint: 'Rejected, no change saved since', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
+        { key: 'in_revision', label: 'In revision', hint: 'Rejected, a change was saved since', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: register('in_revision'), tone: 'warning' },
+      ],
+    },
+    {
+      key: 'in_approval',
+      title: 'In approval',
+      total: value?.in_approval,
+      to: register('in_approval'),
+      cards: [
+        { key: 'in_approval', label: 'In approval', hint: 'SCCAs being signed off', icon: 'i-lucide-hourglass', value: value?.in_approval, to: register('in_approval'), tone: 'neutral' },
+        { key: 'escalated', label: 'Escalated', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.escalated, to: register('escalated'), tone: 'warning' },
+      ],
+    },
+    {
+      key: 'renewal',
+      title: 'Renewal',
+      total: value ? value.overdue + value.due_30 + value.due_90 : undefined,
+      to: { tab: 'renewals', bucket: undefined, status: undefined },
+      cards: [
+        { key: 'overdue', label: 'Overdue', hint: 'Past the renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue, to: renewal('overdue'), tone: 'error' },
+        { key: 'due_30', label: 'Due in 30 days', hint: 'Renewal date within 30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30, to: renewal('due_30'), tone: 'warning' },
+        { key: 'due_90', label: 'Due in 31–90 days', hint: 'Renewal date in 31 to 90 days', icon: 'i-lucide-calendar', value: value?.due_90, to: renewal('due_90'), tone: 'neutral' },
+      ],
+    },
+    {
+      key: 'final',
+      title: 'Final',
+      total: value?.active,
+      to: register('final'),
+      cards: [
+        { key: 'active', label: 'Active', hint: 'Applications with a final SCCA', icon: 'i-lucide-shield-check', value: value?.active, to: register('final'), tone: 'neutral' },
+      ],
+    },
+  ]
 })
 
-function cardLink(target: Record<string, string>) {
+function cardLink(target: Record<string, string | undefined>) {
   return { query: { ...route.query, ...target, page: undefined, sort: undefined, dir: undefined } }
 }
 
 const categoryBars = computed(() =>
-  (overview.data.value?.by_category ?? []).map((row) => ({ label: sccaCategory[row.category].label, value: row.applications })),
+  (overview.data.value?.by_category ?? []).map((row) => ({ label: row.label ?? sccaCategory[row.category]?.label ?? row.category, value: row.applications })),
 )
 const monthPoints = computed(() =>
   (overview.data.value?.finalised_per_month ?? []).map((row) => ({ month: row.month, value: row.sccas })),
@@ -259,9 +317,9 @@ const renewalColumns = computed<TableColumn<SccaRenewalRow>[]>(() => [
   { id: 'select', header: '' },
   column('application_name', 'Application name', NAME),
   column('application_code', 'Application code', 'min-w-32'),
-  column('directorate', 'Directorate owner', ORG),
-  column('sub_directorate', 'Owner sub-directorate', ORG),
-  column('department', 'Owner department', ORG),
+  column('directorate', 'Directorate', ORG),
+  column('sub_directorate', 'Sub directorate', ORG),
+  column('department', 'Department', ORG),
   column('category', 'Category', 'min-w-28'),
   column('last_final', 'Latest final SCCA ref. no.', REF),
   column('last_final_date', 'Latest final SCCA date', DATE),
@@ -278,9 +336,9 @@ const renewalColumns = computed<TableColumn<SccaRenewalRow>[]>(() => [
 const registerColumns = computed<TableColumn<SccaRegisterRow>[]>(() => [
   column('application_name', 'Application name', NAME),
   column('application_code', 'Application code', 'min-w-32'),
-  column('directorate', 'Directorate owner', ORG),
-  column('sub_directorate', 'Owner sub-directorate', ORG),
-  column('department', 'Owner department', ORG),
+  column('directorate', 'Directorate', ORG),
+  column('sub_directorate', 'Sub directorate', ORG),
+  column('department', 'Department', ORG),
   column('category', 'Category', 'min-w-28'),
   column('latest_final', 'Latest final SCCA ref. no.', REF),
   column('latest_final_date', 'Latest final SCCA date', DATE),
@@ -382,7 +440,28 @@ function renewalActions(row: SccaRenewalRow): DropdownMenuItem[] {
 }
 
 /** The Annual review window bar (only when Annual review is Windows only). */
-const annualWindow = computed(() => windowRenewalBar(renewals.data.value?.window, 'applications'))
+const annualWindow = computed(() => {
+  const info = renewals.data.value?.window
+  if (!info || info.availability !== 'windows') return null
+  if (info.open && info.window) {
+    const window = info.window
+    const cutoff = window.due_by ?? window.ends_on
+    return {
+      color: 'info' as const,
+      icon: 'i-lucide-calendar-check',
+      title: `${info.label} window ${window.name} is open until ${formatDate(window.ends_on)}.`,
+      description: `It covers applications due by ${formatDate(cutoff)}, overdue ones too. Start or generate their annual reviews before it closes${window.grace_days ? `; drafts can be submitted until ${formatDate(window.grace_ends_on)}` : ''}.`,
+    }
+  }
+  return {
+    color: 'warning' as const,
+    icon: 'i-lucide-calendar-x',
+    title: `${info.label} can only be started in an assessment window.`,
+    description: info.next_window
+      ? `The next window, ${info.next_window.name}, opens on ${formatDate(info.next_window.starts_on)} and closes on ${formatDate(info.next_window.ends_on)}. Until then Generate is off, except for applications BCM Admin granted a window exception.`
+      : 'No window is planned. Generate is off, except for applications BCM Admin granted a window exception.',
+  }
+})
 
 function openHistory(row: SccaRegisterRow) {
   historyDialog.open({ row })
@@ -430,8 +509,8 @@ function pageTo(next: number) {
           value-key="value"
           :items="statusItems"
           :search-input="false"
-          class="w-44"
-          aria-label="State"
+          class="w-60"
+          aria-label="Status"
         />
         <USelectMenu
           v-model="categories"
@@ -504,17 +583,39 @@ function pageTo(next: number) {
     >
       <template #overview>
         <div class="mt-4 space-y-6">
-          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
-              v-for="card in cards"
-              :key="card.key"
-              :to="cardLink(card.to)"
-              :label="card.label"
-              :value="card.value"
-              :hint="card.hint"
-              :icon="card.icon"
-              :tone="card.tone"
-            />
+          <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <section
+              v-for="panel in panels"
+              :key="panel.key"
+              class="flex flex-col gap-3 rounded-lg border border-default bg-elevated/30 p-3"
+              :aria-label="`${panel.title}: ${panel.total ?? 'loading'}`"
+            >
+              <div class="flex items-baseline justify-between gap-2 px-1">
+                <h2 class="text-xs font-semibold uppercase tracking-wide text-muted">
+                  {{ panel.title }}
+                </h2>
+                <ULink
+                  :to="cardLink(panel.to)"
+                  class="text-sm font-semibold tabular-nums text-highlighted hover:underline"
+                  :aria-label="`All ${panel.title.toLowerCase()}: ${panel.total ?? 'loading'}`"
+                >
+                  {{ panel.total ?? '—' }}
+                </ULink>
+              </div>
+              <div class="grid gap-3">
+                <KpiCard
+                  v-for="card in panel.cards"
+                  :key="card.key"
+                  :to="cardLink(card.to)"
+                  :label="card.label"
+                  :value="card.value"
+                  :hint="card.hint"
+                  :icon="card.icon"
+                  :tone="card.tone"
+                  compact
+                />
+              </div>
+            </section>
           </div>
           <div class="grid gap-4 lg:grid-cols-2">
             <SccaBarChart

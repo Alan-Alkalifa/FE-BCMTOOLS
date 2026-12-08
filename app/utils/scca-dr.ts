@@ -86,7 +86,8 @@ export const SCCA_DR_BAND_FIELDS: { key: keyof SccaDrBand, label: string }[] = [
   { key: 'backup_tools', label: 'Backup tools' },
 ]
 
-const NO_DR_TYPES = new Set(['', 'none', 'no dr', 'n/a', 'na'])
+/** The Final row's DR capacity when it has no DR (the Final row has no DR type field). */
+const NO_DR_VALUES = new Set(['', 'none', 'no dr', 'n/a', 'na', '0', '0%'])
 
 export function bandLabel(band: Pick<SccaDrBand, 'mtd_from_h' | 'mtd_to_h'>) {
   const from = band.mtd_from_h ?? 0
@@ -179,30 +180,63 @@ function firstNumber(value: string | null | undefined) {
   return match ? Number(match[0]) : null
 }
 
-/** The automatic DR gaps under the Final recovery row. */
-export function drGapMessages(
+/** A placeholder such as "-" or "n/a" is not a justification or a name (the API refuses it at
+ *  Submit too): at least this many letters or digits. */
+export const SCCA_MIN_TEXT = 3
+
+export function sccaMeaningful(text: string | null | undefined) {
+  return (String(text ?? '').match(/[\p{L}\p{N}]/gu) ?? []).length >= SCCA_MIN_TEXT
+}
+
+/** The DR gap with its cause: why the tree proposes DR, and what the Final row says. Same
+ *  wording as the API. */
+export function drNoDrMessage(decision: Pick<SccaDrDecision, 'reason'>, finalDrCapacity: string | null | undefined) {
+  let cause = String(decision.reason ?? '').trim().replace(/\.+$/, '')
+  if (cause.length > 1 && cause[1] === cause[1]!.toLowerCase() && cause[1] !== cause[1]!.toUpperCase()) {
+    cause = cause[0]!.toLowerCase() + cause.slice(1)
+  }
+  const shown = String(finalDrCapacity ?? '').trim()
+  const final = shown ? `is "${shown}"` : 'is empty'
+  const because = cause ? ` because ${cause}` : ''
+  return `DR is proposed by the DR Decision Tree${because}, but the Final DR capacity ${final}. Pick a DR capacity on the Final row, or review the DR answers.`
+}
+
+/** The automatic DR gaps, each under the Final row's field it concerns (DR capacity or RTO).
+ *  Only a proposed DR has any: No alternate process and Yes the business accepts means DR is
+ *  not required. */
+export function drGapItems(
   dr: SccaDrConfig,
   decision: SccaDrDecision | null | undefined,
   finalRto: string | null | undefined,
-  finalDrType: string | null | undefined,
-): string[] {
+  finalDrCapacity: string | null | undefined,
+): { field: 'dr_capacity' | 'rto', message: string }[] {
   if (!decision || decision.status !== 'complete' || decision.outcome !== 'proposed') return []
-  const messages: string[] = []
-  if (NO_DR_TYPES.has(String(finalDrType ?? '').trim().toLowerCase())) {
-    messages.push('DR is proposed by the DR Decision Tree but the Final row has no DR.')
+  const gaps: { field: 'dr_capacity' | 'rto', message: string }[] = []
+  if (NO_DR_VALUES.has(String(finalDrCapacity ?? '').trim().toLowerCase())) {
+    gaps.push({ field: 'dr_capacity', message: drNoDrMessage(decision, finalDrCapacity) })
   }
   const rto = firstNumber(finalRto)
   const limit = (decision.mtd_h ?? 0) * Number(dr.settings.rto_gap_pct ?? 0) / 100
   if (rto != null && limit && rto > limit) {
-    messages.push(`Final RTO ${hours(rto)} is longer than ${Number(dr.settings.rto_gap_pct)}% of the ${decision.category} MTD (${hours(limit)}).`)
+    gaps.push({ field: 'rto', message: `Final RTO ${hours(rto)} is longer than ${Number(dr.settings.rto_gap_pct)}% of the ${decision.category} MTD (${hours(limit)}).` })
   }
   const band = decision.suggested
   if (band && rto != null) {
     const numbers = String(band.target_rto ?? '').match(/\d+(?:\.\d+)?/g)
     const target = numbers ? Number(numbers.at(-1)) : null
     if (target != null && rto > target) {
-      messages.push(`Final RTO ${hours(rto)} is longer than the ${band.suggested_dr} target of ${hours(target)}.`)
+      gaps.push({ field: 'rto', message: `Final RTO ${hours(rto)} is longer than the ${band.suggested_dr} target of ${hours(target)}.` })
     }
   }
-  return messages
+  return gaps
+}
+
+/** The automatic DR gaps under the Final recovery row. */
+export function drGapMessages(
+  dr: SccaDrConfig,
+  decision: SccaDrDecision | null | undefined,
+  finalRto: string | null | undefined,
+  finalDrCapacity: string | null | undefined,
+): string[] {
+  return drGapItems(dr, decision, finalRto, finalDrCapacity).map((gap) => gap.message)
 }
