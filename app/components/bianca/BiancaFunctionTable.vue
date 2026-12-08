@@ -1254,7 +1254,7 @@ defineExpose({ undo, redo })
                     variant="ghost"
                     icon="i-lucide-plus"
                     class="-my-1 shrink-0"
-                    :title="`${addLabel} to ${label(row.fn)} (the template has ${perFunction} a function; the rest go to its More sheet)`"
+                    :title="`${addLabel} to ${label(row.fn)} (the Excel export gives the function a row for each)`"
                     :aria-label="`${addLabel} to ${label(row.fn)}`"
                     @mousedown.stop
                     @click="addRow(row.fn)"

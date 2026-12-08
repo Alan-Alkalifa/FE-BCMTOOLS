@@ -185,7 +185,8 @@ function sideRows(side: Side) {
 }
 /**
  * As many IT systems and upstreams / downstreams as the function has, up to the web's limit
- * (MoM 7 Dec): the Excel template keeps four rows a function, the rest in its "More" sheets.
+ * (MoM 7 Dec): the Excel template has four rows a function, and the export adds rows to a
+ * function's block for the rest (MoM 8 Dec).
  */
 const maxIt = computed(() => props.lookups.max_it_systems ?? 50)
 const maxDeps = computed(() => props.lookups.max_dependency_rows ?? 50)
