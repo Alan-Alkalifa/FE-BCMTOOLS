@@ -8,6 +8,7 @@ import type {
   BiancaHeader,
   BiancaInput,
   BiancaOrg,
+  BiancaOrgPeriod,
   BiancaPerson,
   BiancaPlace,
   BiancaPreview,
@@ -424,6 +425,24 @@ function onOrgPicked(picked: BiancaOrg) {
  * only when the Group has none there. The API applies the same rule when it saves.
  */
 const masterDescription = ref<string | null>(null)
+/**
+ * One BIA a Group a period (MoM 8 Dec): the BIA the picked Group already has, said before anything
+ * is typed (the API refuses the save, the upload and the submit too).
+ */
+const periodTaken = ref<BiancaOrgPeriod | null>(null)
+let periodLookup = 0
+watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group, saved.value?.id, saved.value?.status] as const, async ([directorate, subDirectorate, group, id, status]) => {
+  const request = ++periodLookup
+  let found: BiancaOrgPeriod | null = null
+  if (editable.value && (!id || status === 'draft') && directorate && subDirectorate && group) {
+    try {
+      found = await biancaApi.orgPeriod({ directorate, sub_directorate: subDirectorate, org_group: group }, id)
+    } catch {
+      found = null
+    }
+  }
+  if (request === periodLookup) periodTaken.value = found?.taken ? found : null
+}, { immediate: true })
 let descriptionLookup = 0
 watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group] as const, async (path) => {
   const request = ++descriptionLookup
@@ -1421,6 +1440,15 @@ const people = [
       icon="i-lucide-eye"
       title="Your Group's draft (read only)"
       :description="`${saved.created_by ?? 'Its owner'} is filling it in; you can read it and follow its activity.`"
+    />
+    <UAlert
+      v-if="periodTaken?.taken"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-calendar-x"
+      :title="`One BIA a Group for ${periodTaken.period}`"
+      :description="periodTaken.message ?? undefined"
+      :actions="[{ label: `Open ${periodTaken.taken.ref_no ?? 'that BIA'}`, color: 'warning', variant: 'outline', to: biancaPath(periodTaken.taken.id) }]"
     />
     <UAlert
       v-if="saved?.renewal_of"

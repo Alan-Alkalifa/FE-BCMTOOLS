@@ -277,6 +277,13 @@ export interface BiancaOrg {
   org_group: string | undefined
 }
 
+/** One BIA a Group a period: the BIA the Group already has this period (GET /api/bianca/org-period). */
+export interface BiancaOrgPeriod {
+  period: string
+  taken: { id: number, ref_no: string | null, status: BiancaStatus } | null
+  message: string | null
+}
+
 export interface BiancaOrgOptions {
   directorates: string[]
   sub_directorates: string[]
@@ -386,6 +393,9 @@ export const biancaApi = {
     query: { directorate: directorate || undefined, sub_directorate: subDirectorate || undefined },
   }),
   orgUnit: (org: BiancaOrg) => $fetch<{ description: string | null }>('/api/bianca/org-unit', { query: { ...org } }),
+  orgPeriod: (org: BiancaOrg, assessmentId?: number) => $fetch<BiancaOrgPeriod>('/api/bianca/org-period', {
+    query: { ...org, assessment_id: assessmentId },
+  }),
   mainLocation: (org: BiancaOrg) => $fetch<BiancaMainLocation>('/api/bianca/main-location', { query: { ...org } }),
   people: (q: string, orgGroup?: string) => $fetch<{ items: BiancaPerson[] }>('/api/bianca/people', {
     query: { q: q || undefined, org_group: orgGroup || undefined },
