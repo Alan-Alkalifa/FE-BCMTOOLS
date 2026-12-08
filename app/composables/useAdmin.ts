@@ -1,4 +1,5 @@
 import type { SealPurpose } from '~/utils/seal'
+import { defineStatusScale } from '~/utils/status'
 
 /** Administration API: users, roles and permissions, menus, email settings, audit log. */
 
@@ -499,6 +500,8 @@ export function sccaActivityDetail(row: AuditEvent): string {
     if (detail.request_withdrawn) parts.push('publish request withdrawn')
   }
   if (detail.note) parts.push(`“${detail.note}”`)
+  const failureReason = detail.error ?? detail.reason
+  if (typeof failureReason === 'string' && failureReason) parts.push(`Reason: ${failureReason}`)
   return parts.join(' · ')
 }
 
@@ -720,37 +723,39 @@ export function raActivityDetail(row: AuditEvent): string {
 // --- BIANCA activity (Administration > Audit log > BIANCA activity) -----------------------
 
 export const BIANCA_ACTIVITY: Record<string, { label: string, icon: string, tone: ActivityTone }> = {
-  'created': { label: 'Created', icon: 'i-lucide-file-plus', tone: 'primary' },
-  'updated': { label: 'Edited', icon: 'i-lucide-pencil', tone: 'neutral' },
-  'uploaded': { label: 'Uploaded workbook', icon: 'i-lucide-file-up', tone: 'neutral' },
-  'deleted': { label: 'Deleted BIA', icon: 'i-lucide-trash-2', tone: 'warning' },
-  'attached': { label: 'Attached org structure', icon: 'i-lucide-paperclip', tone: 'neutral' },
-  'detached': { label: 'Removed org structure', icon: 'i-lucide-paperclip', tone: 'neutral' },
-  'comment_added': { label: 'Commented', icon: 'i-lucide-message-square', tone: 'neutral' },
-  'submitted': { label: 'Submitted for approval', icon: 'i-lucide-send', tone: 'info' },
-  'approved': { label: 'Approved', icon: 'i-lucide-circle-check', tone: 'success' },
-  'email_approved': { label: 'Approved (via email)', icon: 'i-lucide-mail-check', tone: 'success' },
-  'rejected': { label: 'Returned for changes', icon: 'i-lucide-undo-2', tone: 'warning' },
-  'email_rejected': { label: 'Returned (via email)', icon: 'i-lucide-undo-2', tone: 'warning' },
-  'finalised': { label: 'Final', icon: 'i-lucide-badge-check', tone: 'success' },
-  'reassigned': { label: 'Step reassigned', icon: 'i-lucide-user-round-cog', tone: 'warning' },
-  'approved_on_behalf': { label: 'Approved on behalf', icon: 'i-lucide-badge-check', tone: 'warning' },
-  'nudged': { label: 'Manual reminder sent', icon: 'i-lucide-bell-ring', tone: 'info' },
-  'approval_nudged': { label: 'Manual reminder sent', icon: 'i-lucide-bell-ring', tone: 'info' },
-  'reminded': { label: 'Automatic reminder sent', icon: 'i-lucide-bell', tone: 'neutral' },
-  'escalated': { label: 'Approval escalated', icon: 'i-lucide-siren', tone: 'error' },
-  'approval_escalated': { label: 'Approval escalated', icon: 'i-lucide-siren', tone: 'error' },
-  'renewal_notice': { label: 'Renewal notice sent', icon: 'i-lucide-calendar-clock', tone: 'neutral' },
-  'renewal_nudged': { label: 'Manual renewal reminder', icon: 'i-lucide-bell-ring', tone: 'info' },
-  'renewal_started': { label: 'Renewal started', icon: 'i-lucide-refresh-cw', tone: 'primary' },
-  'renewal_created': { label: 'Renewal draft created', icon: 'i-lucide-refresh-cw', tone: 'neutral' },
-  'workbook_exported': { label: 'Exported workbook', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
-  'report_downloaded': { label: 'Downloaded PDF report', icon: 'i-lucide-file-down', tone: 'neutral' },
+  'created': { label: 'Created BIA draft', icon: 'i-lucide-file-plus', tone: 'primary' },
+  'updated': { label: 'Updated BIA assessment data', icon: 'i-lucide-pencil', tone: 'neutral' },
+  'uploaded': { label: 'Uploaded BIA Excel workbook', icon: 'i-lucide-file-up', tone: 'neutral' },
+  'deleted': { label: 'Deleted BIA assessment', icon: 'i-lucide-trash-2', tone: 'warning' },
+  'attached': { label: 'Attached organization structure', icon: 'i-lucide-paperclip', tone: 'neutral' },
+  'detached': { label: 'Removed organization structure', icon: 'i-lucide-paperclip', tone: 'neutral' },
+  'comment_added': { label: 'Added review comment', icon: 'i-lucide-message-square', tone: 'neutral' },
+  'submitted': { label: 'Submitted BIA for approval', icon: 'i-lucide-send', tone: 'info' },
+  'approved': { label: 'Approved sign-off step', icon: 'i-lucide-circle-check', tone: 'success' },
+  'email_approved': { label: 'Approved sign-off step via email', icon: 'i-lucide-mail-check', tone: 'success' },
+  'rejected': { label: 'Returned BIA for revision', icon: 'i-lucide-undo-2', tone: 'warning' },
+  'email_rejected': { label: 'Returned BIA for revision via email', icon: 'i-lucide-undo-2', tone: 'warning' },
+  'finalised': { label: 'Completed final BIA approval', icon: 'i-lucide-badge-check', tone: 'success' },
+  'reassigned': { label: 'Reassigned sign-off step', icon: 'i-lucide-user-round-cog', tone: 'warning' },
+  'approved_on_behalf': { label: 'Approved sign-off step on behalf', icon: 'i-lucide-badge-check', tone: 'warning' },
+  'nudged': { label: 'Sent manual sign-off reminder', icon: 'i-lucide-bell-ring', tone: 'info' },
+  'approval_nudged': { label: 'Sent manual sign-off reminder', icon: 'i-lucide-bell-ring', tone: 'info' },
+  'reminded': { label: 'Sent automatic sign-off reminder', icon: 'i-lucide-bell', tone: 'neutral' },
+  'escalated': { label: 'Escalated overdue sign-off', icon: 'i-lucide-siren', tone: 'error' },
+  'approval_escalated': { label: 'Escalated overdue sign-off', icon: 'i-lucide-siren', tone: 'error' },
+  'email_failed': { label: 'Failed to send notification email', icon: 'i-lucide-mail-x', tone: 'error' },
+  'renewal_notice': { label: 'Sent annual renewal notice', icon: 'i-lucide-calendar-clock', tone: 'neutral' },
+  'renewal_nudged': { label: 'Sent manual renewal reminder', icon: 'i-lucide-bell-ring', tone: 'info' },
+  'renewal_started': { label: 'Started annual renewal draft', icon: 'i-lucide-refresh-cw', tone: 'primary' },
+  'renewal_created': { label: 'Created annual renewal draft', icon: 'i-lucide-refresh-cw', tone: 'neutral' },
+  'workbook_exported': { label: 'Exported BIA Excel workbook', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
+  'report_downloaded': { label: 'Downloaded BIA PDF report', icon: 'i-lucide-file-down', tone: 'neutral' },
   'section_exported': { label: 'Exported monitoring section', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
-  'monitoring_exported': { label: 'Exported monitoring', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
-  'settings_updated': { label: 'Reminder settings changed', icon: 'i-lucide-sliders-horizontal', tone: 'neutral' },
-  'bcm_role.create': { label: 'BCM role assigned', icon: 'i-lucide-user-plus', tone: 'primary' },
-  'bcm_role.update': { label: 'BCM role updated', icon: 'i-lucide-user-round-cog', tone: 'neutral' },
+  'monitoring_exported': { label: 'Exported monitoring workbook', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
+  'settings_updated': { label: 'Updated reminder & escalation settings', icon: 'i-lucide-sliders-horizontal', tone: 'neutral' },
+  'email_templates_updated': { label: 'Updated BIA email templates', icon: 'i-lucide-mails', tone: 'neutral' },
+  'bcm_role.create': { label: 'Assigned operational BCM role', icon: 'i-lucide-user-plus', tone: 'primary' },
+  'bcm_role.update': { label: 'Updated operational BCM role', icon: 'i-lucide-user-round-cog', tone: 'neutral' },
 }
 
 export const BIANCA_ACTIVITY_GROUPS = [
@@ -764,6 +769,8 @@ export const BIANCA_ACTIVITY_GROUPS = [
 
 export const BIANCA_ACTIVITY_STATUSES = [
   { label: 'All statuses', value: 'all' },
+  { label: 'Success', value: 'success' },
+  { label: 'Failed', value: 'failed' },
   { label: 'Status changes', value: 'changed' },
   { label: 'Draft', value: 'draft' },
   { label: 'Returned for changes', value: 'returned' },
@@ -784,6 +791,90 @@ const BIANCA_ACTIVITY_STATUS_LABELS: Record<string, string> = {
 function formatBiancaAuditStatus(value: unknown): string {
   const key = String(value)
   return BIANCA_ACTIVITY_STATUS_LABELS[key] ?? key.replaceAll('_', ' ')
+}
+
+export type BiancaAuditOutcomeKey = 'success' | 'failed'
+
+export const biancaAuditOutcome = defineStatusScale<BiancaAuditOutcomeKey>({
+  success: { label: 'Success', color: 'success', icon: 'i-lucide-circle-check' },
+  failed: { label: 'Failed', color: 'error', icon: 'i-lucide-circle-x' },
+})
+
+export function biancaActivityOutcome(row: AuditEvent): BiancaAuditOutcomeKey {
+  const action = row.event.replace(/^bianca\./, '')
+  const detail = (row.detail ?? {}) as Record<string, unknown>
+  if (detail.outcome === 'failed' || detail.failed === true || action === 'email_failed' || action.endsWith('_failed')) {
+    return 'failed'
+  }
+  return 'success'
+}
+
+const BIANCA_TASK_SECTION_NAMES: Record<string, string> = {
+  signoff: 'Sign-off Page',
+  ra: 'Risk Assessment Questionnaire',
+  functions: 'Business Functions',
+  approval: 'Approval Template',
+}
+
+export function biancaActivityTask(row: AuditEvent): string {
+  const action = row.event.replace(/^bianca\./, '')
+  const detail = (row.detail ?? {}) as Record<string, unknown>
+  const role = typeof detail.role === 'string' && detail.role ? formatBiancaRole(detail.role) : null
+
+  if (action === 'created') return 'BIA Assessment Creation'
+  if (action === 'uploaded') return 'BIA Workbook Import'
+  if (action === 'updated') {
+    if (Array.isArray(detail.sections) && detail.sections.length === 1) {
+      const sec = String(detail.sections[0])
+      return `BIA Assessment Update — ${BIANCA_TASK_SECTION_NAMES[sec] ?? sec}`
+    }
+    return 'BIA Assessment Update'
+  }
+  if (action === 'deleted') return 'BIA Assessment Deletion'
+  if (action === 'attached' || action === 'detached') return 'Organization Structure Attachment'
+  if (action === 'comment_added') {
+    if (typeof detail.tab === 'string' && detail.tab) {
+      return `Assessment Review Commentary — ${BIANCA_TASK_SECTION_NAMES[detail.tab] ?? formatBiancaRole(detail.tab)}`
+    }
+    return role ? `Assessment Review Commentary — ${role}` : 'Assessment Review Commentary'
+  }
+  if (action === 'submitted') return 'Sign-off Workflow Submission'
+  if (action === 'finalised') return 'Final Approval Completion'
+  if (action === 'approved' || action === 'email_approved') {
+    return role ? `Approval Sign-off — ${role}` : 'Approval Sign-off Review'
+  }
+  if (action === 'rejected' || action === 'email_rejected') {
+    return role ? `Revision Return Review — ${role}` : 'Revision Return Review'
+  }
+  if (action === 'reassigned') {
+    return role ? `Signer Reassignment — ${role}` : 'Signer Reassignment'
+  }
+  if (action === 'approved_on_behalf') {
+    return role ? `On-Behalf Approval — ${role}` : 'On-Behalf Approval'
+  }
+  if (action === 'nudged' || action === 'approval_nudged') {
+    return role ? `Manual Approval Reminder — ${role}` : 'Manual Approval Reminder'
+  }
+  if (action === 'reminded') {
+    return role ? `Scheduled Approval Reminder — ${role}` : 'Scheduled Approval Reminder'
+  }
+  if (action === 'escalation_notice' || action === 'escalated' || action === 'approval_escalated') {
+    return role ? `Approval Escalation Notice — ${role}` : 'Approval Escalation Notice'
+  }
+  if (action === 'email_failed') {
+    return role ? `Email Notification Delivery — ${role}` : 'Email Notification Delivery'
+  }
+  if (action === 'renewal_notice') return 'Annual Review Notice Delivery'
+  if (action === 'renewal_nudged') return 'Manual Annual Renewal Reminder'
+  if (action === 'renewal_started' || action === 'renewal_created') return 'Annual BIA Renewal Initiation'
+  if (action === 'workbook_exported') return 'BIA Workbook Export'
+  if (action === 'report_downloaded') return 'BIA PDF Report Generation'
+  if (action === 'section_exported') return 'Monitoring Section Export'
+  if (action === 'monitoring_exported') return 'Monitoring Register Export'
+  if (action === 'settings_updated') return 'Reminder & Escalation Configuration'
+  if (action === 'email_templates_updated') return 'Email Template Configuration'
+  if (action.startsWith('bcm_role.')) return 'Operational BCM Role Management'
+  return 'BIA Assessment Activity'
 }
 
 export function biancaActivity(event: string) {
@@ -836,6 +927,9 @@ export function biancaActivityRecord(row: AuditEvent): { label: string, ref: str
   if (row.event.startsWith('bianca.settings')) {
     return { label: 'BIANCA reminder settings', ref: null, to: '/admin/bianca-config?tab=reminders' }
   }
+  if (row.event === 'bianca.email_templates_updated') {
+    return { label: 'BIANCA email templates', ref: null, to: '/admin/bianca-config?tab=email-templates' }
+  }
   if (row.event.startsWith('bianca.bcm_role')) {
     return { label: 'Operational BCM roles', ref: null, to: '/admin/master-data/bcm-roles' }
   }
@@ -845,7 +939,19 @@ export function biancaActivityRecord(row: AuditEvent): { label: string, ref: str
   return { label: orgGroup ?? 'BIANCA', ref, to: null }
 }
 
-export function biancaActivityDetail(row: AuditEvent): string {
+export function biancaActivityFailureReason(row: AuditEvent): string | null {
+  const detail = (row.detail ?? {}) as Record<string, unknown>
+  for (const key of ['error', 'reason', 'last_error', 'message'] as const) {
+    const val = detail[key]
+    if (typeof val === 'string' && val.trim()) return val.trim()
+  }
+  if (biancaActivityOutcome(row) === 'failed') {
+    return 'Action failed without a specific error detail.'
+  }
+  return null
+}
+
+export function biancaActivityDetail(row: AuditEvent, options?: { includeFailure?: boolean }): string {
   const detail = (row.detail ?? {}) as Record<string, unknown>
   const action = row.event.replace(/^bianca\./, '')
   const parts: string[] = []
@@ -855,17 +961,20 @@ export function biancaActivityDetail(row: AuditEvent): string {
     parts.push(`Status: ${formatBiancaAuditStatus(detail.status_to)}`)
   }
   if (Array.isArray(detail.sections) && detail.sections.length) {
-    parts.push(`Changed ${detail.sections.map((s) => BIANCA_SECTION_NAMES[String(s)] ?? String(s)).join(', ')}`)
+    parts.push(`Sections changed: ${detail.sections.map((s) => BIANCA_SECTION_NAMES[String(s)] ?? String(s)).join(', ')}`)
   }
-  if (detail.category_from && detail.category_to) parts.push(`Category ${detail.category_from} → ${detail.category_to}`)
-  else if (detail.category_to) parts.push(`Category ${detail.category_to}`)
-  if (typeof detail.role === 'string' && detail.role) parts.push(formatBiancaRole(detail.role))
+  if (detail.category_from && detail.category_to) parts.push(`Risk category: ${detail.category_from} → ${detail.category_to}`)
+  else if (detail.category_to) parts.push(`Risk category: ${detail.category_to}`)
+  if (typeof detail.role === 'string' && detail.role) {
+    const roleLabel = formatBiancaRole(detail.role)
+    parts.push(action === 'submitted' ? `Next signer: ${roleLabel}` : `Step: ${roleLabel}`)
+  }
   if (action === 'reassigned' && (detail.from_name || detail.to_name)) {
-    parts.push(`${detail.from_name ?? '—'} → ${detail.to_name ?? '—'}`)
+    parts.push(`Signer changed: ${detail.from_name ?? '—'} → ${detail.to_name ?? '—'}`)
   } else if (detail.to_name) {
-    parts.push(`To ${detail.to_name}`)
+    parts.push(`Sent to ${detail.to_name}`)
   }
-  if (detail.approver) parts.push(`For ${detail.approver}`)
+  if (detail.approver) parts.push(`On behalf of ${detail.approver}`)
   if (detail.attachment_name) parts.push(`Evidence: ${detail.attachment_name}`)
   if (detail.filename) parts.push(String(detail.filename))
   if (detail.section) parts.push(`Section: ${BIANCA_SECTION_NAMES[String(detail.section)] ?? String(detail.section)}`)
@@ -876,11 +985,15 @@ export function biancaActivityDetail(row: AuditEvent): string {
   if (typeof detail.days_left === 'number') {
     parts.push(detail.days_left < 0 ? `${-detail.days_left} days overdue` : `${detail.days_left} days left`)
   } else if (detail.kind === 'overdue') {
-    parts.push('Overdue')
+    parts.push('Overdue annual review')
   }
   if (typeof detail.renewal_date === 'string' && detail.renewal_date) parts.push(`Due ${detail.renewal_date}`)
   if (detail.via === 'email' && !action.startsWith('email_')) parts.push('Via email')
   if (detail.note) parts.push(`“${detail.note}”`)
+  if (options?.includeFailure !== false) {
+    const failureReason = biancaActivityFailureReason(row)
+    if (failureReason) parts.push(`Reason: ${failureReason}`)
+  }
   return parts.join(' · ')
 }
 

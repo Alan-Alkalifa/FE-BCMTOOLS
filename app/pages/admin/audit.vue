@@ -173,10 +173,12 @@ const raColumns: TableColumn<AuditEvent>[] = [
   { accessorKey: 'actor', header: 'By' },
 ]
 const biancaColumns: TableColumn<AuditEvent>[] = [
-  { accessorKey: 'created_at', header: 'When' },
-  { id: 'record', header: 'BIA / Record' },
-  { accessorKey: 'event', header: 'Action' },
-  { accessorKey: 'actor', header: 'By' },
+  { accessorKey: 'created_at', header: 'Created at', meta: { class: { th: 'w-44', td: 'w-44 whitespace-nowrap tabular-nums text-xs text-muted' } } },
+  { id: 'record', header: 'BIA / Record', meta: { class: { th: 'w-56', td: 'w-56' } } },
+  { id: 'task', header: 'Task', meta: { class: { th: 'w-60', td: 'w-60' } } },
+  { accessorKey: 'event', header: 'Activity', meta: { class: { th: 'min-w-64', td: 'min-w-64' } } },
+  { id: 'status', header: 'Status', meta: { class: { th: 'w-28 text-center', td: 'w-28 text-center' } } },
+  { accessorKey: 'actor', header: 'Name', meta: { class: { th: 'w-44', td: 'w-44' } } },
 ]
 const bcpColumns: TableColumn<AuditEvent>[] = [
   { accessorKey: 'created_at', header: 'When' },
@@ -640,6 +642,7 @@ const tabs = [
                 download
                 color="neutral"
                 variant="outline"
+                size="sm"
                 icon="i-lucide-file-spreadsheet"
                 label="Export Excel"
               />
@@ -649,6 +652,7 @@ const tabs = [
                 download
                 color="neutral"
                 variant="outline"
+                size="sm"
                 icon="i-lucide-file-down"
                 label="Download PDF"
               />
@@ -658,10 +662,10 @@ const tabs = [
             :data="bianca.data.value?.items ?? []"
             :columns="biancaColumns"
             :loading="bianca.status.value === 'pending'"
-            :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+            :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top py-3' }"
           >
             <template #created_at-cell="{ row }">
-              <span class="whitespace-nowrap">{{ formatDateTime(row.original.created_at) }}</span>
+              <span>{{ formatDateTime(row.original.created_at) }}</span>
             </template>
             <template #record-cell="{ row }">
               <ULink
@@ -680,38 +684,59 @@ const tabs = [
                 class="font-mono text-xs text-muted"
               >{{ biancaActivityRecord(row.original).ref }}</span>
             </template>
+            <template #task-cell="{ row }">
+              <span class="text-xs font-semibold leading-5 text-default">{{ biancaActivityTask(row.original) }}</span>
+            </template>
             <template #event-cell="{ row }">
-              <p class="flex items-center gap-1.5 font-medium text-highlighted">
+              <p class="flex flex-wrap items-center gap-1.5 text-sm font-medium leading-5 text-highlighted">
                 <UIcon
                   :name="biancaActivity(row.original.event).icon"
                   class="size-4 shrink-0"
                   :class="TONE_CLASS[biancaActivity(row.original.event).tone]"
                 />
-                {{ biancaActivity(row.original.event).label }}
-                <UBadge
+                <span>{{ biancaActivity(row.original.event).label }}</span>
+                <span
                   v-if="row.original.detail?.backfilled"
-                  label="Earlier history"
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                />
+                  class="text-xs font-normal text-muted"
+                >· Earlier history</span>
               </p>
               <p
-                v-if="biancaActivityDetail(row.original)"
-                class="mt-0.5 max-w-xl text-xs text-muted"
+                v-if="biancaActivityDetail(row.original, { includeFailure: false })"
+                class="mt-1 border-s-2 border-default ps-2.5 text-xs leading-relaxed text-muted"
               >
-                {{ biancaActivityDetail(row.original) }}
+                {{ biancaActivityDetail(row.original, { includeFailure: false }) }}
+              </p>
+              <p
+                v-if="biancaActivityFailureReason(row.original)"
+                class="mt-1.5 flex items-start gap-1.5 rounded-e border-s-2 border-error bg-error/5 px-2.5 py-1 text-xs leading-relaxed text-error"
+              >
+                <UIcon
+                  name="i-lucide-circle-alert"
+                  class="mt-0.5 size-3.5 shrink-0"
+                />
+                <span><strong class="font-semibold">Reason:</strong> {{ biancaActivityFailureReason(row.original) }}</span>
               </p>
             </template>
+            <template #status-cell="{ row }">
+              <StatusBadge
+                :scale="biancaAuditOutcome"
+                :value="biancaActivityOutcome(row.original)"
+                size="sm"
+                class="w-[5.25rem] justify-center font-medium"
+              />
+            </template>
             <template #actor-cell="{ row }">
-              <span v-if="row.original.actor">{{ row.original.actor }}</span>
               <span
-                v-else-if="['bianca.reminded', 'bianca.escalated', 'bianca.approval_escalated', 'bianca.renewal_notice'].includes(row.original.event)"
-                class="text-muted"
+                v-if="row.original.actor"
+                class="text-xs font-medium text-highlighted"
+              >{{ row.original.actor }}</span>
+              <span
+                v-else-if="['bianca.reminded', 'bianca.escalated', 'bianca.approval_escalated', 'bianca.renewal_notice', 'bianca.email_failed'].includes(row.original.event)"
+                class="text-xs text-muted"
               >BCM Tools</span>
               <span
                 v-else
-                class="text-muted"
+                class="text-xs text-muted"
               >{{ row.original.username || '—' }}</span>
             </template>
             <template #empty>

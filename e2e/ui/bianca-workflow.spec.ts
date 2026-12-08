@@ -1380,10 +1380,27 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
               ip: '127.0.0.1',
               created_at: '2026-11-27T04:00:00Z',
             },
+            {
+              id: 898,
+              event: 'bianca.email_failed',
+              username: 'gh@cimbniaga.co.id',
+              actor: null,
+              target_type: 'bianca_assessments',
+              target_id: 4,
+              detail: {
+                ref_no: 'BIA-2026-0002',
+                org_group: 'Digital Channels Group',
+                role: 'group_head',
+                outcome: 'failed',
+                error: 'SMTP server rejected connection',
+              },
+              ip: null,
+              created_at: '2026-11-27T03:00:00Z',
+            },
           ],
           page: 1,
           per_page: 20,
-          total: 1,
+          total: 2,
           pages: 1,
         },
       })
@@ -1433,10 +1450,30 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
         ip: '127.0.0.1',
         created_at: '2026-11-27T02:00:00Z',
       },
+      {
+        id: 899,
+        event: 'bianca.attached',
+        username: 'alan@cimbniaga.co.id',
+        actor: 'Alan Coordinator',
+        target_type: 'bianca_assessments',
+        target_id: 4,
+        detail: {
+          ref_no: 'BIA-2026-0002',
+          org_group: 'Digital Channels Group',
+          status: 'draft',
+          filename: 'org-chart.png',
+          outcome: 'failed',
+          error: 'Use a file of 10 MB or less.',
+        },
+        ip: '127.0.0.1',
+        created_at: '2026-11-27T01:00:00Z',
+      },
     ]
     const items = statusParam === 'changed'
       ? allItems.filter((row) => 'status_to' in row.detail)
-      : allItems
+      : statusParam === 'failed'
+        ? allItems.filter((row) => row.detail.outcome === 'failed')
+        : allItems
     return route.fulfill({
       json: {
         items,
@@ -1453,9 +1490,14 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
   await expect(page.locator('#main-content').getByRole('link', { name: 'Audit log' })).toHaveCount(0)
 
   await page.getByRole('tab', { name: /Activity history/ }).click()
-  await expect(page.getByText('Approved (via email)')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText('Group Head · “Verified from email”')).toBeVisible()
-  await expect(page.getByText('Status Draft → In approval · Group Head')).toBeVisible()
+  const historyTable = page.getByRole('table')
+  await expect(historyTable.getByText('Approved sign-off step via email')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('button', { name: 'Steps', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveCount(0)
+  await expect(historyTable.getByText('Approval Sign-off — Group Head').first()).toBeVisible()
+  await expect(historyTable.getByText('Step: Group Head · “Verified from email”')).toBeVisible()
+  await expect(historyTable.getByText('Status Draft → In approval · Next signer: Group Head')).toBeVisible()
+  await expect(historyTable.getByText('Reason: Use a file of 10 MB or less.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
     'href',
     '/api/bianca/monitoring/assessments/4/activity.xlsx',
@@ -1464,13 +1506,25 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
     'href',
     '/api/bianca/monitoring/assessments/4/activity.pdf',
   )
-  await page.getByRole('button', { name: 'Table', exact: true }).click()
-  await expect(page.locator('table').getByText('Approved (via email)')).toBeVisible()
+  for (const col of ['Created at', 'Task', 'Activity', 'Status', 'Name']) {
+    await expect(historyTable.getByRole('columnheader', { name: col, exact: true })).toBeVisible()
+  }
+  await expect(historyTable.getByRole('columnheader', { name: 'When', exact: true })).toHaveCount(0)
+  await expect(historyTable.getByRole('columnheader', { name: 'By', exact: true })).toHaveCount(0)
+  await expect(historyTable.getByText('Approved sign-off step via email')).toBeVisible()
+  await expect(historyTable.getByText('Success').first()).toBeVisible()
+  await expect(historyTable.getByText('Failed').first()).toBeVisible()
+
+  await page.getByLabel('Activity status').click()
+  await page.getByRole('option', { name: 'Failed', exact: true }).click()
+  await expect(historyTable.getByText('Attached organization structure')).toBeVisible()
+  await expect(historyTable.getByText('Approved sign-off step via email')).toHaveCount(0)
 
   await page.getByLabel('Activity status').click()
   await page.getByRole('option', { name: 'Status changes' }).click()
-  await expect(page.locator('table').getByText('Submitted for approval')).toBeVisible()
-  await expect(page.locator('table').getByText('Approved (via email)')).toHaveCount(0)
+  await expect(historyTable.getByText('Submitted BIA for approval')).toBeVisible()
+  await expect(historyTable.getByText('Sign-off Workflow Submission')).toBeVisible()
+  await expect(historyTable.getByText('Approved sign-off step via email')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Download PDF' })).toHaveAttribute(
     'href',
     '/api/bianca/monitoring/assessments/4/activity.pdf?status=changed',
@@ -1479,7 +1533,15 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
   await page.goto('/admin/audit?tab=bianca&assessment=4')
   const biancaPanel = page.getByRole('tabpanel', { name: 'BIANCA activity' })
   await expect(biancaPanel.getByText('BIA-2026-0002 · Digital Channels Group')).toBeVisible({ timeout: 30_000 })
-  await expect(biancaPanel.getByText('Approved (via email)')).toBeVisible()
+  for (const col of ['Created at', 'BIA / Record', 'Task', 'Activity', 'Status', 'Name']) {
+    await expect(biancaPanel.getByRole('columnheader', { name: col, exact: true })).toBeVisible()
+  }
+  await expect(biancaPanel.getByText('Approved sign-off step via email')).toBeVisible()
+  await expect(biancaPanel.getByText('Approval Sign-off — Group Head').first()).toBeVisible()
+  await expect(biancaPanel.getByText('Email Notification Delivery — Group Head').first()).toBeVisible()
+  await expect(biancaPanel.getByText('Success').first()).toBeVisible()
+  await expect(biancaPanel.getByText('Failed').first()).toBeVisible()
+  await expect(biancaPanel.getByText('Reason: SMTP server rejected connection')).toBeVisible()
   await expect(biancaPanel.getByLabel('BIANCA activity status')).toBeVisible()
   await expect(biancaPanel.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
     'href',

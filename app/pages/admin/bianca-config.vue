@@ -39,6 +39,7 @@ const sections = computed(() => [
   ...(can('bianca.approval.manage')
     ? [{ label: 'Reminders and escalation', value: 'reminders', icon: 'i-lucide-bell-ring' }]
     : []),
+  { label: 'Email templates', value: 'email-templates', icon: 'i-lucide-mails' },
   { label: 'Changes', value: 'changes', icon: 'i-lucide-git-compare' },
 ])
 // Each section is also a submenu of Administration > BIA configuration (/admin/bianca-config?tab=…).
@@ -311,6 +312,10 @@ async function action(operation: 'request-publish' | 'withdraw' | 'publish' | 'd
         <template #content="{ item }">
           <AdminBiancaConfigReminders
             v-if="item.value === 'reminders'"
+            class="mt-4"
+          />
+          <AdminBiancaConfigEmailTemplates
+            v-else-if="item.value === 'email-templates'"
             class="mt-4"
           />
           <UForm

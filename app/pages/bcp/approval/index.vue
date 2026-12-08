@@ -410,7 +410,7 @@ async function nudgeRow(row: BcpBoardRow) {
 }
 
 function boardActions(row: BcpBoardRow): DropdownMenuItem[] {
-  const actAllowed = isAdmin.value || row.can_act
+  const actAllowed = row.can_act
   const nudgeAllowed = isAdmin.value || row.can_nudge || row.can_act
   return [
     { label: 'Open', icon: 'i-lucide-folder-open', onSelect: () => navigateTo(bcpPath('approval', row.id)) },
@@ -926,7 +926,7 @@ const tabs = computed(() => [
           </ListFilterBar>
           <div class="border-b border-default px-4 py-2 text-xs text-muted">
             <p v-if="isAdmin">
-              Administrator view: assign or reassign any pending approval step and approve on behalf without participant restrictions.
+              Administrator view: assign or reassign any pending approval step and approve on behalf, except BCPs you created, coordinate, or alternate.
             </p>
             <p v-else>
               Reminder and escalation thresholds ({{ thresholds.reminder_days }}d reminder / {{ thresholds.escalation_days }}d escalation) follow
@@ -1081,7 +1081,7 @@ const tabs = computed(() => [
                 Submitted by {{ row.original.submitted_by }}
               </p>
               <p
-                v-if="!isAdmin && !row.original.can_act"
+                v-if="!row.original.can_act"
                 class="text-xs text-muted"
               >
                 {{ row.original.can_nudge ? 'Your own BCP: reminders only' : 'Your own BCP: view only' }}

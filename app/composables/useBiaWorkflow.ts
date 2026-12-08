@@ -786,6 +786,61 @@ export const biancaSettingsApi = {
     $fetch<BiancaRunRemindersResult>('/api/bianca/settings/run-reminders', { method: 'POST' }),
 }
 
+export interface BiancaEmailTemplateEntry {
+  subject: string
+  heading: string
+  body: string
+  fields: string[]
+}
+
+export interface BiancaEmailTemplateVariable {
+  key: string
+  token: string
+  label: string
+  sample: string
+}
+
+export interface BiancaEmailTemplateSpec {
+  key: string
+  category: string
+  label: string
+  description: string
+  default_subject: string
+  default_heading: string
+  default_body: string
+  default_fields: string[]
+  has_email_actions: boolean
+  variables: BiancaEmailTemplateVariable[]
+}
+
+export interface BiancaEmailFieldOption {
+  key: string
+  label: string
+  sample: string
+}
+
+export interface BiancaEmailTemplatesConfig {
+  templates: Record<string, BiancaEmailTemplateEntry>
+  catalog: BiancaEmailTemplateSpec[]
+  fields: BiancaEmailFieldOption[]
+  updated_at?: string | null
+  updated_by?: string | null
+}
+
+export const biancaEmailTemplatesApi = {
+  get: () => $fetch<BiancaEmailTemplatesConfig>('/api/bianca/email-templates'),
+  save: (templates: Record<string, BiancaEmailTemplateEntry>) =>
+    $fetch<BiancaEmailTemplatesConfig>('/api/bianca/email-templates', {
+      method: 'PUT',
+      body: { templates },
+    }),
+  preview: (body: { key: string, subject: string, heading?: string, body: string, fields: string[], show_actions?: boolean }) =>
+    $fetch<{ subject: string, heading: string, has_email_actions: boolean, html: string }>('/api/bianca/email-templates/preview', {
+      method: 'POST',
+      body,
+    }),
+}
+
 export interface BiaManualRemindResult {
   reminded: { id: number, ref_no: string | null, group: string, signer?: string, coordinator?: string, reminders_sent?: number, sent?: boolean }[]
   skipped: { id: number, ref_no: string | null, group?: string, reason: string }[]
