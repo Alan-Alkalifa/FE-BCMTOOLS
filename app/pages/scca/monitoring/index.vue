@@ -672,7 +672,7 @@ function pageTo(next: number) {
                 @click="generate(selectedRows)"
               />
               <UButton
-                :to="sccaExportUrl('renewals', filters)"
+                :to="sccaExportUrl('renewals', filters, { ...sortQuery, bucket })"
                 external
                 download
                 color="neutral"
@@ -803,7 +803,7 @@ function pageTo(next: number) {
               >—</span>
             </template>
             <template #renewal_step-cell="{ row }">
-              <span v-if="row.original.renewal?.pending_step">{{ signoffRoleLabel(row.original.renewal.pending_role, true) }}</span>
+              <span v-if="row.original.renewal?.pending_step">{{ signoffRoleLabel(row.original.renewal.pending_role) }}</span>
               <span
                 v-else
                 class="text-muted"
@@ -836,7 +836,7 @@ function pageTo(next: number) {
               {{ register.data.value?.total ?? 0 }} applications
             </p>
             <UButton
-              :to="sccaExportUrl('register', filters)"
+              :to="sccaExportUrl('register', filters, sortQuery)"
               external
               download
               color="neutral"
@@ -930,7 +930,7 @@ function pageTo(next: number) {
               >—</span>
             </template>
             <template #current_step-cell="{ row }">
-              <span v-if="row.original.open?.pending_step">{{ signoffRoleLabel(row.original.open.pending_role, true) }}</span>
+              <span v-if="row.original.open?.pending_step">{{ signoffRoleLabel(row.original.open.pending_role) }}</span>
               <span
                 v-else
                 class="text-muted"
@@ -999,7 +999,7 @@ function pageTo(next: number) {
                 </template>
               </p>
               <UButton
-                :to="sccaExportUrl('bottlenecks', filters)"
+                :to="sccaExportUrl('bottlenecks', filters, sortQuery)"
                 external
                 download
                 color="neutral"
@@ -1032,7 +1032,7 @@ function pageTo(next: number) {
                 <span class="font-mono text-xs">{{ row.original.ref_no || '—' }}</span>
               </template>
               <template #step_title-cell="{ row }">
-                {{ signoffRoleLabel(row.original.step, true) }}
+                {{ signoffRoleLabel(row.original.step) }}
               </template>
               <template #approver-cell="{ row }">
                 {{ row.original.approver || '—' }}
