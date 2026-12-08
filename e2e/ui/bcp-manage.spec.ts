@@ -67,7 +67,7 @@ test('BCM Admin starts a BCP of any Group with bcp.manage_all only', async ({ pa
 })
 
 test('the steps of a draft show the order of work and open their tab', async ({ page }) => {
-  await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.'], locations: [], recovery: [], teams: ['Enter the director of the unit (Lampiran 5).'], staff: [], contacts: [], readiness: [], document: [] } }) })
+  await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.'], locations: [], recovery: [], teams: ['Enter the director of the unit (Appendix 5).'], staff: [], contacts: [], readiness: [], document: [] } }) })
   await page.goto('/bcp/manage/7')
   const guide = page.getByRole('list', { name: 'Steps to complete this BCP' })
   await expect(page.getByRole('heading', { name: 'How to complete this BCP' })).toBeVisible({ timeout: 30000 })
@@ -78,7 +78,7 @@ test('the steps of a draft show the order of work and open their tab', async ({ 
   await expect(steps.nth(2)).toContainText('Waiting')
   await expect(steps.nth(2)).toContainText('Finish step 2 first')
   await expect(steps.nth(3)).toContainText('Done')
-  await expect(steps.nth(6)).toContainText('Template ver.23: Lampiran 3, 4, 14')
+  await expect(steps.nth(6)).toContainText('Template ver.23: Appendix 3, 4, 14')
   await guide.getByRole('button', { name: 'Open Crisis teams' }).click()
   await expect(page).toHaveURL(/tab=teams/)
   await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step')
@@ -211,7 +211,7 @@ test('picks signers and saves the summary', async ({ page }) => {
 })
 
 test('tabs show what is missing and submit lists it', async ({ page }) => {
-  await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.', 'Other System (B) of Kliring is required.'], teams: ['Enter the director of the unit (Lampiran 5).'] } }) })
+  await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.', 'Other System (B) of Kliring is required.'], teams: ['Enter the director of the unit (Appendix 5).'] } }) })
   await page.goto('/bcp/manage/7')
   await expect(page.getByRole('tab', { name: /Kondisi 2\s*2/ })).toBeVisible({ timeout: 30000 })
   await page.getByRole('button', { name: 'Submit for approval' }).click()
@@ -219,15 +219,15 @@ test('tabs show what is missing and submit lists it', async ({ page }) => {
   const toast = page.getByRole('region', { name: /Notifications/ })
   await expect(toast.getByText('Kondisi 2: Core System (A) of Kliring is required.')).toBeVisible()
   // A template tab is named by its label, not its code.
-  await expect(toast.getByText('Crisis teams: Enter the director of the unit (Lampiran 5).')).toBeVisible()
+  await expect(toast.getByText('Crisis teams: Enter the director of the unit (Appendix 5).')).toBeVisible()
 })
 
 test('a tab lists what it still misses at its top', async ({ page }) => {
-  await mockBcp(page, { plan: bcpPlan({ missing: { summary: [], k1_main_site: [], k2_system_network: [], teams: ['Enter the director of the unit (Lampiran 5).', 'Rina: enter the mobile number.'] } }) })
+  await mockBcp(page, { plan: bcpPlan({ missing: { summary: [], k1_main_site: [], k2_system_network: [], teams: ['Enter the director of the unit (Appendix 5).', 'Rina: enter the mobile number.'] } }) })
   await page.goto('/bcp/manage/7?tab=teams')
   await expect(page.getByText('Still to fill in before Submit (2)')).toBeVisible({ timeout: 30000 })
-  const missing = page.getByRole('list').filter({ hasText: 'Enter the director of the unit (Lampiran 5).' })
-  await expect(missing.getByRole('listitem')).toHaveText(['Enter the director of the unit (Lampiran 5).', 'Rina: enter the mobile number.'])
+  const missing = page.getByRole('list').filter({ hasText: 'Enter the director of the unit (Appendix 5).' })
+  await expect(missing.getByRole('listitem')).toHaveText(['Enter the director of the unit (Appendix 5).', 'Rina: enter the mobile number.'])
   await page.getByRole('tab', { name: /Locations/ }).click()
   await expect(page.getByText(/Still to fill in before Submit/)).toHaveCount(0)
 })
@@ -472,7 +472,7 @@ test('fill template alert fills an old BCP', async ({ page }) => {
 test('sign-off shows ketua from crisis teams', async ({ page }) => {
   await mockBcp(page)
   await page.goto('/bcp/manage/7')
-  await expect(page.getByText('The Ketua in Crisis teams', { exact: false })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('The team lead in Crisis teams', { exact: false })).toBeVisible({ timeout: 30000 })
   await page.getByRole('button', { name: 'Change in Crisis teams' }).click()
   await expect(page).toHaveURL(/tab=teams/)
 })

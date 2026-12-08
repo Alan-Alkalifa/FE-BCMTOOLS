@@ -192,6 +192,15 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
         },
       })
     }
+    if (path === '/api/bcp/plans/7/activity') {
+      const group = url.searchParams.get('group')
+      const rows = [
+        { id: 2, event: 'bcp.submitted', username: 'alan@example.com', actor: 'Alan Coordinator', target_type: 'bcp_plans', target_id: 7, detail: { ref_no: 'BCP-2026-0001', org_group: 'Trade Operations' }, ip: '10.0.0.2', created_at: '2026-11-30T03:00:00Z' },
+        { id: 1, event: 'bcp.saved', username: 'alan@example.com', actor: 'Alan Coordinator', target_type: 'bcp_plans', target_id: 7, detail: { ref_no: 'BCP-2026-0001', org_group: 'Trade Operations', section: 'locations' }, ip: '10.0.0.2', created_at: '2026-11-29T02:00:00Z' },
+      ]
+      const items = group ? rows.filter((row) => (group === 'signoff' ? row.event === 'bcp.submitted' : row.event === 'bcp.saved')) : rows
+      return route.fulfill({ json: { items, page: 1, per_page: 20, total: items.length, pages: 1 } })
+    }
     if (path === '/api/bcp/plans/7/comments' && method === 'POST') {
       const nextList = [
         ...(currentPlan.comments ?? []),
@@ -251,17 +260,40 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
   await page.getByRole('button', { name: 'Add comment' }).click()
   await expect(page.getByText('Verify backup site floor').first()).toBeVisible()
 
+  // Workflow History tab in BCP > Approval > [id] shows scoped audit history + Excel/PDF exports.
+  await page.getByRole('tab', { name: /Workflow History/ }).click()
+  await expect(page.getByRole('heading', { name: /Activity & audit history · BCP-2026-0001/ })).toBeVisible()
+  await expect(page.getByText('Submitted for approval').first()).toBeVisible()
+  await expect(page.getByText('Saved BCP tab').first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Export Excel' })).toHaveAttribute('href', '/api/bcp/plans/7/activity.xlsx')
+  await expect(page.getByRole('link', { name: 'Download PDF' })).toHaveAttribute('href', '/api/bcp/plans/7/activity.pdf')
+  await page.getByRole('button', { name: 'Table' }).click()
+  const historyTable = page.getByRole('table', { name: /Audit and activity history/ })
+  await expect(historyTable.getByText('Locations')).toBeVisible()
+  await page.getByLabel('Activity group').click()
+  await page.getByRole('option', { name: 'Sign-off & approvals' }).click()
+  await expect(historyTable.getByText('Saved BCP tab')).toHaveCount(0)
+  await expect(historyTable.getByText('Submitted for approval')).toBeVisible()
+
   // Detail is read-only (no Save summary or Submit for approval).
   await expect(page.getByRole('button', { name: 'Save summary' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Submit for approval' })).toHaveCount(0)
 
-  // Approve step advances workflow.
+  // Approve step advances workflow and stays on the detail page without blanking out.
   await page.getByRole('button', { name: 'Approve', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: /Note/i }).fill('Looks good')
   await dialog.getByRole('button', { name: 'Approve', exact: true }).click()
   await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible()
+  await expect(page).toHaveURL(/\/bcp\/approval\/7/)
+  await expect(page.getByText('Waiting for your sign-off as Disiapkan oleh: Ketua RTF')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Summary PDF' })).toBeVisible()
   expect(calls.find((c) => c.path === '/api/bcp/plans/7/approve')?.body).toEqual({ note: 'Looks good' })
+
+  // Back button returns to the BCP Approval inbox.
+  await page.getByRole('link', { name: 'Back', exact: true }).click()
+  await expect(page).toHaveURL(/\/bcp\/approval$/)
+  await expect(page.getByRole('heading', { name: /Waiting for me/i })).toBeVisible()
 
   // Check History and BCM board tabs.
   await page.goto('/bcp/approval?tab=history')

@@ -51,7 +51,7 @@ const body = (value: ReturnType<typeof from>) => ({
         <h2 class="font-semibold text-highlighted">
           Staff at the alternate location *
         </h2>
-        <BcpTemplateRef part="Lampiran 3" />
+        <BcpTemplateRef part="Appendix 3" />
         <p class="mt-1 text-sm text-muted">
           Who works at the alternate location when the main one can't be used.
         </p>
@@ -67,7 +67,7 @@ const body = (value: ReturnType<typeof from>) => ({
         <h2 class="font-semibold text-highlighted">
           Staff at the main location
         </h2>
-        <BcpTemplateRef part="Lampiran 4" />
+        <BcpTemplateRef part="Appendix 4" />
         <p class="mt-1 text-sm text-muted">
           Optional: who stays at the main location, if needed.
         </p>
@@ -83,7 +83,7 @@ const body = (value: ReturnType<typeof from>) => ({
         <h2 class="font-semibold text-highlighted">
           Minimum staff and skills
         </h2>
-        <BcpTemplateRef part="Lampiran 14" />
+        <BcpTemplateRef part="Appendix 14" />
         <p class="mt-1 text-sm text-muted">
           Per business critical function. One person may run more than one function.
         </p>

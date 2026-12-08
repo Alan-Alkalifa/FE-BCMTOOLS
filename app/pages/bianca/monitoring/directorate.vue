@@ -763,7 +763,7 @@ const summary = computed(() => detail.data.value?.summary)
               <UInput
                 v-model="search"
                 icon="i-lucide-search"
-                placeholder="Search group or PIC"
+                placeholder="Search group or assessor"
                 size="sm"
                 class="w-56"
               />

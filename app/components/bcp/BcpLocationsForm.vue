@@ -21,8 +21,8 @@ const { draft, error, submit } = useBcpSection(() => props.plan, 'locations', fr
 // The building link and the mode stay on the server, as the BIA set them (not sent back).
 const editable = (site: BcpSite) => Object.fromEntries(Object.entries(site).filter(([key]) => key !== 'location_id' && key !== 'mode'))
 const SITES = [
-  { key: 'main', title: 'Main location', part: 'Bab 3.1' },
-  { key: 'alt', title: 'Alternate location', part: 'Bab 3.2' },
+  { key: 'main', title: 'Main location', part: 'Chapter 3.1' },
+  { key: 'alt', title: 'Alternate location', part: 'Chapter 3.2' },
 ] as const
 const FIELDS = [
   { key: 'building', label: 'Building' },
@@ -118,7 +118,7 @@ const mainHome = computed(() => homeOf('main'))
         <h2 class="font-semibold text-highlighted">
           Maps, floor layout and assembly areas
         </h2>
-        <BcpTemplateRef part="Lampiran 8, 9 and 10" />
+        <BcpTemplateRef part="Appendix 8, 9 and 10" />
         <p class="mt-1 text-sm text-muted">
           PNG or JPEG, 5 MB at most. Saved at once.
         </p>
@@ -128,7 +128,7 @@ const mainHome = computed(() => homeOf('main'))
           :plan="plan"
           purpose="alt_site_map"
           :label="altHome ? 'Map of the alternate location (optional for Work From Home)' : 'Map of the alternate location'"
-          part="Lampiran 8"
+          part="Appendix 8"
           :required="!altHome"
           @changed="(value) => emit('images', value)"
         />
@@ -136,7 +136,7 @@ const mainHome = computed(() => homeOf('main'))
           :plan="plan"
           purpose="main_site_map"
           label="Map of the main location (optional)"
-          part="Lampiran 8"
+          part="Appendix 8"
           @changed="(value) => emit('images', value)"
         />
         <div class="space-y-2">
@@ -144,7 +144,7 @@ const mainHome = computed(() => homeOf('main'))
             :plan="plan"
             purpose="alt_layout"
             :label="altHome ? 'Floor layout of the alternate location (optional for Work From Home)' : 'Floor layout of the alternate location'"
-            part="Lampiran 9"
+            part="Appendix 9"
             :required="!altHome"
             @changed="(value) => emit('images', value)"
           />
@@ -164,7 +164,7 @@ const mainHome = computed(() => homeOf('main'))
             :plan="plan"
             purpose="assembly_main"
             :label="mainHome ? 'Assembly area of the main location (optional for Work From Home)' : 'Assembly area of the main location'"
-            part="Lampiran 10"
+            part="Appendix 10"
             :required="!mainHome"
             @changed="(value) => emit('images', value)"
           />
@@ -184,7 +184,7 @@ const mainHome = computed(() => homeOf('main'))
             :plan="plan"
             purpose="assembly_alt"
             label="Assembly area of the alternate location (optional)"
-            part="Lampiran 10"
+            part="Appendix 10"
             @changed="(value) => emit('images', value)"
           />
           <UFormField label="Assembly area note (alternate)">

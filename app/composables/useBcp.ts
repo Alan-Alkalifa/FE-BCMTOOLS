@@ -1,4 +1,5 @@
 /** BCP › Manage: the drafts, the Groups waiting to start, and one BCP saved tab by tab. */
+import type { AuditEvent, Page } from '~/composables/useAdmin'
 import type { BcpRevisionState, BcpStatus } from '~/utils/bcp-sections'
 
 export interface BcpPlanSummary {
@@ -376,4 +377,42 @@ export function bcpErrorText(error: unknown): string {
   if (statusCode === 404) return 'This BCP no longer exists.'
   if (statusCode === 409) return 'This BCP changed. Reload it before continuing.'
   return apiErrorMessage(error)
+}
+
+export interface BcpActivityQuery {
+  group?: string
+  event?: string
+  q?: string
+  from?: string
+  to?: string
+  page?: number
+  per_page?: number
+}
+
+export function useBcpPlanActivity(
+  id: MaybeRefOrGetter<number>,
+  query: MaybeRefOrGetter<BcpActivityQuery>,
+) {
+  return useFetch<Page<AuditEvent>>(
+    () => `/api/bcp/plans/${toValue(id)}/activity`,
+    {
+      key: computed(() => `bcp-plan-activity-${toValue(id)}`),
+      query: computed(() => toValue(query)),
+    },
+  )
+}
+
+export function bcpPlanActivityExportUrl(
+  id: number,
+  params: Omit<BcpActivityQuery, 'page' | 'per_page'> = {},
+  format: 'xlsx' | 'pdf' = 'xlsx',
+) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') query.set(key, String(value))
+  }
+  const qs = query.toString()
+  return qs
+    ? `/api/bcp/plans/${id}/activity.${format}?${qs}`
+    : `/api/bcp/plans/${id}/activity.${format}`
 }

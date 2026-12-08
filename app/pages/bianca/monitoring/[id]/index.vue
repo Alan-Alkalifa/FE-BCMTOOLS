@@ -11,10 +11,88 @@ const id = computed(() => Number(route.params.id) || 1)
 const { data: detail, status, error, refresh } = useBiaAssessmentDetail(id)
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !detail.value)
 
+type DetailTab = 'sign' | 'ra' | 'functions' | 'appendix' | 'approval'
+const FUNCTION_PARTS = ['impact', 'dependencies', 'recovery', 'timings'] as const
+type FunctionPartTab = (typeof FUNCTION_PARTS)[number]
+type FunctionCategoryFilter = 'all' | 'Business Critical' | 'Important' | 'Others'
+type ImpactViewTab = 'summary' | 'loss' | 'scores' | 'reference'
+
+const CATEGORY_FILTER_ITEMS: Array<{ label: string, value: FunctionCategoryFilter }> = [
+  { label: 'All categories', value: 'all' },
+  { label: 'Business Critical', value: 'Business Critical' },
+  { label: 'Important', value: 'Important' },
+  { label: 'Others', value: 'Others' },
+]
+
+const DETAIL_CARD_UI = { header: 'px-3.5 py-2.5 sm:px-4', body: 'p-3.5 sm:p-4' }
+const TABLE_CARD_UI = { header: 'px-3.5 py-2.5 sm:px-4', body: 'p-0 sm:p-0' }
+const COMPACT_UTABLE_UI = {
+  th: 'first:ps-3.5 last:pe-3.5 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap',
+  td: 'first:ps-3.5 last:pe-3.5 px-2.5 py-2 text-xs align-top',
+}
+
+const fnSearch = ref('')
+const fnCategory = ref<FunctionCategoryFilter>('all')
+const impactView = ref<ImpactViewTab>('summary')
+const impactIssuesOnly = ref(false)
+type DepsViewTab = 'it' | 'non_it' | 'all'
 const depsFilter = ref<'all' | 'issues'>('all')
+const depsView = ref<DepsViewTab>('it')
+const selectedDepSeqNo = ref<number | null>(null)
+const recoveryIssuesOnly = ref(false)
+
+const signFnPage = ref(1)
+const signFnPerPage = ref(10)
+const impactPage = ref(1)
+const impactPerPage = ref(10)
+const recoveryPage = ref(1)
+const recoveryPerPage = ref(10)
+const timingsPage = ref(1)
+const timingsPerPage = ref(10)
+
+const appendixSearch = ref('')
+const appendixCategory = ref<FunctionCategoryFilter>('all')
+const appendixPage = ref(1)
+const appendixPerPage = ref(10)
+
+const expandedTextCells = ref<Set<string>>(new Set())
 const activeGapRow = ref<string | null>(null)
 const activeGapCell = ref<string | null>(null)
 let activeGapTimer: ReturnType<typeof setTimeout> | null = null
+
+function isLongText(text: string | null | undefined) {
+  return Boolean(text && (text.length > 140 || text.includes('\n')))
+}
+
+function isTextExpanded(key: string) {
+  return expandedTextCells.value.has(key)
+}
+
+function toggleTextExpanded(key: string) {
+  const next = new Set(expandedTextCells.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedTextCells.value = next
+}
+
+function paginateList<T>(items: T[], page: number, perPage: number): T[] {
+  const totalPages = Math.max(1, Math.ceil(items.length / perPage))
+  const safePage = Math.min(Math.max(1, page), totalPages)
+  const start = (safePage - 1) * perPage
+  return items.slice(start, start + perPage)
+}
+
+const hasFnFilters = computed(() => Boolean(fnSearch.value.trim() || fnCategory.value !== 'all'))
+function clearFnFilters() {
+  fnSearch.value = ''
+  fnCategory.value = 'all'
+}
+
+const hasAppendixFilters = computed(() => Boolean(appendixSearch.value.trim() || appendixCategory.value !== 'all'))
+function clearAppendixFilters() {
+  appendixSearch.value = ''
+  appendixCategory.value = 'all'
+}
 
 function gapKey(...parts: Array<string | number | null | undefined>) {
   return parts
@@ -88,9 +166,37 @@ function resolveGapTargets(gapTab: BiancaGapTab, message: string): { rowTarget: 
 }
 
 async function jumpToGap(payload: { tab: BiancaGapTab, message: string }) {
-  if (payload.tab === 'dependencies') {
-    depsFilter.value = 'all'
+  const resolved = resolveGapTargets(payload.tab, payload.message)
+  const fnMatch = payload.message.match(/^Function\s+(\d+)\s*\(/)
+  const seq = fnMatch ? Number(fnMatch[1]) : null
+
+  if (payload.tab !== 'details') {
+    clearFnFilters()
   }
+  if (payload.tab === 'impact') {
+    impactIssuesOnly.value = false
+    impactView.value = 'summary'
+  } else if (payload.tab === 'dependencies') {
+    depsFilter.value = 'all'
+    const isNonItGap = Boolean(resolved.rowTarget?.startsWith('dep-nonit-')) || /Upstream|Downstream|Part 2b/i.test(payload.message)
+    depsView.value = isNonItGap ? 'non_it' : 'it'
+  } else if (payload.tab === 'recovery') {
+    recoveryIssuesOnly.value = false
+  }
+
+  // Wait for filter-reset watchers before setting target page or selected function.
+  await nextTick()
+
+  if (payload.tab === 'impact' && seq !== null) {
+    const idx = filteredImpactFunctions.value.findIndex((fn) => fn.seq_no === seq)
+    if (idx >= 0) impactPage.value = Math.floor(idx / impactPerPage.value) + 1
+  } else if (payload.tab === 'dependencies' && seq !== null) {
+    selectedDepSeqNo.value = seq
+  } else if (payload.tab === 'recovery' && seq !== null) {
+    const idx = filteredRecoveryFunctions.value.findIndex((fn) => fn.seq_no === seq)
+    if (idx >= 0) recoveryPage.value = Math.floor(idx / recoveryPerPage.value) + 1
+  }
+
   const targetTab: DetailTab = payload.tab === 'details' ? 'ra' : 'functions'
   const targetPart: FunctionPartTab | undefined = payload.tab === 'details' ? undefined : payload.tab
   if (tab.value !== targetTab || (targetTab === 'functions' && functionPart.value !== targetPart)) {
@@ -112,14 +218,15 @@ async function jumpToGap(payload: { tab: BiancaGapTab, message: string }) {
   await nextTick()
   await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
 
-  const resolved = resolveGapTargets(payload.tab, payload.message)
   const candidates = [resolved.cellTarget, resolved.rowTarget, resolved.fallbackTarget].filter(Boolean) as string[]
   let matchedKey: string | null = null
   for (const key of candidates) {
     const el = document.querySelector(`[data-gap-target="${key}"], .gap-target-${key}`) as HTMLElement | null
     if (el && el.getClientRects().length > 0) {
       matchedKey = key
-      el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' })
+      const reduceMotion = typeof window !== 'undefined'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center', inline: 'center' })
       break
     }
   }
@@ -162,10 +269,36 @@ function altSiteOffRecommendation(fn: BiaFunctionItem) {
   return matches ? null : recommended.join(' / ')
 }
 
-function fnHasDepIssue(fn: BiaFunctionItem) {
+function fnHasItDepIssue(fn: BiaFunctionItem) {
   return fn.it_dependencies.some((d) => d.daat_negative || d.daat.startsWith('-') || d.rto_reaches_mtd || (d.workaround_gap_required && !d.critical_gap))
-    || fn.non_it_dependencies.some((nd) => Boolean(nd.alignment_warnings?.length))
 }
+
+function fnHasNonItDepIssue(fn: BiaFunctionItem) {
+  return fn.non_it_dependencies.some((nd) => Boolean(nd.alignment_warnings?.length))
+}
+
+function fnHasDepIssue(fn: BiaFunctionItem) {
+  if (depsView.value === 'it') return fnHasItDepIssue(fn)
+  if (depsView.value === 'non_it') return fnHasNonItDepIssue(fn)
+  return fnHasItDepIssue(fn) || fnHasNonItDepIssue(fn)
+}
+
+const totalItDepCount = computed(() =>
+  (detail.value?.functions ?? []).reduce((sum, fn) => sum + fn.it_dependencies.length, 0),
+)
+const totalNonItDepCount = computed(() =>
+  (detail.value?.functions ?? []).reduce((sum, fn) => sum + fn.non_it_dependencies.length, 0),
+)
+const depViewTabs = computed<Array<{ value: DepsViewTab, label: string, count?: number }>>(() => [
+  { value: 'it', label: 'IT dependencies (Part 2a)', count: totalItDepCount.value },
+  { value: 'non_it', label: 'Non-IT dependencies (Part 2b)', count: totalNonItDepCount.value },
+  { value: 'all', label: 'All' },
+])
+const showDepJustificationsCard = computed(() => {
+  const showIt = depsView.value !== 'non_it' && Boolean(detail.value?.notes?.justification_rto || detailSummary.value.missingRtoJustification)
+  const showNonIt = depsView.value !== 'it' && Boolean(detail.value?.notes?.justification_dependency || detailSummary.value.missingDepJustification)
+  return showIt || showNonIt
+})
 
 function itDependencySections(fn: BiaFunctionItem) {
   return [
@@ -201,21 +334,112 @@ function nonItDependencySections(fn: BiaFunctionItem) {
   ]
 }
 
-const displayedDepFunctions = computed(() => {
+function fnMatchesFilter(fn: BiaFunctionItem, search: string, category: FunctionCategoryFilter) {
+  if (category !== 'all' && fn.category !== category) return false
+  const q = search.trim().toLowerCase()
+  if (!q) return true
+  return fn.name.toLowerCase().includes(q)
+    || String(fn.seq_no).includes(q)
+    || (fn.category || '').toLowerCase().includes(q)
+}
+
+const filteredFunctions = computed(() => {
   const fns = detail.value?.functions ?? []
+  return fns.filter((fn) => fnMatchesFilter(fn, fnSearch.value, fnCategory.value))
+})
+
+function fnHasImpactIssue(fn: BiaFunctionItem) {
+  return fn.expected_within_suggested === false || fn.suggested_mtd_matches === false
+}
+
+const filteredImpactFunctions = computed(() =>
+  impactIssuesOnly.value ? filteredFunctions.value.filter(fnHasImpactIssue) : filteredFunctions.value,
+)
+const pagedImpactFunctions = computed(() =>
+  paginateList(filteredImpactFunctions.value, impactPage.value, impactPerPage.value),
+)
+
+const displayedDepFunctions = computed(() => {
+  const fns = filteredFunctions.value
   if (depsFilter.value === 'issues') return fns.filter(fnHasDepIssue)
   return fns
 })
+
+const selectedDepFn = computed(() => {
+  const list = displayedDepFunctions.value
+  if (!list.length) return null
+  return list.find((fn) => fn.seq_no === selectedDepSeqNo.value) ?? list[0] ?? null
+})
+
+const selectedDepIndex = computed(() => {
+  if (!selectedDepFn.value) return -1
+  return displayedDepFunctions.value.findIndex((fn) => fn.seq_no === selectedDepFn.value!.seq_no)
+})
+
+function selectRelativeDep(delta: -1 | 1) {
+  const list = displayedDepFunctions.value
+  const next = list[selectedDepIndex.value + delta]
+  if (next) selectedDepSeqNo.value = next.seq_no
+}
+
+function fnHasRecoveryIssue(fn: BiaFunctionItem) {
+  return (!isWfhStrategy(fn) && fn.bcp_seats_current < fn.bcp_seats_required)
+    || (fn.total_staff > 0 && fn.required_staff > fn.total_staff)
+    || Boolean(altSiteOffRecommendation(fn))
+    || (fn.category === 'Business Critical' && ((!fn.vital_record || fn.vital_record === '—') || (!fn.vital_record_location || fn.vital_record_location === '—')))
+}
+
+const filteredRecoveryFunctions = computed(() =>
+  recoveryIssuesOnly.value ? filteredFunctions.value.filter(fnHasRecoveryIssue) : filteredFunctions.value,
+)
+const pagedRecoveryFunctions = computed(() =>
+  paginateList(filteredRecoveryFunctions.value, recoveryPage.value, recoveryPerPage.value),
+)
+
+const pagedTimingFunctions = computed(() =>
+  paginateList(filteredFunctions.value, timingsPage.value, timingsPerPage.value),
+)
+
+const pagedSignFunctions = computed(() =>
+  paginateList(detail.value?.functions ?? [], signFnPage.value, signFnPerPage.value),
+)
+
+const filteredAppendixFunctions = computed(() => {
+  const fns = detail.value?.functions ?? []
+  return fns.filter((fn) => fnMatchesFilter(fn, appendixSearch.value, appendixCategory.value))
+})
+const pagedAppendixFunctions = computed(() =>
+  paginateList(filteredAppendixFunctions.value, appendixPage.value, appendixPerPage.value),
+)
+
+watch([fnSearch, fnCategory, impactIssuesOnly, impactPerPage], () => {
+  impactPage.value = 1
+})
+watch([fnSearch, fnCategory, recoveryIssuesOnly, recoveryPerPage], () => {
+  recoveryPage.value = 1
+})
+watch([fnSearch, fnCategory, timingsPerPage], () => {
+  timingsPage.value = 1
+})
+watch(signFnPerPage, () => {
+  signFnPage.value = 1
+})
+watch([appendixSearch, appendixCategory, appendixPerPage], () => {
+  appendixPage.value = 1
+})
+watch(displayedDepFunctions, (list) => {
+  if (!list.length) {
+    selectedDepSeqNo.value = null
+  } else if (!list.some((fn) => fn.seq_no === selectedDepSeqNo.value)) {
+    selectedDepSeqNo.value = list[0]!.seq_no
+  }
+}, { immediate: true })
 
 const hasPart1Notes = computed(() => Boolean(
   detail.value?.notes?.loss_formula
   || detail.value?.notes?.justification_regulatory
   || detail.value?.notes?.justification_customer,
 ))
-
-type DetailTab = 'sign' | 'ra' | 'functions' | 'appendix' | 'approval'
-const FUNCTION_PARTS = ['impact', 'dependencies', 'recovery', 'timings'] as const
-type FunctionPartTab = (typeof FUNCTION_PARTS)[number]
 
 function normalizeTabParam(raw: unknown): DetailTab {
   const val = String(raw || '')
@@ -255,15 +479,24 @@ const functionPart = computed<FunctionPartTab>({
   }),
 })
 
-function openFunctionPart(part: FunctionPartTab) {
-  functionPart.value = part
-}
-
 const signPart = ref<'details' | 'history'>('details')
 const signActivityCount = ref<number | null>(null)
 watch(id, () => {
   signPart.value = 'details'
   signActivityCount.value = null
+  clearFnFilters()
+  clearAppendixFilters()
+  impactIssuesOnly.value = false
+  depsFilter.value = 'all'
+  depsView.value = 'it'
+  recoveryIssuesOnly.value = false
+  selectedDepSeqNo.value = null
+  signFnPage.value = 1
+  impactPage.value = 1
+  recoveryPage.value = 1
+  timingsPage.value = 1
+  appendixPage.value = 1
+  expandedTextCells.value = new Set()
 })
 
 const DEFAULT_IMPACT_PERIODS = ['4 Hours', 'Day 1', 'Day 2', 'Day 3', 'Week 1', 'Week 2', 'Week 3', 'Week 4']
@@ -444,57 +677,9 @@ function isTriggerPeriod(fn: BiaFunctionItem, idx: number, kind: 'loss' | 'regul
 
 const detailSummary = computed(() => {
   const fns = detail.value?.functions ?? []
-  let itGapCount = 0
-  let rtoReachesMtdCount = 0
-  let missingCriticalGapNote = 0
-  let unalignedNonItCount = 0
-  let seatGap = 0
-  let missingVitalCritical = 0
-  let staffAnomalyCount = 0
-  let altSiteMismatchCount = 0
-  let mtdExceedCount = 0
-  let suggestedMismatchCount = 0
-  let critical = 0
-  let important = 0
-  let others = 0
-
-  for (const fn of fns) {
-    if (fn.category === 'Business Critical') critical += 1
-    else if (fn.category === 'Important') important += 1
-    else others += 1
-
-    if (fn.expected_within_suggested === false) mtdExceedCount += 1
-    if (fn.suggested_mtd_matches === false) suggestedMismatchCount += 1
-
-    for (const dep of fn.it_dependencies) {
-      if (dep.daat_negative || dep.daat.startsWith('-')) itGapCount += 1
-      if (dep.rto_reaches_mtd) rtoReachesMtdCount += 1
-      if (dep.workaround_gap_required && !dep.critical_gap) missingCriticalGapNote += 1
-    }
-    for (const ndep of fn.non_it_dependencies) {
-      if (ndep.alignment_warnings?.length) unalignedNonItCount += 1
-    }
-    if (!isWfhStrategy(fn) && fn.bcp_seats_current < fn.bcp_seats_required) {
-      seatGap += fn.bcp_seats_required - fn.bcp_seats_current
-    }
-    if (
-      fn.category === 'Business Critical'
-      && ((!fn.vital_record || fn.vital_record === '—') || (!fn.vital_record_location || fn.vital_record_location === '—'))
-    ) {
-      missingVitalCritical += 1
-    }
-    if (fn.required_staff > fn.total_staff && fn.total_staff > 0) {
-      staffAnomalyCount += 1
-    }
-    if (altSiteOffRecommendation(fn)) {
-      altSiteMismatchCount += 1
-    }
-  }
-
-  const ra = detail.value?.ra_questionnaire
   const notes = detail.value?.notes
-  const missingRaJustification = Boolean(ra?.ra_justification_required && !notes?.ra_justification)
-  const missingRtoJustification = Boolean(rtoReachesMtdCount > 0 && !notes?.justification_rto)
+  const rtoReachesMtd = fns.some((fn) => fn.it_dependencies.some((dep) => dep.rto_reaches_mtd))
+  const missingRtoJustification = Boolean(rtoReachesMtd && !notes?.justification_rto)
   const missingDepJustification = Boolean(
     fns.some((fn) =>
       fn.non_it_dependencies.some((ndep) =>
@@ -502,23 +687,7 @@ const detailSummary = computed(() => {
       ),
     ),
   )
-
   return {
-    fnCount: fns.length,
-    critical,
-    important,
-    others,
-    itGapCount,
-    rtoReachesMtdCount,
-    missingCriticalGapNote,
-    unalignedNonItCount,
-    seatGap,
-    missingVitalCritical,
-    staffAnomalyCount,
-    altSiteMismatchCount,
-    mtdExceedCount,
-    suggestedMismatchCount,
-    missingRaJustification,
     missingRtoJustification,
     missingDepJustification,
   }
@@ -655,7 +824,7 @@ const statusDetailTooltip = computed(() => {
     case 'overdue':
       return due ? `Annual renewal is overdue (was due on ${due}).` : 'Annual renewal is overdue.'
     case 'expired':
-      return 'Superseded by a newer BIA or past its validity period.'
+      return 'This BIA belongs to a group that is no longer active or was renamed in Master Data.'
     case 'cancelled':
       return 'This BIA assessment was cancelled.'
     case 'invalid':
@@ -676,6 +845,38 @@ const statusDetailTooltip = computed(() => {
       return `Current lifecycle status: ${current.status_detail_label}.`
   }
 })
+
+const totalGapCount = computed(() =>
+  tabAlertCounts.value.ra + tabAlertCounts.value.functions,
+)
+
+const pageDescription = computed(() => {
+  if (!detail.value) return undefined
+  const parts = [
+    `${detail.value.group.directorate} › ${detail.value.group.sub_directorate}`,
+    `Assessment date ${formatDate(detail.value.assessment_date)}`,
+  ]
+  if (detail.value.config_version) parts.push(`Config ${detail.value.config_version}`)
+  return parts.join(' · ')
+})
+
+const DISTINCT_STATUS_DETAILS = new Set([
+  'overdue',
+  'due_30',
+  'due_60',
+  'due_90',
+  'expired',
+  'cancelled',
+  'escalated',
+  'need_revision',
+  'in_revision',
+])
+const hasDistinctStatusDetail = computed(() =>
+  Boolean(detail.value?.status_detail && DISTINCT_STATUS_DETAILS.has(detail.value.status_detail) && detail.value.status_detail_label),
+)
+const primaryStatusTooltip = computed(() =>
+  hasDistinctStatusDetail.value ? statusDetailTooltip.value : (statusDetailTooltip.value || statusGroupTooltip.value),
+)
 
 const highestCategoryTooltip = computed(() => {
   const current = detail.value
@@ -727,71 +928,37 @@ const highestCategoryTooltip = computed(() => {
   <AppPage
     v-else
     :title="`${detail.group.name} (${detail.ref_no})`"
+    :tab-title="`${detail.ref_no} · ${detail.group.name}`"
     icon="i-lucide-chart-column"
-    :description="`${detail.group.directorate} › ${detail.group.sub_directorate} · Assessment date ${formatDate(detail.assessment_date)}`"
-    :crumbs="pageCrumbs"
   >
     <template #actions>
       <UButton
         :to="`/bianca/report/${detail.id}`"
         color="neutral"
         variant="outline"
-        size="xs"
         icon="i-lucide-file-text"
-        label="View report / PDF"
-      />
-      <UButton
-        v-if="detail.can_edit"
-        :to="biaPath('manage', detail.id)"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        icon="i-lucide-file-pen"
-        label="Edit draft in Manage"
-      />
-      <UButton
-        :to="backNavigation.to"
-        color="neutral"
-        variant="outline"
-        size="xs"
-        icon="i-lucide-arrow-left"
-        :label="backNavigation.label"
+        label="View report"
       />
     </template>
 
-    <div class="mb-6 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-start justify-between gap-3 print:hidden">
+      <div class="min-w-0 space-y-1.5">
+        <UBreadcrumb :items="[{ label: 'Home', to: '/' }, ...pageCrumbs]" />
         <div class="flex flex-wrap items-center gap-2">
-          <UTooltip
-            v-if="detail.config_version"
-            :text="`BIA impact thresholds, category rules, and guide version (${detail.config_version}) applied to this assessment.`"
-          >
+          <UTooltip :text="primaryStatusTooltip">
             <span class="inline-flex">
               <UBadge
-                color="neutral"
+                v-if="hasDistinctStatusDetail"
+                :color="detail.status_detail === 'overdue' || detail.status_detail === 'need_revision' || detail.status_detail === 'escalated'
+                  ? 'error'
+                  : detail.status_detail === 'due_30' || detail.status_detail === 'in_revision'
+                    ? 'warning'
+                    : 'neutral'"
                 variant="subtle"
-              >
-                Config {{ detail.config_version }}
-              </UBadge>
-            </span>
-          </UTooltip>
-          <UTooltip
-            v-if="detail.renewal_of"
-            :text="`Annual renewal of ${detail.renewal_of.ref_no}. Click to open the previous assessment.`"
-          >
-            <UButton
-              :to="`/bianca/monitoring/${detail.renewal_of.id}`"
-              color="neutral"
-              variant="subtle"
-              size="sm"
-              icon="i-lucide-history"
-              :label="`Renewing ${detail.renewal_of.ref_no}`"
-            />
-          </UTooltip>
-          <UTooltip :text="statusGroupTooltip">
-            <span class="inline-flex">
+                :label="detail.status_detail_label!"
+              />
               <StatusBadge
-                v-if="detail.status_group"
+                v-else-if="detail.status_group"
                 :scale="biaStatusGroup"
                 :value="detail.status_group"
               />
@@ -799,24 +966,6 @@ const highestCategoryTooltip = computed(() => {
                 v-else
                 :scale="biaStatus"
                 :value="biaStatusKey(detail)"
-              />
-            </span>
-          </UTooltip>
-          <UTooltip
-            v-if="detail.status_detail_label"
-            :text="statusDetailTooltip"
-          >
-            <span class="inline-flex">
-              <UBadge
-                :color="detail.status_detail === 'overdue' || detail.status_detail === 'need_revision' || detail.status_detail === 'escalated'
-                  ? 'error'
-                  : detail.status_detail === 'full_approved'
-                    ? 'success'
-                    : detail.status_detail === 'due_30' || detail.status_detail === 'in_revision' || detail.status_detail === 'waiting_approval'
-                      ? 'warning'
-                      : 'neutral'"
-                variant="subtle"
-                :label="detail.status_detail_label"
               />
             </span>
           </UTooltip>
@@ -831,95 +980,65 @@ const highestCategoryTooltip = computed(() => {
               />
             </span>
           </UTooltip>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-file-spreadsheet"
-            label="Export all sections"
-            :loading="sectionExporter.busy.value && activeExportSection === 'all'"
-            :disabled="sectionExporter.busy.value"
-            @click="exportDetailSection('all')"
-          />
+          <UTooltip
+            v-if="detail.renewal_of"
+            :text="`Annual renewal of ${detail.renewal_of.ref_no}. Click to open the previous assessment.`"
+          >
+            <UButton
+              :to="`/bianca/monitoring/${detail.renewal_of.id}`"
+              color="neutral"
+              variant="subtle"
+              size="xs"
+              icon="i-lucide-history"
+              :label="`Renewing ${detail.renewal_of.ref_no}`"
+            />
+          </UTooltip>
+          <p
+            v-if="pageDescription"
+            class="text-sm text-muted"
+          >
+            {{ pageDescription }}
+          </p>
         </div>
       </div>
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <button
-          type="button"
-          class="rounded-lg border border-default bg-default p-3.5 text-left transition hover:bg-elevated/60"
-          @click="openFunctionPart('impact')"
-        >
-          <p class="text-xs text-muted">
-            Business functions
-          </p>
-          <p class="mt-1 text-2xl font-semibold tabular-nums text-highlighted">
-            {{ detailSummary.fnCount }}
-          </p>
-          <p class="mt-1 text-xs text-muted">
-            {{ detailSummary.critical }} Critical · {{ detailSummary.important }} Important · {{ detailSummary.others }} Others
-          </p>
-        </button>
-        <button
-          type="button"
-          class="rounded-lg border border-default bg-default p-3.5 text-left transition hover:bg-elevated/60"
-          @click="openFunctionPart('impact')"
-        >
-          <p class="text-xs text-muted">
-            Shortest Expected MTD
-          </p>
-          <p class="mt-1 text-2xl font-semibold text-highlighted">
-            {{ detail.shortest_mtd || '—' }}
-          </p>
-          <p class="mt-1 text-xs text-muted">
-            Highest priority recovery target
-          </p>
-        </button>
-        <button
-          type="button"
-          class="rounded-lg border border-default bg-default p-3.5 text-left transition hover:bg-elevated/60"
-          @click="openFunctionPart('dependencies')"
-        >
-          <p class="text-xs text-muted">
-            IT DAAT gaps
-          </p>
-          <p
-            class="mt-1 text-2xl font-semibold tabular-nums"
-            :class="detailSummary.itGapCount > 0 ? 'text-error' : 'text-highlighted'"
-          >
-            {{ detailSummary.itGapCount }}
-          </p>
-          <p class="mt-1 text-xs text-muted">
-            Apps exceeding Expected MTD
-          </p>
-        </button>
-        <button
-          type="button"
-          class="rounded-lg border border-default bg-default p-3.5 text-left transition hover:bg-elevated/60"
-          @click="openFunctionPart('recovery')"
-        >
-          <p class="text-xs text-muted">
-            BCP seat shortage
-          </p>
-          <p
-            class="mt-1 text-2xl font-semibold tabular-nums"
-            :class="detailSummary.seatGap > 0 ? 'text-error' : 'text-highlighted'"
-          >
-            {{ detailSummary.seatGap }}
-          </p>
-          <p class="mt-1 text-xs text-muted">
-            Seats short at alternate site
-          </p>
-        </button>
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <UButton
+          v-if="detail.can_edit"
+          :to="biaPath('manage', detail.id)"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-file-pen"
+          label="Edit draft in Manage"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-file-spreadsheet"
+          label="Export all sections"
+          :loading="sectionExporter.busy.value && activeExportSection === 'all'"
+          :disabled="sectionExporter.busy.value"
+          @click="exportDetailSection('all')"
+        />
+        <UButton
+          :to="backNavigation.to"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-arrow-left"
+          :label="backNavigation.label"
+        />
       </div>
-
-      <BiancaGapSummary
-        :gaps="detail.gaps"
-        :status="detail.status"
-        @check="jumpToGap"
-      />
     </div>
+
+    <BiancaGapSummary
+      v-if="totalGapCount > 0"
+      class="mb-3"
+      :gaps="detail.gaps"
+      :status="detail.status"
+      @check="jumpToGap"
+    />
 
     <UTabs
       v-model="tab"
@@ -928,8 +1047,8 @@ const highestCategoryTooltip = computed(() => {
       :unmount-on-hide="false"
       :ui="{
         list: 'flex-wrap gap-1',
-        trigger: 'shrink-0 px-3 py-2 gap-1.5 whitespace-nowrap',
-        leadingIcon: 'size-4',
+        trigger: 'shrink-0 px-2.5 py-1.5 gap-1.5 text-xs sm:text-sm whitespace-nowrap',
+        leadingIcon: 'size-3.5',
       }"
     >
       <template #sign>
@@ -991,22 +1110,22 @@ const highestCategoryTooltip = computed(() => {
 
           <div
             v-show="signPart === 'details'"
-            class="space-y-6"
+            class="space-y-3.5"
           >
-            <p class="text-sm text-muted">
+            <p class="text-xs text-muted">
               Section A: general information of the Group, work locations, recovery strategy, BCM Coordinators, and business function criticality.
             </p>
-            <UCard>
+            <UCard :ui="DETAIL_CARD_UI">
               <template #header>
                 <h2 class="text-sm font-semibold text-highlighted">
                   Section A · General information of the Group
                 </h2>
                 <p class="text-xs text-muted">
-                  Informasi umum unit kerja / Group
+                  General information on the work unit / Group
                 </p>
               </template>
-              <dl class="divide-y divide-default text-sm">
-                <div class="grid grid-cols-3 gap-4 py-2.5">
+              <dl class="divide-y divide-default text-xs sm:text-[13px]">
+                <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
                   <dt class="text-muted">
                     Directorate
                   </dt>
@@ -1014,7 +1133,7 @@ const highestCategoryTooltip = computed(() => {
                     {{ detail.group.directorate }}
                   </dd>
                 </div>
-                <div class="grid grid-cols-3 gap-4 py-2.5">
+                <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
                   <dt class="text-muted">
                     Sub directorate
                   </dt>
@@ -1022,7 +1141,7 @@ const highestCategoryTooltip = computed(() => {
                     {{ detail.group.sub_directorate }}
                   </dd>
                 </div>
-                <div class="grid grid-cols-3 gap-4 py-2.5">
+                <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
                   <dt class="text-muted">
                     Group
                   </dt>
@@ -1030,7 +1149,7 @@ const highestCategoryTooltip = computed(() => {
                     {{ detail.group.name }} ({{ detail.group.code }})
                   </dd>
                 </div>
-                <div class="grid grid-cols-3 gap-4 py-2.5">
+                <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
                   <dt class="text-muted">
                     Group description
                   </dt>
@@ -1041,18 +1160,18 @@ const highestCategoryTooltip = computed(() => {
               </dl>
             </UCard>
 
-            <UCard>
+            <UCard :ui="DETAIL_CARD_UI">
               <template #header>
                 <h2 class="text-sm font-semibold text-highlighted">
                   Work locations
                 </h2>
                 <p class="text-xs text-muted">
-                  Lokasi kerja utama dan alternatif: building and floor
+                  Primary and alternative work locations: building and floor
                 </p>
               </template>
-              <div class="grid gap-4 sm:grid-cols-2 text-sm">
-                <div class="rounded-md border border-default p-3 space-y-1">
-                  <p class="text-xs font-medium text-muted">
+              <div class="grid gap-3 sm:grid-cols-2 text-xs sm:text-[13px]">
+                <div class="rounded-md border border-default p-2.5 space-y-0.5">
+                  <p class="text-[11px] font-medium text-muted">
                     Main location
                   </p>
                   <p class="font-medium text-highlighted">
@@ -1062,8 +1181,8 @@ const highestCategoryTooltip = computed(() => {
                     {{ detail.group.main_address }}
                   </p>
                 </div>
-                <div class="rounded-md border border-default p-3 space-y-1">
-                  <p class="text-xs font-medium text-muted">
+                <div class="rounded-md border border-default p-2.5 space-y-0.5">
+                  <p class="text-[11px] font-medium text-muted">
                     Alternate location
                   </p>
                   <p class="font-medium text-highlighted">
@@ -1076,17 +1195,17 @@ const highestCategoryTooltip = computed(() => {
               </div>
             </UCard>
 
-            <UCard>
+            <UCard :ui="DETAIL_CARD_UI">
               <template #header>
                 <h2 class="text-sm font-semibold text-highlighted">
                   Group recovery strategy
                 </h2>
                 <p class="text-xs text-muted">
-                  Strategi pemulihan dari Group
+                  Recovery strategy from the Group
                 </p>
               </template>
-              <dl class="text-sm">
-                <div class="grid grid-cols-3 gap-4">
+              <dl class="text-xs sm:text-[13px]">
+                <div class="grid grid-cols-3 gap-3">
                   <dt class="text-muted">
                     High-level recovery strategy
                   </dt>
@@ -1097,7 +1216,7 @@ const highestCategoryTooltip = computed(() => {
               </dl>
             </UCard>
 
-            <UCard>
+            <UCard :ui="DETAIL_CARD_UI">
               <template #header>
                 <h2 class="text-sm font-semibold text-highlighted">
                   BCM Coordinator and Alternate BCM Coordinator
@@ -1106,23 +1225,23 @@ const highestCategoryTooltip = computed(() => {
                   Two different people, picked from the user directory. Their NIK, phone and email come from it.
                 </p>
               </template>
-              <div class="grid gap-6 sm:grid-cols-2">
+              <div class="grid gap-4 sm:grid-cols-2">
                 <section
                   v-for="person in [
                     { key: 'coord', title: 'BCM Coordinator', icon: 'i-lucide-user-round-check', data: detail.coordinator },
                     { key: 'alt', title: 'Alternate BCM Coordinator', icon: 'i-lucide-user-round', data: detail.alt_coordinator },
                   ]"
                   :key="person.key"
-                  class="space-y-3"
+                  class="space-y-2"
                 >
-                  <h3 class="flex items-center gap-2 text-sm font-medium text-highlighted">
+                  <h3 class="flex items-center gap-1.5 text-xs font-semibold text-highlighted">
                     <UIcon
                       :name="person.icon"
-                      class="size-4 text-muted"
+                      class="size-3.5 text-muted"
                     />
                     {{ person.title }}
                   </h3>
-                  <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span class="text-muted">Name</span>
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="font-medium text-highlighted">{{ person.data.name }}</span>
@@ -1136,8 +1255,8 @@ const highestCategoryTooltip = computed(() => {
                       />
                     </div>
                   </div>
-                  <dl class="divide-y divide-default rounded-md border border-default bg-elevated/30 text-sm">
-                    <div class="flex items-start justify-between gap-3 px-3 py-2">
+                  <dl class="divide-y divide-default rounded-md border border-default bg-elevated/30 text-xs">
+                    <div class="flex items-start justify-between gap-3 px-2.5 py-1.5">
                       <dt class="text-muted">
                         NIK
                       </dt>
@@ -1145,7 +1264,7 @@ const highestCategoryTooltip = computed(() => {
                         {{ person.data.nik || '—' }}
                       </dd>
                     </div>
-                    <div class="flex items-start justify-between gap-3 px-3 py-2">
+                    <div class="flex items-start justify-between gap-3 px-2.5 py-1.5">
                       <dt class="text-muted">
                         Phone
                       </dt>
@@ -1153,7 +1272,7 @@ const highestCategoryTooltip = computed(() => {
                         {{ person.data.phone || '—' }}
                       </dd>
                     </div>
-                    <div class="flex items-start justify-between gap-3 px-3 py-2">
+                    <div class="flex items-start justify-between gap-3 px-2.5 py-1.5">
                       <dt class="text-muted">
                         Email
                       </dt>
@@ -1162,7 +1281,7 @@ const highestCategoryTooltip = computed(() => {
                       </dd>
                     </div>
                   </dl>
-                  <div class="flex items-start justify-between gap-3 text-sm">
+                  <div class="flex items-start justify-between gap-3 text-xs">
                     <span class="text-muted">Additional phone number</span>
                     <span class="font-medium text-highlighted">{{ person.data.phone_2 || '—' }}</span>
                   </div>
@@ -1170,45 +1289,65 @@ const highestCategoryTooltip = computed(() => {
               </div>
             </UCard>
 
-            <UCard :ui="{ body: 'p-0 sm:p-0' }">
+            <UCard :ui="TABLE_CARD_UI">
               <template #header>
-                <h2 class="text-sm font-semibold text-highlighted">
+                <h2
+                  id="sign-criticality-heading"
+                  class="text-sm font-semibold text-highlighted"
+                >
                   Business function criticality
                 </h2>
                 <p class="text-xs text-muted">
                   Filled in automatically from Part 1 and Part 2a (read only).
                 </p>
               </template>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <thead class="bg-elevated/60 text-xs text-muted">
+              <div
+                tabindex="0"
+                role="region"
+                aria-labelledby="sign-criticality-heading"
+                class="overflow-x-auto"
+              >
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-elevated/60 text-[11px] font-semibold uppercase tracking-wide text-muted">
                     <tr>
-                      <th class="w-12 px-4 py-2 font-medium">
+                      <th
+                        scope="col"
+                        class="w-10 px-3 py-1.5"
+                      >
                         No.
                       </th>
-                      <th class="px-4 py-2 font-medium">
+                      <th
+                        scope="col"
+                        class="px-2.5 py-1.5"
+                      >
                         Business function
                       </th>
-                      <th class="px-4 py-2 font-medium">
+                      <th
+                        scope="col"
+                        class="px-2.5 py-1.5"
+                      >
                         Business function category
                       </th>
-                      <th class="px-4 py-2 font-medium">
+                      <th
+                        scope="col"
+                        class="px-2.5 py-1.5"
+                      >
                         MTD
                       </th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-default">
                     <tr
-                      v-for="fn in detail.functions"
+                      v-for="fn in pagedSignFunctions"
                       :key="fn.seq_no"
                     >
-                      <td class="px-4 py-2 tabular-nums text-muted">
+                      <td class="px-3 py-1.5 tabular-nums text-muted">
                         {{ fn.seq_no }}
                       </td>
-                      <td class="px-4 py-2 font-medium text-highlighted">
+                      <td class="px-2.5 py-1.5 font-medium text-highlighted">
                         {{ fn.name }}
                       </td>
-                      <td class="px-4 py-2">
+                      <td class="px-2.5 py-1.5">
                         <StatusBadge
                           v-if="fn.category"
                           :scale="biaCategory"
@@ -1220,14 +1359,14 @@ const highestCategoryTooltip = computed(() => {
                           class="text-muted"
                         >—</span>
                       </td>
-                      <td class="px-4 py-2">
+                      <td class="px-2.5 py-1.5">
                         {{ fn.expected_mtd || '—' }}
                       </td>
                     </tr>
                     <tr v-if="!detail.functions.length">
                       <td
                         colspan="4"
-                        class="px-4 py-3 text-muted"
+                        class="px-3 py-2.5 text-muted"
                       >
                         No business function recorded.
                       </td>
@@ -1235,6 +1374,14 @@ const highestCategoryTooltip = computed(() => {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                v-model:page="signFnPage"
+                v-model:per-page="signFnPerPage"
+                page-sizes
+                compact
+                :total="detail.functions.length"
+                label="Business function criticality"
+              />
             </UCard>
           </div>
 
@@ -1263,14 +1410,17 @@ const highestCategoryTooltip = computed(() => {
             @click="exportDetailSection('details')"
           />
         </div>
-        <UCard class="mt-3">
+        <UCard
+          class="mt-3"
+          :ui="DETAIL_CARD_UI"
+        >
           <template #header>
-            <h2 class="text-base font-semibold text-highlighted">
-              Personnel & risk assessment questionnaire
+            <h2 class="text-sm font-semibold text-highlighted">
+              Personnel &amp; risk assessment questionnaire
             </h2>
           </template>
-          <dl class="divide-y divide-default text-sm">
-            <div class="grid grid-cols-3 gap-4 py-2.5">
+          <dl class="divide-y divide-default text-xs sm:text-[13px]">
+            <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
               <dt class="text-muted">
                 Total personnel
               </dt>
@@ -1305,7 +1455,7 @@ const highestCategoryTooltip = computed(() => {
                 </p>
               </dd>
             </div>
-            <div class="grid grid-cols-3 gap-4 py-2.5">
+            <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
               <dt class="text-muted">
                 BC considered in RA
               </dt>
@@ -1313,7 +1463,7 @@ const highestCategoryTooltip = computed(() => {
                 {{ detail.ra_questionnaire.considered_bc }}
               </dd>
             </div>
-            <div class="grid grid-cols-3 gap-4 py-2.5">
+            <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
               <dt class="text-muted">
                 Risk assessment tools
               </dt>
@@ -1321,7 +1471,7 @@ const highestCategoryTooltip = computed(() => {
                 {{ detail.ra_questionnaire.tools_used }} (BC controls included: {{ detail.ra_questionnaire.controls_included }})
               </dd>
             </div>
-            <div class="grid grid-cols-3 gap-4 py-2.5">
+            <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
               <dt class="text-muted">
                 Location RA completed
               </dt>
@@ -1341,7 +1491,7 @@ const highestCategoryTooltip = computed(() => {
             <div
               v-if="detail.notes?.ra_justification || detail.ra_questionnaire.ra_justification_required"
               data-gap-target="details-ra"
-              class="grid grid-cols-3 gap-4 rounded-md px-2 -mx-2 py-2.5"
+              class="grid grid-cols-3 gap-3 rounded-md px-2 -mx-2 py-1.5 sm:py-2"
               :class="isGapTargetActive('details-ra') ? 'gap-flash-box' : ''"
             >
               <dt class="text-muted">
@@ -1363,9 +1513,9 @@ const highestCategoryTooltip = computed(() => {
       </template>
 
       <template #functions>
-        <div class="mt-4 space-y-4">
+        <div class="mt-3 space-y-3">
           <div
-            class="flex flex-wrap gap-1.5 rounded-lg border border-default bg-elevated/40 p-1"
+            class="flex flex-wrap gap-1 rounded-lg border border-default bg-elevated/40 p-1"
             role="tablist"
             aria-label="Business function parts"
           >
@@ -1375,7 +1525,7 @@ const highestCategoryTooltip = computed(() => {
               type="button"
               role="tab"
               :aria-selected="functionPart === item.value"
-              class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition"
+              class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition"
               :class="functionPart === item.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
               @click="functionPart = item.value"
             >
@@ -1394,16 +1544,75 @@ const highestCategoryTooltip = computed(() => {
             </button>
           </div>
 
+          <UCard :ui="{ body: 'p-0 sm:p-0' }">
+            <ListFilterBar
+              compact
+              :bordered="false"
+              :filtered="hasFnFilters"
+              @clear="clearFnFilters"
+            >
+              <template #search>
+                <UInput
+                  v-model="fnSearch"
+                  size="sm"
+                  icon="i-lucide-search"
+                  placeholder="Search business function..."
+                  aria-label="Search business functions"
+                  class="w-full"
+                />
+              </template>
+              <USelectMenu
+                v-model="fnCategory"
+                size="sm"
+                value-key="value"
+                :items="CATEGORY_FILTER_ITEMS"
+                :search-input="false"
+                aria-label="Filter functions by category"
+                class="w-44"
+              />
+              <template #actions>
+                <span class="text-xs text-muted tabular-nums">
+                  Showing {{ formatNumber(filteredFunctions.length, 0) }} of {{ formatNumber(detail.functions.length, 0) }} functions
+                </span>
+              </template>
+            </ListFilterBar>
+          </UCard>
+
           <div
             v-show="functionPart === 'impact'"
-            class="space-y-6"
+            class="space-y-3.5"
           >
-            <UCard :ui="{ body: 'p-0 sm:p-0' }">
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
-                <p class="text-sm text-muted">
-                  Part 1 &amp; Part 2a: Suggested vs Expected MTD, Business Function Category, peak financial loss, and maximum impact scores ({{ scoreRangeLabel }}).
-                </p>
-                <div class="flex flex-wrap items-center gap-3">
+            <UCard :ui="TABLE_CARD_UI">
+              <div class="flex flex-wrap items-center justify-between gap-2.5 border-b border-default px-3.5 py-2.5">
+                <div class="space-y-1.5">
+                  <p class="text-xs text-muted">
+                    Part 1 &amp; Part 2a: Suggested vs Expected MTD, Business Function Category, peak financial loss, and impact scores ({{ scoreRangeLabel }}).
+                  </p>
+                  <div
+                    class="inline-flex flex-wrap gap-1 rounded-md border border-default bg-elevated/40 p-0.5 text-xs"
+                    role="tablist"
+                    aria-label="Part 1 views"
+                  >
+                    <button
+                      v-for="viewOption in [
+                        { value: 'summary', label: 'MTD & Peak summary' },
+                        { value: 'loss', label: 'Financial loss (matrix)' },
+                        { value: 'scores', label: 'Impact scores (A & B)' },
+                        { value: 'reference', label: 'Reference & formula' },
+                      ] as const"
+                      :key="viewOption.value"
+                      type="button"
+                      role="tab"
+                      :aria-selected="impactView === viewOption.value"
+                      class="rounded px-2 py-0.5 text-xs font-medium transition"
+                      :class="impactView === viewOption.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                      @click="impactView = viewOption.value"
+                    >
+                      {{ viewOption.label }}
+                    </button>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
                   <p
                     v-if="detail.loss_totals"
                     class="text-xs text-muted tabular-nums"
@@ -1411,6 +1620,29 @@ const highestCategoryTooltip = computed(() => {
                     Total peak loss ({{ peakPeriodLabel }}):
                     <span class="font-semibold text-highlighted">{{ formatCurrency(detail.loss_totals.peak_loss ?? detail.loss_totals.fin_loss_w4) }}</span>
                   </p>
+                  <div
+                    v-if="impactView !== 'reference'"
+                    class="inline-flex shrink-0 rounded-md border border-default p-0.5 text-xs"
+                    role="group"
+                    aria-label="Filter Part 1 functions"
+                  >
+                    <button
+                      type="button"
+                      class="rounded px-2 py-0.5 font-medium transition"
+                      :class="!impactIssuesOnly ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                      @click="impactIssuesOnly = false"
+                    >
+                      All ({{ filteredFunctions.length }})
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded px-2 py-0.5 font-medium transition"
+                      :class="impactIssuesOnly ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                      @click="impactIssuesOnly = true"
+                    >
+                      MTD mismatches ({{ filteredFunctions.filter(fnHasImpactIssue).length }})
+                    </button>
+                  </div>
                   <UButton
                     color="neutral"
                     variant="outline"
@@ -1424,19 +1656,27 @@ const highestCategoryTooltip = computed(() => {
                 </div>
               </div>
               <UTable
-                :data="detail.functions"
+                v-if="impactView === 'summary'"
+                :data="pagedImpactFunctions"
                 :columns="impactColumns"
                 :meta="impactTableMeta"
-                :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+                :ui="COMPACT_UTABLE_UI"
               >
                 <template #suggested_mtd-header>
                   <span class="inline-flex items-center gap-1">
                     <span>Suggested MTD</span>
                     <UTooltip text="Recommended Maximum Tolerable Downtime derived from financial loss and regulatory/customer impact.">
-                      <UIcon
-                        name="i-lucide-info"
-                        class="size-3.5 text-muted"
-                      />
+                      <button
+                        type="button"
+                        aria-label="About Suggested MTD"
+                        class="inline-flex items-center rounded text-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        <UIcon
+                          name="i-lucide-info"
+                          class="size-3.5"
+                          aria-hidden="true"
+                        />
+                      </button>
                     </UTooltip>
                   </span>
                 </template>
@@ -1444,10 +1684,17 @@ const highestCategoryTooltip = computed(() => {
                   <span class="inline-flex items-center gap-1">
                     <span>Expected MTD</span>
                     <UTooltip text="Committed Maximum Tolerable Downtime target for this business function.">
-                      <UIcon
-                        name="i-lucide-info"
-                        class="size-3.5 text-muted"
-                      />
+                      <button
+                        type="button"
+                        aria-label="About Expected MTD"
+                        class="inline-flex items-center rounded text-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        <UIcon
+                          name="i-lucide-info"
+                          class="size-3.5"
+                          aria-hidden="true"
+                        />
+                      </button>
                     </UTooltip>
                   </span>
                 </template>
@@ -1518,48 +1765,63 @@ const highestCategoryTooltip = computed(() => {
                   <span class="tabular-nums">A: {{ row.original.reg_score_max }} · B: {{ row.original.cust_score_max }}</span>
                 </template>
               </UTable>
-            </UCard>
-
-            <UCard :ui="{ body: 'p-0 sm:p-0' }">
-              <template #header>
-                <h2 class="text-base font-semibold text-highlighted">
-                  Potential cumulative financial loss (IDR) — {{ impactPeriods[0] }} to {{ impactPeriods[impactPeriods.length - 1] }}
-                </h2>
-              </template>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <thead>
-                    <tr class="border-b border-default text-xs font-medium uppercase tracking-wide text-muted">
-                      <th class="py-3 ps-4 pe-3 whitespace-nowrap">
+              <div
+                v-else-if="impactView === 'loss'"
+                id="part1-loss-region"
+                tabindex="0"
+                role="region"
+                aria-label="Potential cumulative financial loss (IDR)"
+                class="overflow-x-auto"
+              >
+                <table class="w-full border-separate border-spacing-0 text-left text-xs">
+                  <thead class="sticky top-0 z-20 bg-default">
+                    <tr class="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      <th
+                        scope="col"
+                        class="sticky left-0 z-30 w-10 border-b border-default bg-default py-1.5 ps-3.5 pe-2 whitespace-nowrap"
+                      >
                         No
                       </th>
-                      <th class="py-3 px-3 whitespace-nowrap">
+                      <th
+                        scope="col"
+                        class="sticky left-10 z-30 min-w-40 max-w-52 border-b border-r border-default bg-default py-1.5 px-2.5 whitespace-nowrap"
+                      >
                         Business function
                       </th>
                       <th
                         v-for="periodLabel in impactPeriods"
                         :key="`loss-h-${periodLabel}`"
-                        class="py-3 px-3 text-right whitespace-nowrap"
+                        scope="col"
+                        class="border-b border-default py-1.5 px-2.5 text-right whitespace-nowrap"
                       >
                         {{ periodLabel }}
                       </th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-default">
+                  <tbody>
+                    <tr v-if="!pagedImpactFunctions.length">
+                      <td
+                        :colspan="impactPeriods.length + 2"
+                        class="border-b border-default px-3.5 py-4 text-center text-xs text-muted"
+                      >
+                        No business function matches the active filter.
+                      </td>
+                    </tr>
                     <tr
-                      v-for="fn in detail.functions"
+                      v-for="fn in pagedImpactFunctions"
                       :key="`loss-${fn.seq_no}`"
+                      class="group hover:bg-elevated/40"
                     >
-                      <td class="py-3 ps-4 pe-3 tabular-nums text-muted">
+                      <td class="sticky left-0 z-10 w-10 border-b border-default bg-default py-1.5 ps-3.5 pe-2 tabular-nums text-muted group-hover:bg-elevated/40">
                         {{ fn.seq_no }}
                       </td>
-                      <td class="py-3 px-3 font-medium text-highlighted whitespace-nowrap">
+                      <td class="sticky left-10 z-10 min-w-40 max-w-52 border-b border-r border-default bg-default py-1.5 px-2.5 font-medium text-highlighted group-hover:bg-elevated/40">
                         {{ fn.name }}
                       </td>
                       <td
                         v-for="(periodLabel, idx) in impactPeriods"
                         :key="`loss-${fn.seq_no}-${periodLabel}`"
-                        class="py-3 px-3 text-right tabular-nums whitespace-nowrap"
+                        class="border-b border-default py-1.5 px-2.5 text-right tabular-nums whitespace-nowrap"
                         :class="[lossTone(fn.losses?.[idx]), isTriggerPeriod(fn, idx, 'loss') ? 'bg-error/10 ring-1 ring-inset ring-error/30' : '']"
                         :title="lossCellTitle(fn.losses?.[idx])"
                       >
@@ -1568,15 +1830,15 @@ const highestCategoryTooltip = computed(() => {
                     </tr>
                   </tbody>
                   <tfoot v-if="detail.functions.length">
-                    <tr class="border-t border-default bg-elevated/40 font-semibold text-highlighted">
-                      <td class="py-3 ps-4 pe-3" />
-                      <td class="py-3 px-3 whitespace-nowrap">
-                        Total
+                    <tr class="bg-elevated/40 font-semibold text-highlighted">
+                      <td class="sticky left-0 z-10 border-t border-default bg-elevated/90 py-2 ps-3.5 pe-2" />
+                      <td class="sticky left-10 z-10 border-t border-r border-default bg-elevated/90 py-2 px-2.5 whitespace-nowrap">
+                        Total (all {{ formatNumber(detail.functions.length, 0) }})
                       </td>
                       <td
                         v-for="(totalVal, idx) in lossPeriodTotals"
                         :key="`loss-total-${idx}`"
-                        class="py-3 px-3 text-right tabular-nums whitespace-nowrap"
+                        class="border-t border-default py-2 px-2.5 text-right tabular-nums whitespace-nowrap"
                       >
                         {{ formatCurrency(totalVal) }}
                       </td>
@@ -1584,67 +1846,84 @@ const highestCategoryTooltip = computed(() => {
                   </tfoot>
                 </table>
               </div>
-            </UCard>
-
-            <UCard :ui="{ body: 'p-0 sm:p-0' }">
-              <template #header>
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h2 class="text-base font-semibold text-highlighted">
-                    Potential regulatory (A) &amp; customer service (B) impact (Score {{ scoreRangeLabel }}) — {{ impactPeriods[0] }} to {{ impactPeriods[impactPeriods.length - 1] }}
-                  </h2>
-                  <span class="text-xs text-muted">A = Regulatory Impact · B = Customer Service Impact</span>
-                </div>
-              </template>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <thead>
-                    <tr class="border-b border-default text-xs font-medium uppercase tracking-wide text-muted">
-                      <th class="py-3 ps-4 pe-3 whitespace-nowrap">
+              <div
+                v-else-if="impactView === 'scores'"
+                id="part1-scores-region"
+                tabindex="0"
+                role="region"
+                aria-label="Potential regulatory and customer service impact scores"
+                class="overflow-x-auto"
+              >
+                <table class="w-full border-separate border-spacing-0 text-left text-xs">
+                  <thead class="sticky top-0 z-20 bg-default">
+                    <tr class="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      <th
+                        scope="col"
+                        class="sticky left-0 z-30 w-10 border-b border-default bg-default py-1.5 ps-3.5 pe-2 whitespace-nowrap"
+                      >
                         No
                       </th>
-                      <th class="py-3 px-3 whitespace-nowrap">
+                      <th
+                        scope="col"
+                        class="sticky left-10 z-30 min-w-40 max-w-52 border-b border-r border-default bg-default py-1.5 px-2.5 whitespace-nowrap"
+                      >
                         Business function
                       </th>
-                      <th class="py-3 px-3 whitespace-nowrap">
+                      <th
+                        scope="col"
+                        class="border-b border-default py-1.5 px-2.5 whitespace-nowrap"
+                      >
                         Impact
                       </th>
                       <th
                         v-for="periodLabel in impactPeriods"
                         :key="`score-h-${periodLabel}`"
-                        class="py-3 px-3 text-center whitespace-nowrap"
+                        scope="col"
+                        class="border-b border-default py-1.5 px-2.5 text-center whitespace-nowrap"
                       >
                         {{ periodLabel }}
                       </th>
-                      <th class="py-3 px-3 text-right whitespace-nowrap">
+                      <th
+                        scope="col"
+                        class="border-b border-default py-1.5 px-2.5 text-right whitespace-nowrap"
+                      >
                         Suggested MTD
                       </th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-default">
+                  <tbody>
+                    <tr v-if="!pagedImpactFunctions.length">
+                      <td
+                        :colspan="impactPeriods.length + 4"
+                        class="border-b border-default px-3.5 py-4 text-center text-xs text-muted"
+                      >
+                        No business function matches the active filter.
+                      </td>
+                    </tr>
                     <template
-                      v-for="fn in detail.functions"
+                      v-for="fn in pagedImpactFunctions"
                       :key="`score-${fn.seq_no}`"
                     >
                       <tr>
                         <td
                           rowspan="2"
-                          class="py-3 ps-4 pe-3 align-top tabular-nums text-muted"
+                          class="sticky left-0 z-10 w-10 border-b border-default bg-default py-1.5 ps-3.5 pe-2 align-top tabular-nums text-muted"
                         >
                           {{ fn.seq_no }}
                         </td>
                         <td
                           rowspan="2"
-                          class="py-3 px-3 align-top font-medium text-highlighted whitespace-nowrap"
+                          class="sticky left-10 z-10 min-w-40 max-w-52 border-b border-r border-default bg-default py-1.5 px-2.5 align-top font-medium text-highlighted"
                         >
                           {{ fn.name }}
                         </td>
-                        <td class="py-2 px-3 text-xs font-medium text-muted whitespace-nowrap">
+                        <td class="border-b border-default/60 py-1.5 px-2.5 text-[11px] font-medium text-muted whitespace-nowrap">
                           Regulatory (A)
                         </td>
                         <td
                           v-for="(periodLabel, idx) in impactPeriods"
                           :key="`reg-${fn.seq_no}-${periodLabel}`"
-                          class="py-2 px-3 text-center tabular-nums"
+                          class="border-b border-default/60 py-1.5 px-2.5 text-center tabular-nums"
                           :class="[scoreTone(fn.regulatory_scores?.[idx]), isTriggerPeriod(fn, idx, 'regulatory') ? 'bg-error/10 ring-1 ring-inset ring-error/30' : '']"
                           :title="impactScoreTitle('regulatory', fn.regulatory_scores?.[idx])"
                         >
@@ -1652,33 +1931,33 @@ const highestCategoryTooltip = computed(() => {
                         </td>
                         <td
                           rowspan="2"
-                          class="py-3 px-3 text-right align-top"
+                          class="border-b border-default py-1.5 px-2.5 text-right align-top"
                         >
                           <p class="font-medium text-highlighted whitespace-nowrap">
                             {{ fn.suggested_mtd }}
                           </p>
                           <p
                             v-if="fn.suggested_mtd_matches === false && fn.computed_suggested_mtd"
-                            class="mt-1 text-[11px] font-medium text-warning whitespace-nowrap"
+                            class="mt-0.5 text-[11px] font-medium text-warning whitespace-nowrap"
                           >
                             Rule suggests: {{ fn.computed_suggested_mtd }}
                           </p>
                           <p
                             v-if="triggerSummary(fn)"
-                            class="mt-1 max-w-56 text-[11px] leading-snug text-muted"
+                            class="mt-0.5 max-w-52 text-[11px] leading-snug text-muted"
                           >
                             {{ triggerSummary(fn) }}
                           </p>
                         </td>
                       </tr>
                       <tr class="bg-elevated/30">
-                        <td class="py-2 px-3 text-xs font-medium text-muted whitespace-nowrap">
+                        <td class="border-b border-default py-1.5 px-2.5 text-[11px] font-medium text-muted whitespace-nowrap">
                           Customer (B)
                         </td>
                         <td
                           v-for="(periodLabel, idx) in impactPeriods"
                           :key="`cust-${fn.seq_no}-${periodLabel}`"
-                          class="py-2 px-3 text-center tabular-nums"
+                          class="border-b border-default py-1.5 px-2.5 text-center tabular-nums"
                           :class="[scoreTone(fn.customer_scores?.[idx]), isTriggerPeriod(fn, idx, 'customer') ? 'bg-error/10 ring-1 ring-inset ring-error/30' : '']"
                           :title="impactScoreTitle('customer', fn.customer_scores?.[idx])"
                         >
@@ -1689,524 +1968,259 @@ const highestCategoryTooltip = computed(() => {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                v-if="impactView !== 'reference'"
+                v-model:page="impactPage"
+                v-model:per-page="impactPerPage"
+                page-sizes
+                compact
+                :total="filteredImpactFunctions.length"
+                label="Impact functions"
+              />
             </UCard>
 
-            <UCard v-if="detail.impact_reference">
-              <template #header>
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h2 class="text-base font-semibold text-highlighted">
-                    Impact reference matrix (Config {{ detail.config_version || 'active' }})
-                  </h2>
-                  <span class="text-xs text-muted">
-                    Alert threshold: &gt; {{ formatCurrency(detail.impact_reference.loss_alert_idr) }} or Score ≥ {{ detail.impact_reference.score_alert }}
-                  </span>
-                </div>
-              </template>
-              <div class="grid gap-6 lg:grid-cols-2">
-                <div v-if="detail.impact_reference.financial_bands.length">
-                  <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
-                    Potential cumulative financial loss matrix
-                  </h3>
-                  <dl class="mt-2 divide-y divide-default text-sm">
-                    <div
-                      v-for="band in detail.impact_reference.financial_bands"
-                      :key="band.code"
-                      class="flex items-baseline justify-between gap-4 py-2"
-                    >
-                      <dt class="font-medium text-highlighted">
-                        {{ band.label }}
-                      </dt>
-                      <dd class="text-right text-muted tabular-nums">
-                        {{ band.description }}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-                <div v-if="detail.impact_reference.impact_matrix.length">
-                  <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
-                    Regulatory (A) &amp; customer service (B) matrix
-                  </h3>
-                  <div class="mt-2 divide-y divide-default text-xs">
-                    <div
-                      v-for="item in detail.impact_reference.impact_matrix"
-                      :key="item.score"
-                      class="py-2"
-                    >
-                      <p
-                        class="font-semibold"
-                        :class="scoreTone(item.score)"
+            <template v-if="impactView === 'reference'">
+              <UCard
+                v-if="detail.impact_reference"
+                :ui="DETAIL_CARD_UI"
+              >
+                <template #header>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-sm font-semibold text-highlighted">
+                      Impact reference matrix (Config {{ detail.config_version || 'active' }})
+                    </h2>
+                    <span class="text-xs text-muted">
+                      Alert threshold: &gt; {{ formatCurrency(detail.impact_reference.loss_alert_idr) }} or Score ≥ {{ detail.impact_reference.score_alert }}
+                    </span>
+                  </div>
+                </template>
+                <div class="grid gap-4 lg:grid-cols-2">
+                  <div v-if="detail.impact_reference.financial_bands.length">
+                    <h3 class="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      Potential cumulative financial loss matrix
+                    </h3>
+                    <dl class="mt-1.5 divide-y divide-default text-xs">
+                      <div
+                        v-for="band in detail.impact_reference.financial_bands"
+                        :key="band.code"
+                        class="flex items-baseline justify-between gap-3 py-1.5"
                       >
-                        Score {{ item.score }}
-                      </p>
-                      <p class="mt-0.5 text-muted">
-                        <span class="font-medium text-highlighted">Regulatory (A):</span> {{ item.regulatory }}
-                      </p>
-                      <p class="mt-0.5 text-muted">
-                        <span class="font-medium text-highlighted">Customer (B):</span> {{ item.customer }}
-                      </p>
+                        <dt class="font-medium text-highlighted">
+                          {{ band.label }}
+                        </dt>
+                        <dd class="text-right text-muted tabular-nums">
+                          {{ band.description }}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <div v-if="detail.impact_reference.impact_matrix.length">
+                    <h3 class="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      Regulatory (A) &amp; customer service (B) matrix
+                    </h3>
+                    <div class="mt-1.5 divide-y divide-default text-xs">
+                      <div
+                        v-for="item in detail.impact_reference.impact_matrix"
+                        :key="item.score"
+                        class="py-1.5"
+                      >
+                        <p
+                          class="font-semibold"
+                          :class="scoreTone(item.score)"
+                        >
+                          Score {{ item.score }}
+                        </p>
+                        <p class="mt-0.5 text-muted">
+                          <span class="font-medium text-highlighted">Regulatory (A):</span> {{ item.regulatory }}
+                        </p>
+                        <p class="mt-0.5 text-muted">
+                          <span class="font-medium text-highlighted">Customer (B):</span> {{ item.customer }}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-              <div
-                v-if="detail.impact_reference.expected_mtd?.length"
-                class="mt-4 border-t border-default pt-4"
-              >
-                <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
-                  Expected MTD → Business Function Category mapping (Config {{ detail.config_version || 'active' }})
-                </h3>
-                <div class="mt-2 flex flex-wrap gap-2">
-                  <div
-                    v-for="row in detail.impact_reference.expected_mtd"
-                    :key="row.value"
-                    class="inline-flex items-center gap-1.5 rounded-md border border-default px-2.5 py-1 text-xs"
-                  >
-                    <span class="font-medium text-highlighted">{{ row.value }}</span>
-                    <span class="text-muted">→</span>
-                    <StatusBadge
-                      :scale="biaCategory"
-                      :value="row.category"
-                      size="sm"
-                    />
+                <div
+                  v-if="detail.impact_reference.expected_mtd?.length"
+                  class="mt-3 border-t border-default pt-3"
+                >
+                  <h3 class="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    Expected MTD → Business Function Category mapping (Config {{ detail.config_version || 'active' }})
+                  </h3>
+                  <div class="mt-1.5 flex flex-wrap gap-1.5">
+                    <div
+                      v-for="row in detail.impact_reference.expected_mtd"
+                      :key="row.value"
+                      class="inline-flex items-center gap-1.5 rounded-md border border-default px-2 py-0.5 text-xs"
+                    >
+                      <span class="font-medium text-highlighted">{{ row.value }}</span>
+                      <span class="text-muted">→</span>
+                      <StatusBadge
+                        :scale="biaCategory"
+                        :value="row.category"
+                        size="sm"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div
-                v-if="detail.guides?.suggested_mtd || detail.guides?.expected_mtd"
-                class="mt-4 space-y-1.5 border-t border-default pt-3 text-xs text-muted"
-              >
-                <p v-if="detail.guides?.suggested_mtd">
-                  <span class="font-medium text-highlighted">Suggested MTD guide:</span> {{ detail.guides.suggested_mtd }}
-                </p>
-                <p v-if="detail.guides?.expected_mtd">
-                  <span class="font-medium text-highlighted">Expected MTD guide:</span> {{ detail.guides.expected_mtd }}
-                </p>
-              </div>
-            </UCard>
+                <div
+                  v-if="detail.guides?.suggested_mtd || detail.guides?.expected_mtd"
+                  class="mt-3 space-y-1 border-t border-default pt-2.5 text-xs text-muted"
+                >
+                  <p v-if="detail.guides?.suggested_mtd">
+                    <span class="font-medium text-highlighted">Suggested MTD guide:</span> {{ detail.guides.suggested_mtd }}
+                  </p>
+                  <p v-if="detail.guides?.expected_mtd">
+                    <span class="font-medium text-highlighted">Expected MTD guide:</span> {{ detail.guides.expected_mtd }}
+                  </p>
+                </div>
+              </UCard>
 
-            <UCard>
-              <template #header>
-                <h2 class="text-base font-semibold text-highlighted">
-                  Financial loss formula &amp; rating justifications (Part 1)
-                </h2>
-              </template>
-              <dl class="divide-y divide-default text-sm">
-                <div class="grid grid-cols-3 gap-4 py-2.5">
-                  <dt class="text-muted">
-                    Financial loss formula
-                  </dt>
-                  <dd class="col-span-2 whitespace-pre-line">
-                    <span v-if="detail.notes?.loss_formula">{{ detail.notes.loss_formula }}</span>
-                    <UBadge
-                      v-else
-                      color="warning"
-                      variant="subtle"
-                      size="xs"
-                      label="Not provided"
-                    />
-                  </dd>
-                </div>
-                <div
-                  v-if="detail.notes?.justification_regulatory || !hasPart1Notes"
-                  class="grid grid-cols-3 gap-4 py-2.5"
-                >
-                  <dt class="text-muted">
-                    Regulatory impact (A)
-                  </dt>
-                  <dd class="col-span-2 whitespace-pre-line text-muted">
-                    {{ detail.notes?.justification_regulatory || '—' }}
-                  </dd>
-                </div>
-                <div
-                  v-if="detail.notes?.justification_customer || !hasPart1Notes"
-                  class="grid grid-cols-3 gap-4 py-2.5"
-                >
-                  <dt class="text-muted">
-                    Customer service impact (B)
-                  </dt>
-                  <dd class="col-span-2 whitespace-pre-line text-muted">
-                    {{ detail.notes?.justification_customer || '—' }}
-                  </dd>
-                </div>
-              </dl>
-            </UCard>
+              <UCard :ui="DETAIL_CARD_UI">
+                <template #header>
+                  <h2 class="text-sm font-semibold text-highlighted">
+                    Financial loss formula &amp; rating justifications (Part 1)
+                  </h2>
+                </template>
+                <dl class="divide-y divide-default text-xs sm:text-[13px]">
+                  <div class="grid grid-cols-3 gap-3 py-1.5 sm:py-2">
+                    <dt class="text-muted">
+                      Financial loss formula
+                    </dt>
+                    <dd class="col-span-2 whitespace-pre-line">
+                      <span v-if="detail.notes?.loss_formula">{{ detail.notes.loss_formula }}</span>
+                      <UBadge
+                        v-else
+                        color="warning"
+                        variant="subtle"
+                        size="xs"
+                        label="Not provided"
+                      />
+                    </dd>
+                  </div>
+                  <div
+                    v-if="detail.notes?.justification_regulatory || !hasPart1Notes"
+                    class="grid grid-cols-3 gap-3 py-1.5 sm:py-2"
+                  >
+                    <dt class="text-muted">
+                      Regulatory impact (A)
+                    </dt>
+                    <dd class="col-span-2 whitespace-pre-line text-muted">
+                      {{ detail.notes?.justification_regulatory || '—' }}
+                    </dd>
+                  </div>
+                  <div
+                    v-if="detail.notes?.justification_customer || !hasPart1Notes"
+                    class="grid grid-cols-3 gap-3 py-1.5 sm:py-2"
+                  >
+                    <dt class="text-muted">
+                      Customer service impact (B)
+                    </dt>
+                    <dd class="col-span-2 whitespace-pre-line text-muted">
+                      {{ detail.notes?.justification_customer || '—' }}
+                    </dd>
+                  </div>
+                </dl>
+              </UCard>
+            </template>
           </div>
 
           <div
             v-show="functionPart === 'dependencies'"
-            class="space-y-6"
+            class="space-y-3.5"
           >
-            <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  class="inline-flex flex-wrap items-center gap-1 rounded-md border border-default bg-elevated/40 p-0.5 text-xs"
+                  role="tablist"
+                  aria-label="Dependency type"
+                >
+                  <button
+                    v-for="tabOpt in depViewTabs"
+                    :key="tabOpt.value"
+                    type="button"
+                    role="tab"
+                    :aria-selected="depsView === tabOpt.value"
+                    class="inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition"
+                    :class="depsView === tabOpt.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                    @click="depsView = tabOpt.value"
+                  >
+                    <span>{{ tabOpt.label }}</span>
+                    <span
+                      v-if="tabOpt.count !== undefined"
+                      class="rounded bg-elevated px-1 py-0 text-[10px] text-muted tabular-nums"
+                    >
+                      {{ formatNumber(tabOpt.count, 0) }}
+                    </span>
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <div
+                    class="inline-flex shrink-0 rounded-md border border-default p-0.5 text-xs"
+                    role="group"
+                    aria-label="Filter dependency functions"
+                  >
+                    <button
+                      type="button"
+                      class="rounded px-2 py-0.5 font-medium transition"
+                      :class="depsFilter === 'all' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                      @click="depsFilter = 'all'"
+                    >
+                      All functions ({{ detail.functions.length }})
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded px-2 py-0.5 font-medium transition"
+                      :class="depsFilter === 'issues' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                      @click="depsFilter = 'issues'"
+                    >
+                      With gaps / alerts ({{ detail.functions.filter(fnHasDepIssue).length }})
+                    </button>
+                  </div>
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-file-spreadsheet"
+                    label="Export to Excel"
+                    :loading="sectionExporter.busy.value && activeExportSection === 'dependencies'"
+                    :disabled="sectionExporter.busy.value"
+                    @click="exportDetailSection('dependencies')"
+                  />
+                </div>
+              </div>
               <div
-                v-if="detail.guides?.it_dependency || detail.guides?.non_it_dependency"
-                class="min-w-0 flex-1 space-y-1 text-xs text-muted"
+                v-if="(depsView !== 'non_it' && detail.guides?.it_dependency) || (depsView !== 'it' && detail.guides?.non_it_dependency)"
+                class="space-y-0.5 text-xs text-muted"
               >
-                <p v-if="detail.guides?.it_dependency">
+                <p v-if="depsView !== 'non_it' && detail.guides?.it_dependency">
                   <span class="font-medium text-highlighted">IT dependency guide:</span> {{ detail.guides.it_dependency }}
                 </p>
-                <p v-if="detail.guides?.non_it_dependency">
+                <p v-if="depsView !== 'it' && detail.guides?.non_it_dependency">
                   <span class="font-medium text-highlighted">Non-IT dependency guide:</span> {{ detail.guides.non_it_dependency }}
                 </p>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <div
-                  class="inline-flex shrink-0 rounded-md border border-default p-0.5 text-xs"
-                  role="group"
-                  aria-label="Filter dependency functions"
-                >
-                  <button
-                    type="button"
-                    class="rounded px-2.5 py-1 font-medium transition"
-                    :class="depsFilter === 'all' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-                    @click="depsFilter = 'all'"
-                  >
-                    All functions ({{ detail.functions.length }})
-                  </button>
-                  <button
-                    type="button"
-                    class="rounded px-2.5 py-1 font-medium transition"
-                    :class="depsFilter === 'issues' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-                    @click="depsFilter = 'issues'"
-                  >
-                    With gaps / alerts ({{ detail.functions.filter(fnHasDepIssue).length }})
-                  </button>
-                </div>
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  size="xs"
-                  icon="i-lucide-file-spreadsheet"
-                  label="Export to Excel"
-                  :loading="sectionExporter.busy.value && activeExportSection === 'dependencies'"
-                  :disabled="sectionExporter.busy.value"
-                  @click="exportDetailSection('dependencies')"
-                />
-              </div>
             </div>
 
-            <UCard v-if="!displayedDepFunctions.length">
-              <p class="py-6 text-center text-sm text-muted">
-                No business function has IT or non-IT dependency gaps or alerts.
-              </p>
-            </UCard>
-
             <UCard
-              v-for="fn in displayedDepFunctions"
-              :key="fn.seq_no"
-              :data-gap-target="gapKey('dep-fn', fn.seq_no)"
-              :class="activeGapRow === gapKey('dep-fn', fn.seq_no) ? 'gap-flash-box' : ''"
+              v-if="showDepJustificationsCard"
+              :ui="DETAIL_CARD_UI"
             >
               <template #header>
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 class="text-base font-semibold text-highlighted">
-                      {{ fn.seq_no }}. {{ fn.name }}
-                    </h2>
-                    <p class="text-xs text-muted">
-                      Suggested MTD: <span class="font-medium text-highlighted">{{ fn.suggested_mtd }}</span> ·
-                      Expected MTD:
-                      <span :class="fn.expected_within_suggested === false ? 'font-medium text-error' : 'font-medium text-highlighted'">
-                        {{ fn.expected_mtd }}
-                      </span> ·
-                      Planned capacity: <span class="font-medium text-highlighted">{{ fn.planned_capacity }}</span>
-                    </p>
-                  </div>
-                  <StatusBadge
-                    :scale="biaCategory"
-                    :value="fn.category"
-                    size="sm"
-                  />
-                </div>
-              </template>
-
-              <div class="space-y-4">
-                <div
-                  v-for="itSection in itDependencySections(fn)"
-                  :key="`${fn.seq_no}-it-${itSection.key}`"
-                >
-                  <div class="flex items-center justify-between gap-2">
-                    <h3 class="text-sm font-semibold text-highlighted">
-                      {{ itSection.title }}
-                    </h3>
-                    <UBadge
-                      v-if="itSection.rows.length"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      :label="plural(itSection.rows.length, 'app')"
-                    />
-                  </div>
-                  <div class="mt-2 overflow-x-auto">
-                    <table class="w-full text-left text-sm">
-                      <thead class="border-b border-default bg-muted text-xs uppercase text-muted">
-                        <tr>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            Application
-                          </th>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            <span class="inline-flex items-center gap-1">
-                              <span>Committed RTO</span>
-                              <UTooltip :text="detail.guides?.rto || 'Recovery Time Objective — target maximum time to restore the IT application.'">
-                                <UIcon
-                                  name="i-lucide-info"
-                                  class="size-3.5 text-muted"
-                                />
-                              </UTooltip>
-                            </span>
-                          </th>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            <span class="inline-flex items-center gap-1">
-                              <span>Committed RPO</span>
-                              <UTooltip :text="detail.guides?.rpo || 'Recovery Point Objective — maximum acceptable data loss (LST, LSB, or LDB).'">
-                                <UIcon
-                                  name="i-lucide-info"
-                                  class="size-3.5 text-muted"
-                                />
-                              </UTooltip>
-                            </span>
-                          </th>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            Workaround
-                          </th>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            Backlog clear
-                          </th>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            <span class="inline-flex items-center gap-1">
-                              <span>DAAT</span>
-                              <UTooltip :text="detail.guides?.daat || 'Damage Assessment & Activation Time (Expected MTD − RTO − Backlog). Negative means RTO + backlog exceeds MTD.'">
-                                <UIcon
-                                  name="i-lucide-info"
-                                  class="size-3.5 text-muted"
-                                />
-                              </UTooltip>
-                            </span>
-                          </th>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            System usage
-                          </th>
-                          <th class="px-3 py-2 whitespace-nowrap">
-                            Workaround critical gaps
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody class="divide-y divide-default">
-                        <tr v-if="!itSection.rows.length">
-                          <td
-                            colspan="8"
-                            class="px-3 py-3 text-xs text-muted"
-                          >
-                            {{ itSection.empty }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-for="dep in itSection.rows"
-                          :key="`${itSection.key}-${dep.app_code}-${dep.app_name}`"
-                          :data-gap-target="gapKey('dep-it', fn.seq_no, dep.app_name || dep.app_code)"
-                          :class="isGapTargetActive(gapKey('dep-it', fn.seq_no, dep.app_name || dep.app_code)) ? 'gap-flash-row' : ''"
-                        >
-                          <td class="px-3 py-2 font-medium text-highlighted">
-                            <template v-if="dep.app_name?.trim().toUpperCase() === 'NA'">
-                              <span class="text-muted">No IT application dependency (NA)</span>
-                            </template>
-                            <template v-else>
-                              {{ dep.app_name }}
-                            </template>
-                          </td>
-                          <td class="px-3 py-2 tabular-nums whitespace-nowrap">
-                            <div class="inline-flex items-center gap-1">
-                              <span :class="dep.rto_reaches_mtd ? 'font-medium text-warning' : ''">
-                                {{ dep.rto }}
-                              </span>
-                              <UTooltip
-                                v-if="dep.rto_reaches_mtd"
-                                text="RTO ≥ Expected MTD — requires Part 2a justification"
-                              >
-                                <UIcon
-                                  name="i-lucide-triangle-alert"
-                                  class="size-3.5 text-warning"
-                                />
-                              </UTooltip>
-                            </div>
-                          </td>
-                          <td class="px-3 py-2 font-mono text-xs whitespace-nowrap">
-                            {{ dep.rpo }}
-                          </td>
-                          <td class="px-3 py-2 whitespace-nowrap">
-                            {{ dep.workaround }}
-                          </td>
-                          <td class="px-3 py-2 whitespace-nowrap">
-                            {{ dep.backlog_time }}
-                          </td>
-                          <td class="px-3 py-2 whitespace-nowrap">
-                            <div class="inline-flex items-center gap-1.5">
-                              <span :class="dep.daat_negative || dep.daat.startsWith('-') ? 'font-medium text-error' : ''">
-                                {{ dep.daat }}
-                              </span>
-                              <UBadge
-                                v-if="dep.daat && dep.daat !== '—' && dep.daat.toUpperCase() !== 'NA'"
-                                :color="dep.daat_negative || dep.daat.startsWith('-') ? 'error' : 'success'"
-                                variant="subtle"
-                                size="xs"
-                                :label="dep.daat_negative || dep.daat.startsWith('-') ? 'Gap' : 'OK'"
-                              />
-                              <UTooltip
-                                v-if="dep.daat_warnings?.length"
-                                :text="dep.daat_warnings.join(' ')"
-                              >
-                                <UIcon
-                                  name="i-lucide-info"
-                                  class="size-3.5 text-muted"
-                                />
-                              </UTooltip>
-                            </div>
-                          </td>
-                          <td class="px-3 py-2 whitespace-nowrap">
-                            {{ dep.system_usage }}
-                          </td>
-                          <td class="px-3 py-2 text-muted">
-                            <UBadge
-                              v-if="dep.workaround_gap_required && !dep.critical_gap"
-                              color="error"
-                              variant="subtle"
-                              size="xs"
-                              label="Mandatory gap note missing"
-                            />
-                            <template v-else>
-                              {{ dep.critical_gap || '—' }}
-                            </template>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <div
-                  v-for="section in nonItDependencySections(fn)"
-                  :key="`${fn.seq_no}-${section.key}`"
-                >
-                  <h3 class="text-sm font-semibold text-highlighted">
-                    {{ section.title }}
-                  </h3>
-                  <div class="mt-2 overflow-x-auto">
-                    <table class="w-full text-left text-sm">
-                      <thead class="border-b border-default bg-muted text-xs uppercase text-muted">
-                        <tr>
-                          <th class="px-3 py-2">
-                            Party / business unit
-                          </th>
-                          <th class="px-3 py-2">
-                            Planned capacity
-                          </th>
-                          <th class="px-3 py-2">
-                            Expected MTD
-                          </th>
-                          <th class="px-3 py-2">
-                            SLA
-                          </th>
-                          <th class="px-3 py-2">
-                            Outsourcing
-                          </th>
-                          <th class="px-3 py-2">
-                            Material service
-                          </th>
-                          <th class="px-3 py-2">
-                            Alignment
-                          </th>
-                          <th class="px-3 py-2">
-                            Justification
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody class="divide-y divide-default">
-                        <tr v-if="!section.rows.length">
-                          <td
-                            colspan="8"
-                            class="px-3 py-3 text-xs text-muted"
-                          >
-                            {{ section.empty }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-for="(ndep, idx) in section.rows"
-                          :key="idx"
-                          :data-gap-target="gapKey('dep-nonit', fn.seq_no, section.key, ndep.party_name)"
-                          :class="isGapTargetActive(gapKey('dep-nonit', fn.seq_no, section.key, ndep.party_name)) ? 'gap-flash-row' : ''"
-                        >
-                          <td class="px-3 py-2 font-medium text-highlighted">
-                            {{ ndep.party_name }}
-                          </td>
-                          <td class="px-3 py-2 tabular-nums">
-                            {{ ndep.planned_capacity }}
-                          </td>
-                          <td class="px-3 py-2">
-                            {{ ndep.expected_mtd }}
-                          </td>
-                          <td class="px-3 py-2">
-                            {{ ndep.sla }}
-                          </td>
-                          <td class="px-3 py-2">
-                            {{ ndep.is_outsourcing }}
-                          </td>
-                          <td class="px-3 py-2">
-                            {{ ndep.is_material }}
-                          </td>
-                          <td class="px-3 py-2">
-                            <UTooltip
-                              v-if="ndep.alignment_warnings?.length"
-                              :text="ndep.alignment_warnings.join(' ')"
-                            >
-                              <UBadge
-                                color="warning"
-                                variant="subtle"
-                                size="xs"
-                                label="Needs justification"
-                              />
-                            </UTooltip>
-                            <UBadge
-                              v-else
-                              color="success"
-                              variant="subtle"
-                              size="xs"
-                              label="Aligned"
-                            />
-                          </td>
-                          <td class="max-w-xs px-3 py-2 whitespace-pre-line text-xs text-muted">
-                            <span
-                              v-if="ndep.justification"
-                              class="text-default"
-                            >{{ ndep.justification }}</span>
-                            <UBadge
-                              v-else-if="ndep.alignment_warnings?.length && !detail.notes?.justification_dependency"
-                              color="error"
-                              variant="subtle"
-                              size="xs"
-                              label="Required"
-                            />
-                            <template v-else>
-                              —
-                            </template>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            </UCard>
-
-            <UCard v-if="detail.notes?.justification_rto || detail.notes?.justification_dependency || detailSummary.missingRtoJustification || detailSummary.missingDepJustification">
-              <template #header>
-                <h2 class="text-base font-semibold text-highlighted">
-                  RTO &amp; dependency justifications (Part 2a &amp; Part 2b)
+                <h2 class="text-sm font-semibold text-highlighted">
+                  {{ depsView === 'it'
+                    ? 'IT RTO justification (Part 2a)'
+                    : depsView === 'non_it'
+                      ? 'Non-IT dependency justification (Part 2b)'
+                      : 'RTO & dependency justifications (Part 2a & Part 2b)' }}
                 </h2>
               </template>
-              <dl class="divide-y divide-default text-sm">
+              <dl class="divide-y divide-default text-xs sm:text-[13px]">
                 <div
-                  v-if="detail.notes?.justification_rto || detailSummary.missingRtoJustification"
+                  v-if="depsView !== 'non_it' && (detail.notes?.justification_rto || detailSummary.missingRtoJustification)"
                   data-gap-target="dep-rto-note"
-                  class="grid grid-cols-3 gap-4 rounded-md px-2 -mx-2 py-2.5"
+                  class="grid grid-cols-3 gap-3 rounded-md px-2 -mx-2 py-1.5 sm:py-2"
                   :class="isGapTargetActive('dep-rto-note') ? 'gap-flash-box' : ''"
                 >
                   <dt class="text-muted">
@@ -2224,8 +2238,8 @@ const highestCategoryTooltip = computed(() => {
                   </dd>
                 </div>
                 <div
-                  v-if="detail.notes?.justification_dependency || detailSummary.missingDepJustification"
-                  class="grid grid-cols-3 gap-4 py-2.5"
+                  v-if="depsView !== 'it' && (detail.notes?.justification_dependency || detailSummary.missingDepJustification)"
+                  class="grid grid-cols-3 gap-3 py-1.5 sm:py-2"
                 >
                   <dt class="text-muted">
                     Dependency capacity / MTD justification (Part 2b)
@@ -2243,16 +2257,512 @@ const highestCategoryTooltip = computed(() => {
                 </div>
               </dl>
             </UCard>
+
+            <UCard
+              v-if="!displayedDepFunctions.length"
+              :ui="DETAIL_CARD_UI"
+            >
+              <p class="py-4 text-center text-xs text-muted">
+                {{ hasFnFilters
+                  ? 'No business function matches the active filter.'
+                  : depsView === 'it'
+                    ? 'No business function has IT dependency gaps or alerts.'
+                    : depsView === 'non_it'
+                      ? 'No business function has non-IT dependency gaps or alerts.'
+                      : 'No business function has IT or non-IT dependency gaps or alerts.' }}
+              </p>
+            </UCard>
+
+            <div
+              v-else
+              class="grid items-start gap-3.5 lg:grid-cols-[15.5rem_minmax(0,1fr)]"
+            >
+              <UCard
+                class="lg:sticky lg:top-4"
+                :ui="{ header: 'px-3 py-2 sm:px-3.5', body: 'p-1.5 sm:p-1.5' }"
+              >
+                <template #header>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      Business functions
+                    </span>
+                    <UBadge
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      :label="String(displayedDepFunctions.length)"
+                    />
+                  </div>
+                </template>
+                <ul
+                  class="max-h-[34rem] space-y-0.5 overflow-y-auto pe-1"
+                  role="list"
+                >
+                  <li
+                    v-for="item in displayedDepFunctions"
+                    :key="`dep-nav-${item.seq_no}`"
+                  >
+                    <button
+                      type="button"
+                      class="flex w-full items-start justify-between gap-1.5 rounded-md px-2 py-1.5 text-left transition hover:bg-elevated"
+                      :class="selectedDepFn?.seq_no === item.seq_no ? 'bg-primary/10 font-medium text-primary ring-1 ring-inset ring-primary/30' : ''"
+                      :aria-current="selectedDepFn?.seq_no === item.seq_no ? 'true' : undefined"
+                      @click="selectedDepSeqNo = item.seq_no"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <p class="truncate text-xs">
+                          {{ item.seq_no }}. {{ item.name }}
+                        </p>
+                        <p class="mt-0.5 truncate text-[11px] text-muted">
+                          <template v-if="depsView === 'it'">
+                            {{ item.category }} · {{ plural(item.it_dependencies.length, 'IT app') }}
+                          </template>
+                          <template v-else-if="depsView === 'non_it'">
+                            {{ item.category }} · {{ plural(item.non_it_dependencies.length, 'Non-IT dep') }}
+                          </template>
+                          <template v-else>
+                            {{ item.category }} · {{ item.it_dependencies.length }} IT · {{ item.non_it_dependencies.length }} Non-IT
+                          </template>
+                        </p>
+                      </div>
+                      <UBadge
+                        v-if="fnHasDepIssue(item)"
+                        color="error"
+                        variant="subtle"
+                        size="xs"
+                        label="Gap"
+                        class="mt-0.5 shrink-0"
+                      />
+                    </button>
+                  </li>
+                </ul>
+              </UCard>
+
+              <UCard
+                v-for="fn in (selectedDepFn ? [selectedDepFn] : [])"
+                :key="fn.seq_no"
+                :data-gap-target="gapKey('dep-fn', fn.seq_no)"
+                :class="activeGapRow === gapKey('dep-fn', fn.seq_no) ? 'gap-flash-box' : ''"
+                :ui="DETAIL_CARD_UI"
+              >
+                <template #header>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 class="text-sm font-semibold text-highlighted">
+                        {{ fn.seq_no }}. {{ fn.name }}
+                      </h2>
+                      <p class="mt-0.5 text-xs text-muted">
+                        Suggested MTD: <span class="font-medium text-highlighted">{{ fn.suggested_mtd }}</span> ·
+                        Expected MTD:
+                        <span :class="fn.expected_within_suggested === false ? 'font-medium text-error' : 'font-medium text-highlighted'">
+                          {{ fn.expected_mtd }}
+                        </span> ·
+                        Planned capacity: <span class="font-medium text-highlighted">{{ fn.planned_capacity }}</span>
+                      </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <StatusBadge
+                        :scale="biaCategory"
+                        :value="fn.category"
+                        size="sm"
+                      />
+                      <div class="inline-flex items-center gap-0.5 rounded-md border border-default px-1 py-0.5 text-xs text-muted">
+                        <UButton
+                          color="neutral"
+                          variant="ghost"
+                          size="xs"
+                          icon="i-lucide-chevron-left"
+                          aria-label="Previous business function"
+                          :disabled="selectedDepIndex <= 0"
+                          @click="selectRelativeDep(-1)"
+                        />
+                        <span class="px-1 tabular-nums text-[11px]">
+                          {{ selectedDepIndex + 1 }} / {{ displayedDepFunctions.length }}
+                        </span>
+                        <UButton
+                          color="neutral"
+                          variant="ghost"
+                          size="xs"
+                          icon="i-lucide-chevron-right"
+                          aria-label="Next business function"
+                          :disabled="selectedDepIndex < 0 || selectedDepIndex >= displayedDepFunctions.length - 1"
+                          @click="selectRelativeDep(1)"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </template>
+
+                <div class="space-y-3">
+                  <template v-if="depsView !== 'non_it'">
+                    <div
+                      v-for="itSection in itDependencySections(fn)"
+                      :key="`${fn.seq_no}-it-${itSection.key}`"
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <h3 class="text-xs font-semibold text-highlighted">
+                          {{ itSection.title }}
+                        </h3>
+                        <UBadge
+                          v-if="itSection.rows.length"
+                          color="neutral"
+                          variant="subtle"
+                          size="xs"
+                          :label="plural(itSection.rows.length, 'app')"
+                        />
+                      </div>
+                      <div
+                        tabindex="0"
+                        role="region"
+                        :aria-label="`${fn.name} — ${itSection.title}`"
+                        class="mt-1.5 overflow-x-auto"
+                      >
+                        <table class="w-full text-left text-xs">
+                          <thead class="border-b border-default bg-muted text-[11px] uppercase text-muted">
+                            <tr>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                Application
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                <span class="inline-flex items-center gap-1">
+                                  <span>Committed RTO</span>
+                                  <UTooltip :text="detail.guides?.rto || 'Recovery Time Objective — target maximum time to restore the IT application.'">
+                                    <button
+                                      type="button"
+                                      aria-label="About Committed RTO"
+                                      class="inline-flex items-center rounded text-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+                                    >
+                                      <UIcon
+                                        name="i-lucide-info"
+                                        class="size-3"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </UTooltip>
+                                </span>
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                <span class="inline-flex items-center gap-1">
+                                  <span>Committed RPO</span>
+                                  <UTooltip :text="detail.guides?.rpo || 'Recovery Point Objective — maximum acceptable data loss (LST, LSB, or LDB).'">
+                                    <button
+                                      type="button"
+                                      aria-label="About Committed RPO"
+                                      class="inline-flex items-center rounded text-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+                                    >
+                                      <UIcon
+                                        name="i-lucide-info"
+                                        class="size-3"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </UTooltip>
+                                </span>
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                Workaround
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                Backlog clear
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                <span class="inline-flex items-center gap-1">
+                                  <span>DAAT</span>
+                                  <UTooltip :text="detail.guides?.daat || 'Damage Assessment & Activation Time (Expected MTD − RTO − Backlog). Negative means RTO + backlog exceeds MTD.'">
+                                    <button
+                                      type="button"
+                                      aria-label="About DAAT"
+                                      class="inline-flex items-center rounded text-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+                                    >
+                                      <UIcon
+                                        name="i-lucide-info"
+                                        class="size-3"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </UTooltip>
+                                </span>
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                System usage
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5 whitespace-nowrap"
+                              >
+                                Workaround critical gaps
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody class="divide-y divide-default">
+                            <tr v-if="!itSection.rows.length">
+                              <td
+                                colspan="8"
+                                class="px-2.5 py-2 text-xs text-muted"
+                              >
+                                {{ itSection.empty }}
+                              </td>
+                            </tr>
+                            <tr
+                              v-for="dep in itSection.rows"
+                              :key="`${itSection.key}-${dep.app_code}-${dep.app_name}`"
+                              :data-gap-target="gapKey('dep-it', fn.seq_no, dep.app_name || dep.app_code)"
+                              :class="isGapTargetActive(gapKey('dep-it', fn.seq_no, dep.app_name || dep.app_code)) ? 'gap-flash-row' : ''"
+                            >
+                              <td class="px-2.5 py-1.5 font-medium text-highlighted">
+                                <template v-if="dep.app_name?.trim().toUpperCase() === 'NA'">
+                                  <span class="text-muted">No IT application dependency (NA)</span>
+                                </template>
+                                <template v-else>
+                                  {{ dep.app_name }}
+                                </template>
+                              </td>
+                              <td class="px-2.5 py-1.5 tabular-nums whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1">
+                                  <span :class="dep.rto_reaches_mtd ? 'font-medium text-warning' : ''">
+                                    {{ dep.rto }}
+                                  </span>
+                                  <UTooltip
+                                    v-if="dep.rto_reaches_mtd"
+                                    text="RTO ≥ Expected MTD — requires Part 2a justification"
+                                  >
+                                    <UIcon
+                                      name="i-lucide-triangle-alert"
+                                      class="size-3.5 text-warning"
+                                    />
+                                  </UTooltip>
+                                </div>
+                              </td>
+                              <td class="px-2.5 py-1.5 font-mono text-xs whitespace-nowrap">
+                                {{ dep.rpo }}
+                              </td>
+                              <td class="px-2.5 py-1.5 whitespace-nowrap">
+                                {{ dep.workaround }}
+                              </td>
+                              <td class="px-2.5 py-1.5 whitespace-nowrap">
+                                {{ dep.backlog_time }}
+                              </td>
+                              <td class="px-2.5 py-1.5 whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1">
+                                  <span :class="dep.daat_negative || dep.daat.startsWith('-') ? 'font-medium text-error' : ''">
+                                    {{ dep.daat }}
+                                  </span>
+                                  <UBadge
+                                    v-if="dep.daat && dep.daat !== '—' && dep.daat.toUpperCase() !== 'NA'"
+                                    :color="dep.daat_negative || dep.daat.startsWith('-') ? 'error' : 'success'"
+                                    variant="subtle"
+                                    size="xs"
+                                    :label="dep.daat_negative || dep.daat.startsWith('-') ? 'Gap' : 'OK'"
+                                  />
+                                  <UTooltip
+                                    v-if="dep.daat_warnings?.length"
+                                    :text="dep.daat_warnings.join(' ')"
+                                  >
+                                    <UIcon
+                                      name="i-lucide-info"
+                                      class="size-3.5 text-muted"
+                                    />
+                                  </UTooltip>
+                                </div>
+                              </td>
+                              <td class="px-2.5 py-1.5 whitespace-nowrap">
+                                {{ dep.system_usage }}
+                              </td>
+                              <td class="px-2.5 py-1.5 text-muted">
+                                <UBadge
+                                  v-if="dep.workaround_gap_required && !dep.critical_gap"
+                                  color="error"
+                                  variant="subtle"
+                                  size="xs"
+                                  label="Mandatory gap note missing"
+                                />
+                                <template v-else>
+                                  {{ dep.critical_gap || '—' }}
+                                </template>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </template>
+
+                  <template v-if="depsView !== 'it'">
+                    <div
+                      v-for="section in nonItDependencySections(fn)"
+                      :key="`${fn.seq_no}-${section.key}`"
+                    >
+                      <h3 class="text-xs font-semibold text-highlighted">
+                        {{ section.title }}
+                      </h3>
+                      <div
+                        tabindex="0"
+                        role="region"
+                        :aria-label="`${fn.name} — ${section.title}`"
+                        class="mt-1.5 overflow-x-auto"
+                      >
+                        <table class="w-full text-left text-xs">
+                          <thead class="border-b border-default bg-muted text-[11px] uppercase text-muted">
+                            <tr>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                Party / business unit
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                Planned capacity
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                Expected MTD
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                SLA
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                Outsourcing
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                Material service
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                Alignment
+                              </th>
+                              <th
+                                scope="col"
+                                class="px-2.5 py-1.5"
+                              >
+                                Justification
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody class="divide-y divide-default">
+                            <tr v-if="!section.rows.length">
+                              <td
+                                colspan="8"
+                                class="px-2.5 py-2 text-xs text-muted"
+                              >
+                                {{ section.empty }}
+                              </td>
+                            </tr>
+                            <tr
+                              v-for="(ndep, idx) in section.rows"
+                              :key="idx"
+                              :data-gap-target="gapKey('dep-nonit', fn.seq_no, section.key, ndep.party_name)"
+                              :class="isGapTargetActive(gapKey('dep-nonit', fn.seq_no, section.key, ndep.party_name)) ? 'gap-flash-row' : ''"
+                            >
+                              <td class="px-2.5 py-1.5 font-medium text-highlighted">
+                                {{ ndep.party_name }}
+                              </td>
+                              <td class="px-2.5 py-1.5 tabular-nums">
+                                {{ ndep.planned_capacity }}
+                              </td>
+                              <td class="px-2.5 py-1.5">
+                                {{ ndep.expected_mtd }}
+                              </td>
+                              <td class="px-2.5 py-1.5">
+                                {{ ndep.sla }}
+                              </td>
+                              <td class="px-2.5 py-1.5">
+                                {{ ndep.is_outsourcing }}
+                              </td>
+                              <td class="px-2.5 py-1.5">
+                                {{ ndep.is_material }}
+                              </td>
+                              <td class="px-2.5 py-1.5">
+                                <UTooltip
+                                  v-if="ndep.alignment_warnings?.length"
+                                  :text="ndep.alignment_warnings.join(' ')"
+                                >
+                                  <UBadge
+                                    color="warning"
+                                    variant="subtle"
+                                    size="xs"
+                                    label="Needs justification"
+                                  />
+                                </UTooltip>
+                                <UBadge
+                                  v-else
+                                  color="success"
+                                  variant="subtle"
+                                  size="xs"
+                                  label="Aligned"
+                                />
+                              </td>
+                              <td class="max-w-xs px-2.5 py-1.5 whitespace-pre-line text-xs text-muted">
+                                <span
+                                  v-if="ndep.justification"
+                                  class="text-default"
+                                >{{ ndep.justification }}</span>
+                                <UBadge
+                                  v-else-if="ndep.alignment_warnings?.length && !detail.notes?.justification_dependency"
+                                  color="error"
+                                  variant="subtle"
+                                  size="xs"
+                                  label="Required"
+                                />
+                                <template v-else>
+                                  —
+                                </template>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </UCard>
+            </div>
           </div>
 
           <div
             v-show="functionPart === 'recovery'"
-            class="space-y-6"
+            class="space-y-3.5"
           >
-            <UCard :ui="{ body: 'p-0 sm:p-0' }">
-              <div class="flex flex-wrap items-start justify-between gap-3 border-b border-default p-4">
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <p class="text-sm text-muted">
+            <UCard :ui="TABLE_CARD_UI">
+              <div class="flex flex-wrap items-start justify-between gap-2.5 border-b border-default px-3.5 py-2.5">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <p class="text-xs text-muted">
                     Part 3: full recovery strategies, staffing, BCP seats, alternate-site equipment, and vital records.
                   </p>
                   <p
@@ -2268,7 +2778,29 @@ const highestCategoryTooltip = computed(() => {
                     <span class="font-medium text-highlighted">Alternate site guide:</span> {{ detail.guides.alternate_site }}
                   </p>
                 </div>
-                <div class="flex flex-wrap items-center gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <div
+                    class="inline-flex shrink-0 rounded-md border border-default p-0.5 text-xs"
+                    role="group"
+                    aria-label="Filter recovery functions"
+                  >
+                    <button
+                      type="button"
+                      class="rounded px-2.5 py-1 font-medium transition"
+                      :class="!recoveryIssuesOnly ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                      @click="recoveryIssuesOnly = false"
+                    >
+                      All ({{ filteredFunctions.length }})
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded px-2.5 py-1 font-medium transition"
+                      :class="recoveryIssuesOnly ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
+                      @click="recoveryIssuesOnly = true"
+                    >
+                      With recovery gaps ({{ filteredFunctions.filter(fnHasRecoveryIssue).length }})
+                    </button>
+                  </div>
                   <span class="inline-flex shrink-0 items-center gap-1 text-xs text-muted">
                     <UIcon
                       name="i-lucide-move-horizontal"
@@ -2288,157 +2820,162 @@ const highestCategoryTooltip = computed(() => {
                   />
                 </div>
               </div>
-              <div class="overflow-x-auto">
-                <table class="w-full border-separate border-spacing-0 text-left text-sm">
-                  <thead>
-                    <tr class="bg-elevated/60 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <div
+                tabindex="0"
+                role="region"
+                aria-label="Recovery strategies and resources"
+                class="overflow-x-auto"
+              >
+                <table class="w-full border-separate border-spacing-0 text-left text-xs">
+                  <thead class="sticky top-0 z-20 bg-default">
+                    <tr class="bg-elevated/60 text-[10px] font-semibold uppercase tracking-wide text-muted">
                       <th
                         colspan="2"
-                        class="sticky left-0 z-20 border-b border-r border-default bg-elevated/95 py-2 ps-4 pe-3 backdrop-blur-xs"
+                        class="sticky left-0 z-30 border-b border-r border-default bg-elevated/95 py-1.5 ps-3.5 pe-2.5 backdrop-blur-xs"
                       >
                         Business function
                       </th>
                       <th
                         colspan="3"
-                        class="border-b border-default px-3 py-2"
+                        class="border-b border-default px-2.5 py-1.5"
                       >
                         Target &amp; classification
                       </th>
                       <th
                         colspan="3"
-                        class="border-b border-l border-default px-3 py-2"
+                        class="border-b border-l border-default px-2.5 py-1.5"
                       >
                         Staffing &amp; recovery level
                       </th>
                       <th
                         colspan="3"
-                        class="border-b border-l border-default px-3 py-2"
+                        class="border-b border-l border-default px-2.5 py-1.5"
                       >
                         Recovery strategies
                       </th>
                       <th
                         colspan="2"
-                        class="border-b border-l border-default px-3 py-2"
+                        class="border-b border-l border-default px-2.5 py-1.5"
                       >
                         BCP seats
                       </th>
                       <th
                         colspan="5"
-                        class="border-b border-l border-default px-3 py-2"
+                        class="border-b border-l border-default px-2.5 py-1.5"
                       >
                         Alternate-site equipment
                       </th>
                       <th
                         colspan="2"
-                        class="border-b border-l border-default ps-3 pe-4 py-2"
+                        class="border-b border-l border-default ps-2.5 pe-3.5 py-1.5"
                       >
                         Vital records
                       </th>
                     </tr>
-                    <tr class="bg-default text-xs font-medium uppercase tracking-wide text-muted">
-                      <th class="sticky left-0 z-20 w-12 border-b border-default bg-default py-2.5 ps-4 pe-2 whitespace-nowrap">
+                    <tr class="bg-default text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      <th class="sticky left-0 z-30 w-10 border-b border-default bg-default py-1.5 ps-3.5 pe-2 whitespace-nowrap">
                         No
                       </th>
-                      <th class="sticky left-12 z-20 min-w-48 max-w-60 border-b border-r border-default bg-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="sticky left-10 z-30 min-w-40 max-w-52 border-b border-r border-default bg-default px-2.5 py-1.5 whitespace-nowrap">
                         Name of business function
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 whitespace-nowrap">
                         Planned capacity
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 whitespace-nowrap">
                         Category
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 whitespace-nowrap">
                         Expected MTD
                       </th>
-                      <th class="border-b border-l border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-l border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         Total staff
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         Staff required
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 whitespace-nowrap">
                         Recovery level
                       </th>
-                      <th class="min-w-56 border-b border-l border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="min-w-44 border-b border-l border-default px-2.5 py-1.5 whitespace-nowrap">
                         Prioritization strategy
                       </th>
-                      <th class="min-w-56 border-b border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="min-w-44 border-b border-default px-2.5 py-1.5 whitespace-nowrap">
                         Outstanding strategy
                       </th>
-                      <th class="min-w-44 border-b border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="min-w-36 border-b border-default px-2.5 py-1.5 whitespace-nowrap">
                         Alternate site strategy
                       </th>
-                      <th class="border-b border-l border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-l border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         Current seats
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         Seats required
                       </th>
-                      <th class="border-b border-l border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-l border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         PC
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         Phone (Fixed Line)
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         Fax
                       </th>
-                      <th class="border-b border-default px-3 py-2.5 text-right whitespace-nowrap">
+                      <th class="border-b border-default px-2.5 py-1.5 text-right whitespace-nowrap">
                         Copier
                       </th>
-                      <th class="min-w-36 border-b border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="min-w-32 border-b border-default px-2.5 py-1.5 whitespace-nowrap">
                         Others
                       </th>
-                      <th class="min-w-44 border-b border-l border-default px-3 py-2.5 whitespace-nowrap">
+                      <th class="min-w-36 border-b border-l border-default px-2.5 py-1.5 whitespace-nowrap">
                         Vital record
                       </th>
-                      <th class="min-w-44 border-b border-default ps-3 pe-4 py-2.5 whitespace-nowrap">
+                      <th class="min-w-36 border-b border-default ps-2.5 pe-3.5 py-1.5 whitespace-nowrap">
                         Vital record location
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-if="!detail.functions.length">
+                    <tr v-if="!pagedRecoveryFunctions.length">
                       <td
                         colspan="20"
-                        class="px-4 py-6 text-center text-sm text-muted"
+                        class="px-3.5 py-4 text-center text-xs text-muted"
                       >
-                        No business functions recorded.
+                        {{ hasFnFilters || recoveryIssuesOnly ? 'No business function matches the active filter.' : 'No business functions recorded.' }}
                       </td>
                     </tr>
                     <tr
-                      v-for="fn in detail.functions"
+                      v-for="fn in pagedRecoveryFunctions"
                       :key="`rec-${fn.seq_no}`"
                       :data-gap-target="gapKey('recovery-fn', fn.seq_no)"
                       class="group hover:bg-elevated/40"
                       :class="activeGapRow === gapKey('recovery-fn', fn.seq_no) ? 'gap-flash-row' : ''"
                     >
-                      <td class="sticky left-0 z-10 w-12 border-b border-default bg-default py-3 ps-4 pe-2 align-top tabular-nums text-muted group-hover:bg-elevated/40">
+                      <td class="sticky left-0 z-10 w-10 border-b border-default bg-default py-2 ps-3.5 pe-2 align-top tabular-nums text-muted group-hover:bg-elevated/40">
                         {{ fn.seq_no }}
                       </td>
-                      <td class="sticky left-12 z-10 min-w-48 max-w-60 border-b border-r border-default bg-default px-3 py-3 align-top font-medium text-highlighted group-hover:bg-elevated/40">
+                      <td class="sticky left-10 z-10 min-w-40 max-w-52 border-b border-r border-default bg-default px-2.5 py-2 align-top font-medium text-highlighted group-hover:bg-elevated/40">
                         {{ fn.name }}
                       </td>
-                      <td class="border-b border-default px-3 py-3 align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-default px-2.5 py-2 align-top tabular-nums whitespace-nowrap">
                         {{ fn.planned_capacity }}
                       </td>
-                      <td class="border-b border-default px-3 py-3 align-top whitespace-nowrap">
+                      <td class="border-b border-default px-2.5 py-2 align-top whitespace-nowrap">
                         <StatusBadge
                           :scale="biaCategory"
                           :value="fn.category"
                           size="sm"
                         />
                       </td>
-                      <td class="border-b border-default px-3 py-3 align-top whitespace-nowrap">
+                      <td class="border-b border-default px-2.5 py-2 align-top whitespace-nowrap">
                         {{ fn.expected_mtd }}
                       </td>
-                      <td class="border-b border-l border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-l border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap">
                         {{ formatNumber(fn.total_staff, 0) }}
                       </td>
                       <td
                         :data-gap-target="gapKey('recovery-cell', fn.seq_no, 'staff')"
-                        class="border-b border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap"
+                        class="border-b border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap"
                         :class="isGapTargetActive(gapKey('recovery-cell', fn.seq_no, 'staff')) ? 'gap-flash-cell' : ''"
                       >
                         <div class="inline-flex items-center justify-end gap-1">
@@ -2456,22 +2993,54 @@ const highestCategoryTooltip = computed(() => {
                           </UTooltip>
                         </div>
                       </td>
-                      <td class="border-b border-default px-3 py-3 align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-default px-2.5 py-2 align-top tabular-nums whitespace-nowrap">
                         {{ fn.recovery_level }}
                       </td>
-                      <td class="min-w-56 max-w-72 border-b border-l border-default px-3 py-3 align-top whitespace-pre-line text-xs leading-relaxed text-default">
-                        {{ fn.prioritization_strategy || '—' }}
+                      <td class="min-w-44 max-w-60 border-b border-l border-default px-2.5 py-2 align-top text-xs leading-relaxed text-default">
+                        <p
+                          :id="`rec-prio-${fn.seq_no}`"
+                          :class="isTextExpanded(`rec-prio-${fn.seq_no}`) ? 'whitespace-pre-line break-words' : 'line-clamp-3 whitespace-pre-line'"
+                        >
+                          {{ fn.prioritization_strategy || '—' }}
+                        </p>
+                        <UButton
+                          v-if="isLongText(fn.prioritization_strategy)"
+                          color="neutral"
+                          variant="link"
+                          size="xs"
+                          class="px-0"
+                          :label="isTextExpanded(`rec-prio-${fn.seq_no}`) ? 'Show less' : 'Show more'"
+                          :aria-expanded="isTextExpanded(`rec-prio-${fn.seq_no}`)"
+                          :aria-controls="`rec-prio-${fn.seq_no}`"
+                          @click="toggleTextExpanded(`rec-prio-${fn.seq_no}`)"
+                        />
                       </td>
-                      <td class="min-w-56 max-w-72 border-b border-default px-3 py-3 align-top whitespace-pre-line text-xs leading-relaxed text-default">
-                        {{ fn.outstanding_strategy || '—' }}
+                      <td class="min-w-44 max-w-60 border-b border-default px-2.5 py-2 align-top text-xs leading-relaxed text-default">
+                        <p
+                          :id="`rec-out-${fn.seq_no}`"
+                          :class="isTextExpanded(`rec-out-${fn.seq_no}`) ? 'whitespace-pre-line break-words' : 'line-clamp-3 whitespace-pre-line'"
+                        >
+                          {{ fn.outstanding_strategy || '—' }}
+                        </p>
+                        <UButton
+                          v-if="isLongText(fn.outstanding_strategy)"
+                          color="neutral"
+                          variant="link"
+                          size="xs"
+                          class="px-0"
+                          :label="isTextExpanded(`rec-out-${fn.seq_no}`) ? 'Show less' : 'Show more'"
+                          :aria-expanded="isTextExpanded(`rec-out-${fn.seq_no}`)"
+                          :aria-controls="`rec-out-${fn.seq_no}`"
+                          @click="toggleTextExpanded(`rec-out-${fn.seq_no}`)"
+                        />
                       </td>
                       <td
                         :data-gap-target="gapKey('recovery-cell', fn.seq_no, 'altsite')"
-                        class="min-w-44 border-b border-default px-3 py-3 align-top"
+                        class="min-w-36 border-b border-default px-2.5 py-2 align-top"
                         :class="isGapTargetActive(gapKey('recovery-cell', fn.seq_no, 'altsite')) ? 'gap-flash-cell' : ''"
                       >
                         <div class="space-y-1">
-                          <span class="block text-sm">{{ fn.alt_site_strategy }}</span>
+                          <span class="block text-xs">{{ fn.alt_site_strategy }}</span>
                           <UTooltip
                             v-if="altSiteOffRecommendation(fn)"
                             :text="`Workbook recommends for ${fn.category}: ${altSiteOffRecommendation(fn)}`"
@@ -2485,7 +3054,7 @@ const highestCategoryTooltip = computed(() => {
                           </UTooltip>
                         </div>
                       </td>
-                      <td class="border-b border-l border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-l border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap">
                         <UTooltip
                           v-if="isWfhStrategy(fn)"
                           text="Alternate-site resource requirements exclude Work from Home (WFH)"
@@ -2501,7 +3070,7 @@ const highestCategoryTooltip = computed(() => {
                       </td>
                       <td
                         :data-gap-target="gapKey('recovery-cell', fn.seq_no, 'seats')"
-                        class="border-b border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap"
+                        class="border-b border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap"
                         :class="isGapTargetActive(gapKey('recovery-cell', fn.seq_no, 'seats')) ? 'gap-flash-cell' : ''"
                       >
                         <span
@@ -2518,41 +3087,41 @@ const highestCategoryTooltip = computed(() => {
                           </template>
                         </span>
                       </td>
-                      <td class="border-b border-l border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-l border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap">
                         <span
                           v-if="isWfhStrategy(fn)"
                           class="text-muted"
                         >—</span>
                         <span v-else>{{ formatNumber(fn.equipment?.pc ?? 0, 0) }}</span>
                       </td>
-                      <td class="border-b border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap">
                         <span
                           v-if="isWfhStrategy(fn)"
                           class="text-muted"
                         >—</span>
                         <span v-else>{{ formatNumber(fn.equipment?.phone ?? 0, 0) }}</span>
                       </td>
-                      <td class="border-b border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap">
                         <span
                           v-if="isWfhStrategy(fn)"
                           class="text-muted"
                         >—</span>
                         <span v-else>{{ formatNumber(fn.equipment?.fax ?? 0, 0) }}</span>
                       </td>
-                      <td class="border-b border-default px-3 py-3 text-right align-top tabular-nums whitespace-nowrap">
+                      <td class="border-b border-default px-2.5 py-2 text-right align-top tabular-nums whitespace-nowrap">
                         <span
                           v-if="isWfhStrategy(fn)"
                           class="text-muted"
                         >—</span>
                         <span v-else>{{ formatNumber(fn.equipment?.copier ?? 0, 0) }}</span>
                       </td>
-                      <td class="min-w-36 max-w-56 border-b border-default px-3 py-3 align-top text-xs text-muted">
+                      <td class="min-w-32 max-w-48 border-b border-default px-2.5 py-2 align-top text-xs text-muted">
                         <span v-if="isWfhStrategy(fn)">Excluded (WFH)</span>
                         <span v-else>{{ fn.equipment?.others || '—' }}</span>
                       </td>
                       <td
                         :data-gap-target="gapKey('recovery-cell', fn.seq_no, 'vital')"
-                        class="min-w-44 max-w-60 border-b border-l border-default px-3 py-3 align-top"
+                        class="min-w-36 max-w-48 border-b border-l border-default px-2.5 py-2 align-top"
                         :class="isGapTargetActive(gapKey('recovery-cell', fn.seq_no, 'vital')) ? 'gap-flash-cell' : ''"
                       >
                         <UBadge
@@ -2567,7 +3136,7 @@ const highestCategoryTooltip = computed(() => {
                           class="font-medium text-highlighted"
                         >{{ fn.vital_record }}</span>
                       </td>
-                      <td class="min-w-44 max-w-60 border-b border-default ps-3 pe-4 py-3 align-top">
+                      <td class="min-w-36 max-w-48 border-b border-default ps-2.5 pe-3.5 py-2 align-top">
                         <UBadge
                           v-if="fn.category === 'Business Critical' && (!fn.vital_record_location || fn.vital_record_location === '—')"
                           color="error"
@@ -2584,18 +3153,24 @@ const highestCategoryTooltip = computed(() => {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                v-model:page="recoveryPage"
+                v-model:per-page="recoveryPerPage"
+                page-sizes
+                compact
+                :total="filteredRecoveryFunctions.length"
+                label="Recovery functions"
+              />
             </UCard>
           </div>
 
           <div
             v-show="functionPart === 'timings'"
-            class="space-y-6"
+            class="space-y-3.5"
           >
-            <UCard
-              :ui="{ body: 'p-0 sm:p-0' }"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
-                <p class="text-sm text-muted">
+            <UCard :ui="TABLE_CARD_UI">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-3.5 py-2.5">
+                <p class="text-xs text-muted">
                   Part 4: critical timing, frequency and activities that must be performed at the deadline.
                 </p>
                 <UButton
@@ -2610,9 +3185,9 @@ const highestCategoryTooltip = computed(() => {
                 />
               </div>
               <UTable
-                :data="detail.functions"
+                :data="pagedTimingFunctions"
                 :columns="timingColumns"
-                :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+                :ui="COMPACT_UTABLE_UI"
               >
                 <template #name-cell="{ row }">
                   <span class="font-medium text-highlighted">{{ row.original.name }}</span>
@@ -2625,25 +3200,67 @@ const highestCategoryTooltip = computed(() => {
                   />
                 </template>
                 <template #description-cell="{ row }">
-                  <p class="max-w-md whitespace-normal text-muted">
-                    {{ row.original.description || '—' }}
-                  </p>
+                  <div class="max-w-md">
+                    <p
+                      :id="`tim-desc-${row.original.seq_no}`"
+                      class="whitespace-normal text-muted"
+                      :class="isTextExpanded(`tim-desc-${row.original.seq_no}`) ? 'whitespace-pre-line break-words' : 'line-clamp-3'"
+                    >
+                      {{ row.original.description || '—' }}
+                    </p>
+                    <UButton
+                      v-if="isLongText(row.original.description)"
+                      color="neutral"
+                      variant="link"
+                      size="xs"
+                      class="px-0"
+                      :label="isTextExpanded(`tim-desc-${row.original.seq_no}`) ? 'Show less' : 'Show more'"
+                      :aria-expanded="isTextExpanded(`tim-desc-${row.original.seq_no}`)"
+                      :aria-controls="`tim-desc-${row.original.seq_no}`"
+                      @click="toggleTextExpanded(`tim-desc-${row.original.seq_no}`)"
+                    />
+                  </div>
                 </template>
                 <template #critical_activity-cell="{ row }">
-                  <p class="max-w-md whitespace-normal">
-                    {{ row.original.critical_activity || '—' }}
-                  </p>
+                  <div class="max-w-md">
+                    <p
+                      :id="`tim-act-${row.original.seq_no}`"
+                      class="whitespace-normal"
+                      :class="isTextExpanded(`tim-act-${row.original.seq_no}`) ? 'whitespace-pre-line break-words' : 'line-clamp-3'"
+                    >
+                      {{ row.original.critical_activity || '—' }}
+                    </p>
+                    <UButton
+                      v-if="isLongText(row.original.critical_activity)"
+                      color="neutral"
+                      variant="link"
+                      size="xs"
+                      class="px-0"
+                      :label="isTextExpanded(`tim-act-${row.original.seq_no}`) ? 'Show less' : 'Show more'"
+                      :aria-expanded="isTextExpanded(`tim-act-${row.original.seq_no}`)"
+                      :aria-controls="`tim-act-${row.original.seq_no}`"
+                      @click="toggleTextExpanded(`tim-act-${row.original.seq_no}`)"
+                    />
+                  </div>
                 </template>
               </UTable>
+              <TablePagination
+                v-model:page="timingsPage"
+                v-model:per-page="timingsPerPage"
+                page-sizes
+                compact
+                :total="filteredFunctions.length"
+                label="Critical timing functions"
+              />
             </UCard>
           </div>
         </div>
       </template>
 
       <template #approval>
-        <div class="mt-4 space-y-4">
+        <div class="mt-3 space-y-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-sm text-muted">
+            <p class="text-xs text-muted">
               Management attestation, approval sign-off steps, review comments, and approval history.
             </p>
             <UButton
@@ -2657,9 +3274,12 @@ const highestCategoryTooltip = computed(() => {
               @click="exportDetailSection('signoff')"
             />
           </div>
-          <UCard v-if="detail.guides?.attestation">
+          <UCard
+            v-if="detail.guides?.attestation"
+            :ui="DETAIL_CARD_UI"
+          >
             <template #header>
-              <h2 class="text-base font-semibold text-highlighted">
+              <h2 class="text-sm font-semibold text-highlighted">
                 Management attestation (Config {{ detail.config_version || 'active' }})
               </h2>
             </template>
@@ -2667,28 +3287,29 @@ const highestCategoryTooltip = computed(() => {
               {{ detail.guides.attestation }}
             </p>
           </UCard>
-          <div class="grid gap-4 sm:grid-cols-2">
+          <div class="grid gap-3 sm:grid-cols-2">
             <UCard
               v-for="step in detail.signoffs"
               :key="step.role"
+              :ui="DETAIL_CARD_UI"
             >
               <div class="flex items-start justify-between gap-3">
                 <div>
-                  <p class="text-xs uppercase tracking-wide text-muted">
+                  <p class="text-[11px] font-medium uppercase tracking-wide text-muted">
                     {{ step.label }}
                   </p>
                   <p class="mt-0.5 text-sm font-semibold text-highlighted">
                     {{ step.title }}
                   </p>
-                  <p class="mt-2 text-sm text-default">
+                  <p class="mt-1.5 text-xs font-medium text-default">
                     {{ step.signer_name }}
                   </p>
-                  <p class="text-xs text-muted">
+                  <p class="text-[11px] text-muted">
                     {{ step.signer_title }}
                   </p>
                   <p
                     v-if="step.signed_at"
-                    class="mt-2 text-xs text-muted"
+                    class="mt-1.5 text-[11px] text-muted"
                   >
                     Signed {{ formatDateTime(step.signed_at) }}
                   </p>
@@ -2708,20 +3329,23 @@ const highestCategoryTooltip = computed(() => {
             </UCard>
           </div>
 
-          <UCard v-if="detail.comments?.length">
+          <UCard
+            v-if="detail.comments?.length"
+            :ui="DETAIL_CARD_UI"
+          >
             <template #header>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-base font-semibold text-highlighted">
+                <h2 class="text-sm font-semibold text-highlighted">
                   Review comments
                 </h2>
                 <span class="text-xs text-muted">{{ plural(detail.comments.length, 'comment') }}</span>
               </div>
             </template>
-            <ul class="divide-y divide-default text-sm">
+            <ul class="divide-y divide-default text-xs sm:text-[13px]">
               <li
                 v-for="comment in detail.comments"
                 :key="comment.id"
-                class="space-y-1 py-3"
+                class="space-y-1 py-2"
               >
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-1.5">
@@ -2739,29 +3363,32 @@ const highestCategoryTooltip = computed(() => {
                   </div>
                   <span
                     v-if="comment.created_at"
-                    class="text-xs text-muted whitespace-nowrap"
+                    class="text-[11px] text-muted whitespace-nowrap"
                   >
                     {{ formatDateTime(comment.created_at) }}
                   </span>
                 </div>
-                <p class="whitespace-pre-line text-sm text-default">
+                <p class="whitespace-pre-line text-xs text-default">
                   {{ comment.body }}
                 </p>
               </li>
             </ul>
           </UCard>
 
-          <UCard v-if="detail.events?.length">
+          <UCard
+            v-if="detail.events?.length"
+            :ui="DETAIL_CARD_UI"
+          >
             <template #header>
-              <h2 class="text-base font-semibold text-highlighted">
+              <h2 class="text-sm font-semibold text-highlighted">
                 Approval &amp; reminder history
               </h2>
             </template>
-            <ul class="divide-y divide-default text-sm">
+            <ul class="divide-y divide-default text-xs sm:text-[13px]">
               <li
                 v-for="(ev, idx) in detail.events"
                 :key="idx"
-                class="flex flex-wrap items-start justify-between gap-2 py-2.5"
+                class="flex flex-wrap items-start justify-between gap-2 py-2"
               >
                 <div class="min-w-0 space-y-0.5">
                   <p class="font-medium text-highlighted capitalize">
@@ -2797,29 +3424,29 @@ const highestCategoryTooltip = computed(() => {
       </template>
 
       <template #appendix>
-        <div class="mt-4 space-y-6">
-          <UCard :ui="{ body: 'p-0 sm:p-0' }">
-            <div class="space-y-3 border-b border-default p-4">
+        <div class="mt-3 space-y-3.5">
+          <UCard :ui="TABLE_CARD_UI">
+            <div class="space-y-2.5 border-b border-default px-3.5 py-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 class="text-base font-semibold text-highlighted">
+                  <h2 class="text-sm font-semibold text-highlighted">
                     Business Function Criticality Summary
                   </h2>
                   <p class="text-xs text-muted">
                     For BCM use only: overview of Business Functions&apos; Criticality and Expected MTD (automatically propagated from Part 1 &amp; Part 2a).
                   </p>
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <UBadge
                     color="neutral"
                     variant="subtle"
-                    size="sm"
+                    size="xs"
                     label="For BCM Use Only"
                   />
                   <UButton
                     color="neutral"
                     variant="outline"
-                    size="sm"
+                    size="xs"
                     icon="i-lucide-file-spreadsheet"
                     label="Export section summary"
                     :loading="sectionExporter.busy.value && activeExportSection === 'appendix'"
@@ -2829,7 +3456,7 @@ const highestCategoryTooltip = computed(() => {
                   <UButton
                     color="neutral"
                     variant="outline"
-                    size="sm"
+                    size="xs"
                     icon="i-lucide-file-spreadsheet"
                     :label="appendixPicked.length ? `Export ${appendixPicked.length} selected to Excel` : 'Export selected to Excel'"
                     :disabled="!appendixPicked.length"
@@ -2837,7 +3464,7 @@ const highestCategoryTooltip = computed(() => {
                     @click="exportAppendixFunctions(appendixPicked)"
                   />
                   <UButton
-                    size="sm"
+                    size="xs"
                     icon="i-lucide-file-spreadsheet"
                     label="Export all to Excel"
                     :disabled="!detail.functions.length"
@@ -2846,22 +3473,22 @@ const highestCategoryTooltip = computed(() => {
                   />
                 </div>
               </div>
-              <div class="grid gap-3 rounded-lg border border-default bg-elevated/40 p-3 text-xs sm:grid-cols-4">
+              <div class="grid gap-2.5 rounded-lg border border-default bg-elevated/40 p-2.5 text-xs sm:grid-cols-4">
                 <div>
-                  <span class="text-muted">Sub-directorate:</span>
+                  <span class="text-[11px] text-muted">Sub-directorate:</span>
                   <p class="mt-0.5 font-medium text-highlighted">
                     {{ detail.group.sub_directorate }}
                   </p>
                 </div>
                 <div>
-                  <span class="text-muted">Group:</span>
+                  <span class="text-[11px] text-muted">Group:</span>
                   <p class="mt-0.5 font-medium text-highlighted">
                     {{ detail.group.name }}
                   </p>
                 </div>
                 <div>
-                  <span class="text-muted">Highest category:</span>
-                  <div class="mt-1">
+                  <span class="text-[11px] text-muted">Highest category:</span>
+                  <div class="mt-0.5">
                     <StatusBadge
                       v-if="detail.highest_category"
                       :scale="biaCategory"
@@ -2875,17 +3502,47 @@ const highestCategoryTooltip = computed(() => {
                   </div>
                 </div>
                 <div>
-                  <span class="text-muted">Shortest Expected MTD:</span>
+                  <span class="text-[11px] text-muted">Shortest Expected MTD:</span>
                   <p class="mt-0.5 font-medium text-highlighted">
                     {{ detail.shortest_mtd || '—' }}
                   </p>
                 </div>
               </div>
             </div>
+            <ListFilterBar
+              compact
+              :filtered="hasAppendixFilters"
+              @clear="clearAppendixFilters"
+            >
+              <template #search>
+                <UInput
+                  v-model="appendixSearch"
+                  size="sm"
+                  icon="i-lucide-search"
+                  placeholder="Search business function..."
+                  aria-label="Search appendix business functions"
+                  class="w-full"
+                />
+              </template>
+              <USelectMenu
+                v-model="appendixCategory"
+                size="sm"
+                value-key="value"
+                :items="CATEGORY_FILTER_ITEMS"
+                :search-input="false"
+                aria-label="Filter appendix by category"
+                class="w-44"
+              />
+              <template #actions>
+                <span class="text-xs text-muted tabular-nums">
+                  {{ formatNumber(filteredAppendixFunctions.length, 0) }} of {{ formatNumber(detail.functions.length, 0) }} functions
+                </span>
+              </template>
+            </ListFilterBar>
             <UTable
-              :data="detail.functions"
+              :data="pagedAppendixFunctions"
               :columns="appendixColumns"
-              :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+              :ui="COMPACT_UTABLE_UI"
             >
               <template #select-header>
                 <UCheckbox
@@ -2932,11 +3589,19 @@ const highestCategoryTooltip = computed(() => {
                 </div>
               </template>
             </UTable>
+            <TablePagination
+              v-model:page="appendixPage"
+              v-model:per-page="appendixPerPage"
+              page-sizes
+              compact
+              :total="filteredAppendixFunctions.length"
+              label="Appendix functions"
+            />
           </UCard>
 
-          <UCard>
+          <UCard :ui="DETAIL_CARD_UI">
             <template #header>
-              <h2 class="text-base font-semibold text-highlighted">
+              <h2 class="text-sm font-semibold text-highlighted">
                 Group Organisation Structure (RA Questionnaire Attachment)
               </h2>
             </template>

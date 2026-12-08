@@ -9,14 +9,14 @@
  * export or primary buttons in `#actions`. "Clear filters" shows when `filtered` is true.
  * The bar wraps on small screens.
  */
-defineProps<{ filtered?: boolean, bordered?: boolean }>()
+defineProps<{ filtered?: boolean, bordered?: boolean, compact?: boolean }>()
 const emit = defineEmits<{ clear: [] }>()
 </script>
 
 <template>
   <div
-    class="flex flex-wrap items-center gap-2 p-4"
-    :class="bordered === false ? '' : 'border-b border-default'"
+    class="flex flex-wrap items-center gap-2"
+    :class="[compact ? 'px-3 py-2' : 'p-4', bordered === false ? '' : 'border-b border-default']"
     role="search"
   >
     <div

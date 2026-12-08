@@ -46,7 +46,7 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
         <h2 class="font-semibold text-highlighted">
           Recovery priority
         </h2>
-        <BcpTemplateRef part="Bab 5.1" />
+        <BcpTemplateRef part="Chapter 5.1" />
         <p class="mt-1 text-sm text-muted">
           The business critical functions in the order they are recovered at the alternate location. Prefilled shortest MTD first.
         </p>
@@ -137,7 +137,7 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
           Other functions
         </h2>
         <p class="mt-1 text-sm text-muted">
-          Recovered after the critical functions (Bab 4.2–4.3).
+          Recovered after the critical functions (Chapter 4.2–4.3).
         </p>
       </template>
       <ul class="divide-y divide-default text-sm">

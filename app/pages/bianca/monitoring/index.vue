@@ -25,13 +25,13 @@ const historyDialog = useOverlay().create(BiaHistoryDialog)
 const TABS = ['overview', 'renewals', 'register', 'bottlenecks'] as const
 type MonitorTab = (typeof TABS)[number]
 const perPage = useRowsPerPage()
-const { query: sortQuery, header: sortable } = useTableSort([
+const { query: sortQuery, header: sortable, isSorted, sorting } = useTableSort([
   'waiting_since',
   'working_days_waiting',
   'working_days_in_signoff',
   'reminders_sent',
   'escalated_at',
-])
+], { ariaSort: true })
 
 const tab = computed<MonitorTab>({
   get: () => (TABS.includes(route.query.tab as MonitorTab) ? route.query.tab as MonitorTab : 'overview'),
@@ -150,13 +150,6 @@ const periodItems = computed(() => [
   ...availablePastYears.value.map((yr) => ({ label: `Year ${yr}`, value: `year:${yr}` as Period })),
   { label: 'Custom range', value: 'custom' as const },
 ])
-const overviewPeriodSummary = computed(() => {
-  const { from, to } = filters.value
-  if (!from && !to) return 'All assessment dates'
-  if (from && to) return `${formatDate(from)} – ${formatDate(to)}`
-  if (from) return `From ${formatDate(from)}`
-  return `Until ${formatDate(to!)}`
-})
 const fromDate = computed<CalendarDate | undefined>({
   get: () => (filters.value.from ? parseDate(filters.value.from) : undefined),
   set: (value) => setQuery({ from: value?.toString() }),
@@ -247,18 +240,14 @@ const filtered = computed(() => {
 })
 function clearFilters() {
   search.value = ''
-  router.replace({ query: { tab: route.query.tab, from: undefined, to: undefined } })
+  router.replace({ query: { tab: route.query.tab, view: route.query.view, from: undefined, to: undefined } })
 }
 
 // --- data ------------------------------------------------------------------------------------
 
-const overviewBasis = computed<'assessments' | 'groups'>({
-  get: () => (text('basis') === 'groups' ? 'groups' : 'assessments'),
-  set: (value) => setQuery({ basis: value === 'assessments' ? undefined : value }),
-})
 const overviewFilters = computed<BiaMonitoringFilters>(() => ({
   ...filters.value,
-  basis: overviewBasis.value,
+  basis: 'assessments',
 }))
 const overview = useBiaOverview(overviewFilters)
 const bucket = computed<Exclude<BiaRenewalBucket, 'later'> | undefined>(() => {
@@ -339,23 +328,21 @@ const stepAverages = useBiaBottlenecksStepAverages(filters)
 
 const cardSections = computed(() => {
   const value = overview.data.value?.cards
-  const isAssessments = overviewBasis.value === 'assessments'
-  const listTargetView = isAssessments ? 'assessments' : 'flat'
   return [
     {
       groupKey: 'draft',
       title: 'Draft',
       cols: 'sm:grid-cols-3',
       cards: [
-        { key: 'need_revision', label: 'Need Revision', hint: 'Rejected by approver; no action yet', icon: 'i-lucide-undo-2', value: value?.need_revision ?? 0, to: { tab: 'register', view: listTargetView, state: 'need_revision', bucket: undefined }, tone: 'error' as const },
-        { key: 'in_revision', label: 'In Revision', hint: 'Rejected by approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision ?? 0, to: { tab: 'register', view: listTargetView, state: 'in_revision', bucket: undefined }, tone: 'warning' as const },
+        { key: 'need_revision', label: 'Need Revision', hint: 'Rejected by approver; no action yet', icon: 'i-lucide-undo-2', value: value?.need_revision ?? 0, to: { tab: 'register', view: 'assessments', state: 'need_revision', bucket: undefined }, tone: 'error' as const },
+        { key: 'in_revision', label: 'In Revision', hint: 'Rejected by approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision ?? 0, to: { tab: 'register', view: 'assessments', state: 'in_revision', bucket: undefined }, tone: 'warning' as const },
         {
           key: 'waiting_submission',
           label: 'Waiting for Submission Task',
-          hint: isAssessments ? 'Unsubmitted draft assessments' : 'Unsubmitted drafts & pending initial tasks',
+          hint: 'Unsubmitted draft assessments',
           icon: 'i-lucide-file-pen',
           value: value?.waiting_submission ?? value?.drafts ?? 0,
-          to: { tab: 'register', view: listTargetView, state: 'waiting_submission', bucket: undefined },
+          to: { tab: 'register', view: 'assessments', state: 'waiting_submission', bucket: undefined },
           tone: 'neutral' as const,
         },
       ],
@@ -374,8 +361,8 @@ const cardSections = computed(() => {
       title: 'Final',
       cols: 'sm:grid-cols-3',
       cards: [
-        { key: 'full_approved', label: 'Full Approved', hint: 'Active final BIA (> 90 days before renewal)', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', view: listTargetView, state: 'full_approved', bucket: undefined }, tone: 'neutral' as const },
-        { key: 'expired', label: 'Expired', hint: 'Prior final BIAs superseded by a newer final', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
+        { key: 'full_approved', label: 'Full Approved', hint: 'Active final BIA (> 90 days before renewal)', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', view: 'assessments', state: 'full_approved', bucket: undefined }, tone: 'neutral' as const },
+        { key: 'expired', label: 'Expired', hint: 'Final BIAs whose group was removed or renamed', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
         { key: 'cancelled', label: 'Cancelled', hint: 'Cancelled BIA assessments', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', view: 'assessments', state: 'cancelled', bucket: undefined }, tone: 'neutral' as const },
       ],
     },
@@ -405,16 +392,12 @@ const statusGroupColors: Record<string, string> = {
   invalid: '#64748b',
 }
 
-const statusGroupTarget = computed<Record<string, Record<string, string | undefined>>>(() => {
-  const isAssessments = overviewBasis.value === 'assessments'
-  const targetView = isAssessments ? 'assessments' : 'flat'
-  return {
-    draft: { tab: 'register', view: targetView, state: 'draft_group', bucket: undefined },
-    in_approval: { tab: 'bottlenecks', state: undefined, bucket: undefined },
-    final: { tab: 'register', view: targetView, state: isAssessments ? 'final_group' : 'full_approved', bucket: undefined },
-    in_renewal: { tab: 'renewals', state: undefined, bucket: undefined },
-  }
-})
+const statusGroupTarget: Record<string, Record<string, string | undefined>> = {
+  draft: { tab: 'register', view: 'assessments', state: 'draft_group', bucket: undefined },
+  in_approval: { tab: 'bottlenecks', state: undefined, bucket: undefined },
+  final: { tab: 'register', view: 'assessments', state: 'final_group', bucket: undefined },
+  in_renewal: { tab: 'renewals', state: undefined, bucket: undefined },
+}
 
 const statusGroupPieItems = computed(() => {
   const rows = overview.data.value?.by_status_group ?? []
@@ -437,7 +420,7 @@ const totalStatusGroups = computed(() =>
 )
 
 function inspectStatusGroup(groupKey: string) {
-  const target = statusGroupTarget.value[groupKey] ?? { tab: 'register' }
+  const target = statusGroupTarget[groupKey] ?? { tab: 'register' }
   navigateTo(cardLink(target))
 }
 
@@ -464,9 +447,8 @@ function plural(count: number, one: string, many = `${one}s`) {
 const categorySummary = computed(() => {
   const total = categoryBars.value.reduce((sum, row) => sum + row.value, 0)
   const critical = overview.data.value?.cards.business_critical ?? 0
-  const noun = overviewBasis.value === 'assessments' ? 'final assessment' : 'group'
   return total
-    ? `${plural(total, noun)}${overviewBasis.value === 'groups' ? ' with a final BIA' : ''}; ${formatNumber(critical, 0)} with Business Critical functions.`
+    ? `${plural(total, 'final assessment')}; ${formatNumber(critical, 0)} with Business Critical functions.`
     : ''
 })
 const monthWindowLabel = computed(() =>
@@ -504,8 +486,7 @@ const renewalColumns: TableColumn<BiaMonitorGroupRow>[] = [
   { id: 'approved', header: 'Last final BIA' },
   { id: 'approved_date', header: 'Last final BIA date' },
   { id: 'code', header: 'Group ID' },
-  { id: 'assessor', header: 'BCM Coordinator' },
-  { id: 'alt_coordinator', header: 'Alternate' },
+  { id: 'assessor', header: 'Assessor' },
   { id: 'actions', header: '' },
 ]
 
@@ -753,11 +734,12 @@ function col(id: string, label: string, width = 'min-w-28', right = false): Tabl
     id,
     accessorKey: id,
     header: sortable(label, id, right),
+    enableSorting: isSorted(id),
     meta: { class: { th: `${width}${right ? ' text-right' : ''}`, td: width } },
   }
 }
 
-const bottleneckColumns: TableColumn<BiaSignoffWaitingRow>[] = [
+const bottleneckColumns = computed<TableColumn<BiaSignoffWaitingRow>[]>(() => [
   { id: 'select', header: '', meta: { class: { th: 'w-0', td: 'w-0' } } },
   col('group', 'Group', 'min-w-44'),
   col('ref_no', 'BIA ref. no.', 'min-w-32'),
@@ -770,7 +752,7 @@ const bottleneckColumns: TableColumn<BiaSignoffWaitingRow>[] = [
   col('escalated_at', 'Escalated on', 'min-w-32'),
   col('working_days_in_signoff', 'Working days in approval', 'min-w-36', true),
   { id: 'actions', header: '' },
-]
+])
 
 const selectedBottlenecks = ref<Set<number>>(new Set())
 const bottleneckRows = computed(() => bottlenecks.data.value?.items ?? [])
@@ -940,84 +922,14 @@ function record(id: number) {
     >
       <template #overview>
         <div class="mt-4 space-y-6">
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-default px-4 py-3">
-            <div class="flex flex-wrap items-center gap-3">
-              <div
-                class="inline-flex rounded-md border border-default p-0.5 text-xs"
-                role="group"
-                aria-label="Overview aggregation basis"
-              >
-                <button
-                  type="button"
-                  class="rounded px-2.5 py-1 font-medium transition"
-                  :class="overviewBasis === 'assessments' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-                  @click="overviewBasis = 'assessments'"
-                >
-                  By assessment
-                </button>
-                <button
-                  type="button"
-                  class="rounded px-2.5 py-1 font-medium transition"
-                  :class="overviewBasis === 'groups' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-                  @click="overviewBasis = 'groups'"
-                >
-                  By group
-                </button>
-              </div>
-              <div class="flex items-center gap-2 text-sm">
-                <UIcon
-                  name="i-lucide-calendar-range"
-                  class="size-4 text-muted"
-                />
-                <span class="font-medium text-highlighted">Period</span>
-                <span class="text-xs text-muted">
-                  {{ overviewPeriodSummary }}
-                </span>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <USelectMenu
-                v-model="period"
-                value-key="value"
-                :items="periodItems"
-                :search-input="false"
-                class="w-44"
-                aria-label="Overview period"
-              />
-              <template v-if="period === 'custom'">
-                <DatePicker
-                  v-model="fromDate"
-                  class="w-40"
-                  placeholder="From"
-                  aria-label="Overview from date"
-                />
-                <DatePicker
-                  v-model="toDate"
-                  class="w-40"
-                  placeholder="To"
-                  aria-label="Overview to date"
-                />
-              </template>
-              <UButton
-                v-if="period !== 'all'"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                icon="i-lucide-rotate-ccw"
-                label="Reset"
-                @click="period = 'all'"
-              />
-            </div>
-          </div>
-
           <BiancaPieChart
-            :title="overviewBasis === 'assessments' ? 'BIA status by assessment' : 'BIA status by group'"
-            :summary="`4 standardized status groups across ${plural(totalStatusGroups, overviewBasis === 'assessments' ? 'assessment' : 'group')}. Click a slice to inspect.`"
-            :measure="overviewBasis === 'assessments' ? 'Assessments' : 'Groups'"
+            title="BIA status by assessment"
+            :summary="`4 standardized status groups across ${plural(totalStatusGroups, 'assessment')}. Click a slice to inspect.`"
+            measure="Assessments"
             :height="260"
             :items="statusGroupPieItems"
             :loading="overview.status.value === 'pending' && !overview.data.value"
-            :empty="overviewBasis === 'assessments' ? 'No assessments match these filters.' : 'No groups match these filters.'"
+            empty="No assessments match these filters."
             @select="inspectStatusGroup"
           />
 
@@ -1026,9 +938,9 @@ function record(id: number) {
             :key="section.title"
             class="space-y-2.5"
           >
-            <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
+            <h2 class="text-xs font-semibold uppercase tracking-wide text-muted">
               {{ section.title }}
-            </h3>
+            </h2>
             <div
               class="grid gap-4"
               :class="section.cols"
@@ -1048,13 +960,13 @@ function record(id: number) {
 
           <div class="grid gap-4 lg:grid-cols-2">
             <SccaBarChart
-              :title="overviewBasis === 'assessments' ? 'BIAs by highest category' : 'Groups by highest category'"
-              :measure="overviewBasis === 'assessments' ? 'Assessments' : 'Groups'"
+              title="BIAs by highest category"
+              measure="Assessments"
               :height="260"
               :items="categoryBars"
               :summary="categorySummary"
               :loading="overview.status.value === 'pending' && !overview.data.value"
-              :empty="categorySummary ? null : (overviewBasis === 'assessments' ? 'No final BIA matches these filters.' : 'No group has a final BIA yet for these filters.')"
+              :empty="categorySummary ? null : 'No final BIA matches these filters.'"
             />
             <SccaLineChart
               title="BIAs approved per month"
@@ -1123,6 +1035,10 @@ function record(id: number) {
           <UTable
             :data="renewalRows"
             :columns="renewalColumns"
+            caption="BIA renewals"
+            role="region"
+            aria-label="BIA renewals"
+            tabindex="0"
             :loading="renewals.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >
@@ -1199,21 +1115,7 @@ function record(id: number) {
             </template>
             <template #assessor-cell="{ row }">
               <p class="max-w-56 truncate">
-                {{ row.original.assessor || row.original.group_users?.[0]?.name || '—' }}
-              </p>
-              <BiaGroupUsersPopover
-                v-if="row.original.assessor || row.original.group_users?.length || row.original.directorate_users?.length"
-                :group-name="row.original.group.name"
-                :users="row.original.group_users ?? []"
-                :directorate-users="row.original.directorate_users ?? []"
-                :coordinator="row.original.assessor"
-                :alt-coordinator="row.original.alt_coordinator"
-                variant="link"
-              />
-            </template>
-            <template #alt_coordinator-cell="{ row }">
-              <p class="max-w-56 truncate">
-                {{ row.original.alt_coordinator || '—' }}
+                {{ row.original.assessor || '—' }}
               </p>
             </template>
             <template #renewal-cell="{ row }">
@@ -1800,6 +1702,12 @@ function record(id: number) {
             <UTable
               :data="bottlenecks.data.value?.items ?? []"
               :columns="bottleneckColumns"
+              :sorting="sorting"
+              :sorting-options="SERVER_SORTING"
+              caption="BIAs in approval"
+              role="region"
+              aria-label="BIAs in approval"
+              tabindex="0"
               :loading="bottlenecks.status.value === 'pending'"
               :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
             >

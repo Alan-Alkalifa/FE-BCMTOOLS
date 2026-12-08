@@ -9,7 +9,7 @@ definePageMeta({ permission: 'bcp.access' })
 
 function handleDecided(updated: BcpPlan, onSaved: (plan: BcpPlan) => void) {
   onSaved(updated)
-  refreshBcpApprovalCaches()
+  refreshBcpApprovalCaches(updated.id)
 }
 </script>
 

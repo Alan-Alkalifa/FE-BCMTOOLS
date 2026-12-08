@@ -9,7 +9,7 @@ const router = useRouter()
 const toast = useToast()
 const { can } = useAuth()
 
-const TABS = ['events', 'scca', 'ra', 'bianca', 'emails'] as const
+const TABS = ['events', 'scca', 'ra', 'bianca', 'bcp', 'emails'] as const
 type AuditTab = (typeof TABS)[number]
 const tab = computed<AuditTab>({
   get: () => (TABS.includes(route.query.tab as AuditTab) ? route.query.tab as AuditTab : 'events'),
@@ -66,6 +66,7 @@ function clearAssessment() {
 // BIANCA activity; ?assessment=ID (from a BIA page) scopes table + Excel/PDF exports to that BIA.
 const biancaSearch = ref('')
 const biancaGroup = ref('all')
+const biancaStatus = ref('all')
 const biancaDateFrom = ref('')
 const biancaDateTo = ref('')
 const biancaPage = ref(1)
@@ -74,6 +75,7 @@ const biancaAssessment = computed(() => (tab.value === 'bianca' ? (Number(route.
 const biancaFilterParams = computed(() => ({
   q: biancaSearch.value.trim() || undefined,
   group: biancaGroup.value === 'all' ? undefined : biancaGroup.value,
+  status: biancaStatus.value === 'all' ? undefined : biancaStatus.value,
   assessment_id: biancaAssessment.value,
   from: biancaDateFrom.value || undefined,
   to: biancaDateTo.value || undefined,
@@ -84,16 +86,50 @@ const biancaQuery = computed(() => ({
   page: biancaPage.value,
   per_page: biancaPerPage.value,
 }))
-watch([biancaSearch, biancaGroup, biancaAssessment, biancaDateFrom, biancaDateTo, biancaPerPage], () => (biancaPage.value = 1))
+watch([biancaSearch, biancaGroup, biancaStatus, biancaAssessment, biancaDateFrom, biancaDateTo, biancaPerPage], () => (biancaPage.value = 1))
 function clearBiancaAssessment() {
   router.replace({ query: { ...route.query, assessment: undefined } })
 }
 function clearBiancaFilters() {
   biancaSearch.value = ''
   biancaGroup.value = 'all'
+  biancaStatus.value = 'all'
   biancaDateFrom.value = ''
   biancaDateTo.value = ''
   if (biancaAssessment.value) clearBiancaAssessment()
+}
+
+// BCP activity; ?plan=ID (from a BCP record page) scopes table + Excel/PDF exports to that BCP.
+const bcpSearch = ref('')
+const bcpGroup = ref('all')
+const bcpDateFrom = ref('')
+const bcpDateTo = ref('')
+const bcpPage = ref(1)
+const bcpPerPage = ref(ROWS_PER_PAGE)
+const bcpPlan = computed(() => (tab.value === 'bcp' ? (Number(route.query.plan) || undefined) : undefined))
+const bcpFilterParams = computed(() => ({
+  q: bcpSearch.value.trim() || undefined,
+  group: bcpGroup.value === 'all' ? undefined : bcpGroup.value,
+  plan_id: bcpPlan.value,
+  from: bcpDateFrom.value || undefined,
+  to: bcpDateTo.value || undefined,
+}))
+const bcpQuery = computed(() => ({
+  kind: 'bcp',
+  ...bcpFilterParams.value,
+  page: bcpPage.value,
+  per_page: bcpPerPage.value,
+}))
+watch([bcpSearch, bcpGroup, bcpPlan, bcpDateFrom, bcpDateTo, bcpPerPage], () => (bcpPage.value = 1))
+function clearBcpPlan() {
+  router.replace({ query: { ...route.query, plan: undefined } })
+}
+function clearBcpFilters() {
+  bcpSearch.value = ''
+  bcpGroup.value = 'all'
+  bcpDateFrom.value = ''
+  bcpDateTo.value = ''
+  if (bcpPlan.value) clearBcpPlan()
 }
 
 const eventQuery = computed(() => ({
@@ -114,6 +150,7 @@ const events = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: ev
 const scca = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: sccaQuery, key: 'admin-audit-scca' })
 const ra = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: raQuery, key: 'admin-audit-ra' })
 const bianca = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: biancaQuery, key: 'admin-audit-bianca' })
+const bcp = useFetch<Page<AuditEvent>>('/api/admin/audit/events', { query: bcpQuery, key: 'admin-audit-bcp' })
 const emails = useFetch<Page<OutboxEmail>>('/api/admin/audit/emails', { query: emailQuery, key: 'admin-audit-emails' })
 
 const eventColumns: TableColumn<AuditEvent>[] = [
@@ -141,6 +178,12 @@ const biancaColumns: TableColumn<AuditEvent>[] = [
   { accessorKey: 'event', header: 'Action' },
   { accessorKey: 'actor', header: 'By' },
 ]
+const bcpColumns: TableColumn<AuditEvent>[] = [
+  { accessorKey: 'created_at', header: 'When' },
+  { id: 'record', header: 'BCP / Record' },
+  { accessorKey: 'event', header: 'Action' },
+  { accessorKey: 'actor', header: 'By' },
+]
 const filteredBuilding = computed(() => {
   if (!raBuilding.value) return null
   const row = ra.data.value?.items.find((item) => item.detail?.building_id === raBuilding.value || (item.target_type === 'ra_locations' && item.target_id === raBuilding.value))
@@ -155,6 +198,12 @@ const filteredBiancaAssessment = computed(() => {
   const first = bianca.data.value?.items[0]?.detail as { ref_no?: string, org_group?: string } | undefined
   if (first?.ref_no && first?.org_group) return `${first.ref_no} · ${first.org_group}`
   return first?.ref_no ?? `BIA #${biancaAssessment.value}`
+})
+const filteredBcpPlan = computed(() => {
+  if (!bcpPlan.value) return null
+  const first = bcp.data.value?.items[0]?.detail as { ref_no?: string, org_group?: string } | undefined
+  if (first?.ref_no && first?.org_group) return `${first.ref_no} · ${first.org_group}`
+  return first?.ref_no ?? `BCP #${bcpPlan.value}`
 })
 
 const TONE_CLASS: Record<string, string> = {
@@ -199,6 +248,7 @@ const tabs = [
   { label: 'SCCA activity', value: 'scca', icon: 'i-lucide-shield-check', slot: 'scca' as const },
   { label: 'RA activity', value: 'ra', icon: 'i-lucide-building-2', slot: 'ra' as const },
   { label: 'BIANCA activity', value: 'bianca', icon: 'i-lucide-clipboard-check', slot: 'bianca' as const },
+  { label: 'BCP activity', value: 'bcp', icon: 'i-lucide-file-text', slot: 'bcp' as const },
   { label: 'Email outbox', value: 'emails', icon: 'i-lucide-mail', slot: 'emails' as const },
 ]
 </script>
@@ -536,6 +586,14 @@ const tabs = [
                 aria-label="BIANCA activity group"
                 class="w-52"
               />
+              <USelectMenu
+                v-model="biancaStatus"
+                value-key="value"
+                :items="BIANCA_ACTIVITY_STATUSES"
+                :search-input="false"
+                aria-label="BIANCA activity status"
+                class="w-48"
+              />
               <UInput
                 v-model="biancaDateFrom"
                 type="date"
@@ -567,7 +625,7 @@ const tabs = [
                 />
               </UBadge>
               <UButton
-                v-if="biancaSearch || biancaGroup !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment"
+                v-if="biancaSearch || biancaGroup !== 'all' || biancaStatus !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment"
                 color="neutral"
                 variant="ghost"
                 size="sm"
@@ -658,16 +716,187 @@ const tabs = [
             </template>
             <template #empty>
               <p class="py-6 text-center text-sm text-muted">
-                No BIANCA activity{{ biancaSearch || biancaGroup !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment ? ' matches the filters' : ' yet' }}.
+                No BIANCA activity{{ biancaSearch || biancaGroup !== 'all' || biancaStatus !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment ? ' matches the filters' : ' yet' }}.
               </p>
             </template>
           </UTable>
+          <p
+            v-if="(bianca.data.value?.total ?? 0) > 1000"
+            role="status"
+            aria-live="polite"
+            class="border-t border-default px-4 py-2 text-xs text-muted"
+          >
+            PDF export includes the latest 1,000 events (Excel up to 10,000 events). Use filters to narrow the range if needed.
+          </p>
           <TablePagination
             v-model:page="biancaPage"
             v-model:per-page="biancaPerPage"
             page-sizes
             :total="bianca.data.value?.total ?? 0"
             label="BIANCA activity"
+          />
+        </UCard>
+      </template>
+
+      <template #bcp>
+        <UCard
+          class="mt-4"
+          :ui="{ body: 'p-0 sm:p-0' }"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4">
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                v-model="bcpSearch"
+                icon="i-lucide-search"
+                placeholder="Ref. no., group, directorate or user"
+                aria-label="Search BCP activity"
+                class="w-full sm:w-72"
+              />
+              <USelectMenu
+                v-model="bcpGroup"
+                value-key="value"
+                :items="BCP_ACTIVITY_GROUPS"
+                :search-input="false"
+                aria-label="BCP activity group"
+                class="w-52"
+              />
+              <UInput
+                v-model="bcpDateFrom"
+                type="date"
+                aria-label="BCP from date"
+                class="w-36"
+              />
+              <UInput
+                v-model="bcpDateTo"
+                type="date"
+                aria-label="BCP to date"
+                class="w-36"
+              />
+              <UBadge
+                v-if="filteredBcpPlan"
+                color="neutral"
+                variant="subtle"
+                size="lg"
+                class="gap-1"
+              >
+                {{ filteredBcpPlan }}
+                <UButton
+                  color="neutral"
+                  variant="link"
+                  size="xs"
+                  icon="i-lucide-x"
+                  class="p-0"
+                  aria-label="Show every BCP"
+                  @click="clearBcpPlan"
+                />
+              </UBadge>
+              <UButton
+                v-if="bcpSearch || bcpGroup !== 'all' || bcpDateFrom || bcpDateTo || bcpPlan"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                label="Clear"
+                @click="clearBcpFilters"
+              />
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton
+                :to="bcpAuditExportUrl('xlsx', bcpFilterParams)"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-file-spreadsheet"
+                label="Export Excel"
+              />
+              <UButton
+                :to="bcpAuditExportUrl('pdf', bcpFilterParams)"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-file-down"
+                label="Download PDF"
+              />
+            </div>
+          </div>
+          <UTable
+            :data="bcp.data.value?.items ?? []"
+            :columns="bcpColumns"
+            caption="BCP audit log activity"
+            role="region"
+            aria-label="BCP audit log activity"
+            tabindex="0"
+            :loading="bcp.status.value === 'pending'"
+            :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+          >
+            <template #created_at-cell="{ row }">
+              <span class="whitespace-nowrap">{{ formatDateTime(row.original.created_at) }}</span>
+            </template>
+            <template #record-cell="{ row }">
+              <ULink
+                v-if="bcpActivityRecord(row.original).to"
+                :to="bcpActivityRecord(row.original).to!"
+                class="block font-medium text-highlighted hover:text-primary"
+              >
+                {{ bcpActivityRecord(row.original).label }}
+              </ULink>
+              <span
+                v-else
+                class="block font-medium text-highlighted"
+              >{{ bcpActivityRecord(row.original).label }}</span>
+              <span
+                v-if="bcpActivityRecord(row.original).ref"
+                class="font-mono text-xs text-muted"
+              >{{ bcpActivityRecord(row.original).ref }}</span>
+            </template>
+            <template #event-cell="{ row }">
+              <p class="flex items-center gap-1.5 font-medium text-highlighted">
+                <UIcon
+                  :name="bcpActivity(row.original.event).icon"
+                  class="size-4 shrink-0"
+                  :class="TONE_CLASS[bcpActivity(row.original.event).tone]"
+                />
+                {{ bcpActivity(row.original.event).label }}
+              </p>
+              <p
+                v-if="bcpActivityDetail(row.original)"
+                class="mt-0.5 max-w-xl text-xs text-muted"
+              >
+                {{ bcpActivityDetail(row.original) }}
+              </p>
+            </template>
+            <template #actor-cell="{ row }">
+              <span v-if="row.original.actor">{{ row.original.actor }}</span>
+              <span
+                v-else-if="['bcp.approval_escalated', 'bcp.renewal_notice', 'bcp.invalidated'].includes(row.original.event) || row.original.detail?.auto === true"
+                class="text-muted"
+              >BCM Tools</span>
+              <span
+                v-else
+                class="text-muted"
+              >{{ row.original.username || '—' }}</span>
+            </template>
+            <template #empty>
+              <p class="py-6 text-center text-sm text-muted">
+                No BCP activity{{ bcpSearch || bcpGroup !== 'all' || bcpDateFrom || bcpDateTo || bcpPlan ? ' matches the filters' : ' yet' }}.
+              </p>
+            </template>
+          </UTable>
+          <p
+            v-if="(bcp.data.value?.total ?? 0) > 1000"
+            role="status"
+            aria-live="polite"
+            class="border-t border-default px-4 py-2 text-xs text-muted"
+          >
+            PDF export includes the latest 1,000 events (Excel up to 10,000 events). Use filters to narrow the range if needed.
+          </p>
+          <TablePagination
+            v-model:page="bcpPage"
+            v-model:per-page="bcpPerPage"
+            page-sizes
+            :total="bcp.data.value?.total ?? 0"
+            label="BCP activity"
           />
         </UCard>
       </template>

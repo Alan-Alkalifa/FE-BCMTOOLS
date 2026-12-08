@@ -40,9 +40,9 @@ const EMERGENCY: BcpColumn[] = [
   { key: 'fax', label: 'Fax', width: 'w-48' },
 ]
 const LISTS = [
-  { key: 'internal', title: 'Internal parties', part: 'Lampiran 6', help: 'Defaults from BCP configuration: BCM, IT Servicedesk, Incident & Monitoring, IT SOC, Core Support.', columns: INTERNAL, add: 'Add internal contact' },
-  { key: 'external', title: 'External parties', part: 'Lampiran 7', help: 'Starts from the outsourced parties of the BIA; complete the service and numbers.', columns: EXTERNAL, add: 'Add external party' },
-  { key: 'emergency', title: 'Emergency numbers', part: 'Lampiran 13', help: 'Defaults from BCP configuration; adjust them to the unit\'s location.', columns: EMERGENCY, add: 'Add emergency number' },
+  { key: 'internal', title: 'Internal parties', part: 'Appendix 6', help: 'Defaults from BCP configuration: BCM, IT Servicedesk, Incident & Monitoring, IT SOC, Core Support.', columns: INTERNAL, add: 'Add internal contact' },
+  { key: 'external', title: 'External parties', part: 'Appendix 7', help: 'Starts from the outsourced parties of the BIA; complete the service and numbers.', columns: EXTERNAL, add: 'Add external party' },
+  { key: 'emergency', title: 'Emergency numbers', part: 'Appendix 13', help: 'Defaults from BCP configuration; adjust them to the unit\'s location.', columns: EMERGENCY, add: 'Add emergency number' },
 ] as const
 </script>
 

@@ -51,7 +51,7 @@ const CHANGES: BcpColumn[] = [
         <h2 class="font-semibold text-highlighted">
           Document history
         </h2>
-        <BcpTemplateRef part="Histori dokumen" />
+        <BcpTemplateRef part="Document history" />
         <p class="mt-1 text-sm text-muted">
           The first row is made with the BCP; a renewal or a sync from the BIA adds one.
         </p>
