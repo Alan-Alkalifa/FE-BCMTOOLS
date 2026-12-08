@@ -8,19 +8,25 @@ const emit = defineEmits<{ close: [result?: BiancaBoardResult] }>()
 const toast = useToast()
 const { hasRole } = useAuth()
 const isAdmin = computed(() => hasRole('administrator'))
-const stepItems = computed(() =>
-  (props.row.steps ?? [])
-    .filter((step) => step.status !== 'approved')
+const stepItems = computed(() => {
+  const steps = props.row.steps ?? []
+  const currentIdx = props.row.step ? steps.findIndex((step) => step.role === props.row.step) : -1
+  return steps
+    .filter((step, idx) => step.status !== 'approved' && (currentIdx < 0 || idx >= currentIdx))
     .map((step) => ({
       value: step.role,
       label: `${step.title} (${step.current ? 'Current' : step.name ? step.name : 'Unassigned'})`,
-    })),
-)
+    }))
+})
 const selectedRole = ref<string>(props.row.step ?? stepItems.value[0]?.value ?? '')
 const selectedStepInfo = computed(() =>
   (props.row.steps ?? []).find((step) => step.role === selectedRole.value) ?? null,
 )
 const userId = ref<number | null>(null)
+watch(selectedRole, () => {
+  userId.value = null
+  errors.value = {}
+})
 const reason = ref('')
 const busy = ref(false)
 const errors = ref<Record<string, string>>({})
@@ -95,11 +101,17 @@ async function save() {
           label="New approver"
           name="user_id"
           required
-          :help="isAdmin ? 'Administrator access: pick any active user with BIANCA access.' : 'An active user with BIANCA access; not the BIA owner, coordinator or alternate.'"
+          :help="selectedStepInfo?.bcm_role
+            ? `Restricted to active ${selectedStepInfo.bcm_role.replaceAll('_', ' ').toUpperCase()} users with BIANCA access.`
+            : isAdmin
+              ? 'Administrator access: pick any active user with BIANCA access.'
+              : 'An active user with BIANCA access; not the BIA owner, coordinator or alternate.'"
           :error="errors.user_id"
         >
           <UserPicker
+            :key="selectedRole || 'current'"
             v-model="userId"
+            :endpoint="bcmSignerEndpoint(selectedStepInfo?.bcm_role ?? null)"
             permission="bianca.access"
             aria-label="New approver"
             filters

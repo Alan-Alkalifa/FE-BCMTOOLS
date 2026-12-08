@@ -20,6 +20,7 @@ const viewMode = ref<HistoryViewMode>('steps')
 const search = ref('')
 const debouncedSearch = ref('')
 const group = ref('all')
+const statusFilter = ref('all')
 const dateFrom = ref('')
 const dateTo = ref('')
 const page = ref(1)
@@ -34,13 +35,14 @@ watch(search, (value) => {
 })
 onBeforeUnmount(() => clearTimeout(searchTimer))
 
-watch([debouncedSearch, group, dateFrom, dateTo, perPage], () => {
+watch([debouncedSearch, group, statusFilter, dateFrom, dateTo, perPage], () => {
   page.value = 1
 })
 watch(() => props.assessmentId, () => {
   search.value = ''
   debouncedSearch.value = ''
   group.value = 'all'
+  statusFilter.value = 'all'
   dateFrom.value = ''
   dateTo.value = ''
   page.value = 1
@@ -50,6 +52,7 @@ const groupItems = BIANCA_ACTIVITY_GROUPS.filter((item) => item.value !== 'setti
 const filterParams = computed(() => ({
   q: debouncedSearch.value || undefined,
   group: group.value === 'all' ? undefined : group.value,
+  status: statusFilter.value === 'all' ? undefined : statusFilter.value,
   from: dateFrom.value || undefined,
   to: dateTo.value || undefined,
 }))
@@ -66,17 +69,19 @@ const activity = useBiaAssessmentActivity(
 const total = computed(() => activity.data.value?.total ?? 0)
 watch(total, (count) => emit('total', count), { immediate: true })
 
-const hasFilters = computed(() => Boolean(debouncedSearch.value || group.value !== 'all' || dateFrom.value || dateTo.value))
+const hasFilters = computed(() => Boolean(debouncedSearch.value || group.value !== 'all' || statusFilter.value !== 'all' || dateFrom.value || dateTo.value))
 function clearFilters() {
   search.value = ''
   debouncedSearch.value = ''
   group.value = 'all'
+  statusFilter.value = 'all'
   dateFrom.value = ''
   dateTo.value = ''
   page.value = 1
 }
 
-const exportUrl = computed(() => biaAssessmentActivityExportUrl(props.assessmentId, filterParams.value))
+const exportUrl = computed(() => biaAssessmentActivityExportUrl(props.assessmentId, filterParams.value, 'xlsx'))
+const pdfExportUrl = computed(() => biaAssessmentActivityExportUrl(props.assessmentId, filterParams.value, 'pdf'))
 
 const TONE_CLASS: Record<string, string> = {
   primary: 'text-primary',
@@ -160,6 +165,16 @@ const columns: TableColumn<AuditEvent>[] = [
             icon="i-lucide-file-spreadsheet"
             label="Export Excel"
           />
+          <UButton
+            :to="pdfExportUrl"
+            external
+            download
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-file-down"
+            label="Download PDF"
+          />
         </div>
       </div>
     </template>
@@ -184,6 +199,14 @@ const columns: TableColumn<AuditEvent>[] = [
         :search-input="false"
         aria-label="Activity group"
         class="w-52"
+      />
+      <USelectMenu
+        v-model="statusFilter"
+        value-key="value"
+        :items="BIANCA_ACTIVITY_STATUSES"
+        :search-input="false"
+        aria-label="Activity status"
+        class="w-48"
       />
       <UInput
         v-model="dateFrom"
@@ -268,6 +291,10 @@ const columns: TableColumn<AuditEvent>[] = [
       v-else
       :data="activity.data.value.items"
       :columns="columns"
+      :caption="`Audit and activity history of ${refNo || 'this BIA'}`"
+      role="region"
+      :aria-label="`Audit and activity history of ${refNo || 'this BIA'}`"
+      tabindex="0"
       :loading="activity.status.value === 'pending'"
       :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
     >
@@ -301,6 +328,15 @@ const columns: TableColumn<AuditEvent>[] = [
         <span>{{ actorName(row.original) }}</span>
       </template>
     </UTable>
+
+    <p
+      v-if="total > 1000"
+      role="status"
+      aria-live="polite"
+      class="border-t border-default px-4 py-2 text-xs text-muted"
+    >
+      PDF export includes the latest 1,000 events (Excel up to 10,000 events). Use filters to narrow the range if needed.
+    </p>
 
     <TablePagination
       v-model:page="page"

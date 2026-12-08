@@ -9,14 +9,16 @@ const emit = defineEmits<{ close: [result?: BcpPlan] }>()
 const toast = useToast()
 const { hasRole } = useAuth()
 const isAdmin = computed(() => hasRole('administrator'))
-const stepItems = computed(() =>
-  (props.row.steps ?? [])
-    .filter((step) => step.status !== 'approved')
+const stepItems = computed(() => {
+  const steps = props.row.steps ?? []
+  const currentIdx = props.row.step_code ? steps.findIndex((step) => step.code === props.row.step_code) : -1
+  return steps
+    .filter((step, idx) => step.status !== 'approved' && (currentIdx < 0 || idx >= currentIdx))
     .map((step) => ({
       value: step.code,
       label: `${step.title} (${step.current ? 'Current' : step.name ? step.name : 'Unassigned'})`,
-    })),
-)
+    }))
+})
 const selectedCode = ref<string>(props.row.step_code ?? stepItems.value[0]?.value ?? '')
 const selectedStepInfo = computed(() =>
   (props.row.steps ?? []).find((step) => step.code === selectedCode.value) ?? null,
@@ -27,6 +29,10 @@ const roleConstraintText = computed(() => {
   return `Restricted to active ${role.replaceAll('_', ' ').toUpperCase()} users per BCP configuration.`
 })
 const userId = ref<number | null>(null)
+watch(selectedCode, () => {
+  userId.value = null
+  errors.value = {}
+})
 const reason = ref('')
 const busy = ref(false)
 const errors = ref<Record<string, string>>({})
@@ -42,8 +48,10 @@ async function save() {
     const result = await bcpApprovalApi.reassign(props.row.id, userId.value!, reason.value.trim(), stepArg)
     toast.add({
       title: 'Step reassigned',
-      description: 'The new signer has been updated.',
-      color: 'success',
+      description: result.email_sent === false
+        ? 'The signer was updated, but notification email could not be sent.'
+        : 'The new signer has been notified by email.',
+      color: result.email_sent === false ? 'warning' : 'success',
       icon: 'i-lucide-circle-check',
     })
     emit('close', result)
@@ -109,10 +117,12 @@ async function save() {
           :error="errors.user_id"
         >
           <UserPicker
+            :key="selectedCode || 'current'"
             v-model="userId"
             placeholder="Pick an active user"
             :endpoint="bcpSignerEndpoint(selectedStepInfo?.bcm_role ?? null)"
             permission="bcp.access"
+            filters
             class="w-full"
           />
         </UFormField>

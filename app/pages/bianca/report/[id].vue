@@ -12,6 +12,23 @@ definePageMeta({ permission: 'bianca.access' })
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => Number(route.params.id))
+const fromQuery = computed(() => (typeof route.query.from === 'string' ? route.query.from : undefined))
+const originQuery = computed(() => (typeof route.query.origin === 'string' ? route.query.origin : undefined))
+const backTarget = computed<string | undefined>(() => {
+  if (!data.value) return undefined
+  if (fromQuery.value === 'monitoring') {
+    return `/bianca/monitoring/${data.value.id}${originQuery.value ? `?from=${encodeURIComponent(originQuery.value)}` : ''}`
+  }
+  if (fromQuery.value === 'approval') {
+    return `/bianca/approval/${data.value.id}`
+  }
+  return `${biancaPath(data.value.id)}?tab=appendix`
+})
+const backLabel = computed(() => {
+  if (fromQuery.value === 'monitoring') return 'Back to monitoring'
+  if (fromQuery.value === 'approval') return 'Back to approval'
+  return editable.value ? 'Back to the form' : 'Back to the BIA'
+})
 const { data, status, error, refresh } = useBiancaAssessment(id)
 // A tab kept open shows the BIA as saved now, not as it was when the tab first opened.
 onActivated(() => {
@@ -80,8 +97,12 @@ onMounted(() => window.addEventListener('afterprint', () => (printing.value = nu
     icon="i-lucide-file-text"
     :crumbs="[
       { label: 'BIANCA' },
-      { label: 'Manage', to: '/bianca/manage' },
-      { label: data?.ref_no ?? 'BIA', to: data ? biancaPath(data.id) : undefined },
+      fromQuery === 'monitoring'
+        ? { label: 'Monitoring', to: '/bianca/monitoring' }
+        : fromQuery === 'approval'
+          ? { label: 'Approval', to: '/bianca/approval' }
+          : { label: 'Manage', to: '/bianca/manage' },
+      { label: data?.ref_no ?? 'BIA', to: backTarget },
       { label: 'Report' },
     ]"
   >
@@ -154,8 +175,8 @@ onMounted(() => window.addEventListener('afterprint', () => (printing.value = nu
             color="neutral"
             variant="outline"
             icon="i-lucide-arrow-left"
-            :label="editable ? 'Back to the form' : 'Back to the BIA'"
-            :to="`${biancaPath(data.id)}?tab=appendix`"
+            :label="backLabel"
+            :to="backTarget"
           />
           <div class="flex flex-wrap items-center gap-2">
             <UButton

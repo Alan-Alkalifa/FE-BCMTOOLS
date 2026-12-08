@@ -83,6 +83,13 @@ const example = [
     outstanding: ['Business as usual'],
   },
 ]
+/** The Example's columns, as the labels of its cards in a narrow panel. */
+const exampleFields = [
+  { key: 'staff', label: 'Staff required to deliver the planned capacity' },
+  { key: 'level', label: 'Expected business / support recovery level' },
+  { key: 'prioritization', label: 'Prioritization recovery strategy' },
+  { key: 'outstanding', label: 'Outstanding recovery strategy' },
+] as const
 </script>
 
 <template>
@@ -125,10 +132,10 @@ const example = [
             <h4 class="font-semibold text-error">
               Potential cumulative financial loss matrix
             </h4>
-            <table class="w-full border border-default text-left">
+            <table class="w-full table-fixed border border-default text-left [overflow-wrap:anywhere]">
               <thead class="bg-elevated text-xs">
                 <tr>
-                  <th class="border-e border-default px-2 py-1.5 font-semibold">
+                  <th class="w-24 border-e border-default px-2 py-1.5 font-semibold">
                     Risk impact
                   </th>
                   <th class="px-2 py-1.5 font-semibold">
@@ -141,10 +148,10 @@ const example = [
                   v-for="row in lookups.financial_bands"
                   :key="row.code"
                 >
-                  <td class="py-1.5 pe-3 font-medium">
+                  <td class="border-e border-default px-2 py-1.5 font-medium">
                     {{ row.label }}
                   </td>
-                  <td class="py-1.5">
+                  <td class="px-2 py-1.5">
                     {{ row.description }}
                   </td>
                 </tr>
@@ -160,7 +167,7 @@ const example = [
               <h4 class="font-semibold text-error">
                 {{ matrix.title }}
               </h4>
-              <table class="w-full border border-default text-left">
+              <table class="w-full table-fixed border border-default text-left [overflow-wrap:anywhere]">
                 <thead class="bg-elevated text-xs">
                   <tr>
                     <th class="w-16 border-e border-default px-2 py-1.5 text-center font-semibold">
@@ -233,7 +240,7 @@ const example = [
             <h4 class="font-semibold text-error">
               Business function categorization
             </h4>
-            <table class="w-full border border-default text-left">
+            <table class="w-full table-fixed border border-default text-left [overflow-wrap:anywhere]">
               <thead class="bg-elevated text-xs">
                 <tr>
                   <th class="w-32 border-e border-default px-2 py-1.5 font-semibold">
@@ -374,7 +381,7 @@ const example = [
           </p>
           <table
             v-if="lookups.alternate_site_by_category && Object.keys(lookups.alternate_site_by_category).length"
-            class="w-full border border-default text-left"
+            class="w-full table-fixed border border-default text-left [overflow-wrap:anywhere]"
           >
             <thead class="bg-elevated text-xs">
               <tr>
@@ -409,7 +416,45 @@ const example = [
           <h4 class="font-semibold text-error">
             Example
           </h4>
-          <div class="overflow-x-auto">
+          <!-- Narrow (the panel beside the form): one card per row, the columns as labels -->
+          <div class="space-y-3 @3xl:hidden">
+            <dl
+              v-for="row in example"
+              :key="row.row"
+              class="divide-y divide-default rounded-md border border-default"
+            >
+              <div class="bg-elevated px-2 py-1.5 font-semibold">
+                {{ row.row }}
+              </div>
+              <div
+                v-for="field in exampleFields"
+                :key="field.key"
+                class="space-y-0.5 px-2 py-1.5"
+              >
+                <dt class="text-xs font-semibold text-muted">
+                  {{ field.label }}
+                </dt>
+                <dd>
+                  <ul
+                    v-if="Array.isArray(row[field.key])"
+                    :class="row[field.key].length > 1 ? 'list-disc ps-4' : ''"
+                    class="space-y-0.5"
+                  >
+                    <li
+                      v-for="line in row[field.key]"
+                      :key="line"
+                    >
+                      {{ line }}
+                    </li>
+                  </ul>
+                  <template v-else>
+                    {{ row[field.key] }}
+                  </template>
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <div class="hidden overflow-x-auto @3xl:block">
             <table class="w-full min-w-[44rem] border border-default text-left align-top">
               <thead class="bg-elevated text-xs">
                 <tr>

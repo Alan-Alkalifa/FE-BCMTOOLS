@@ -25,17 +25,18 @@ const historyDialog = useOverlay().create(BiaHistoryDialog)
 const TABS = ['overview', 'renewals', 'register', 'bottlenecks'] as const
 type MonitorTab = (typeof TABS)[number]
 const perPage = useRowsPerPage()
-const { query: sortQuery, header: sortable } = useTableSort([
+const { query: sortQuery, header: sortable, isSorted, sorting } = useTableSort([
   'waiting_since',
   'working_days_waiting',
   'working_days_in_signoff',
   'reminders_sent',
   'escalated_at',
-])
+  'approved_at',
+], { ariaSort: true })
 
 const tab = computed<MonitorTab>({
   get: () => (TABS.includes(route.query.tab as MonitorTab) ? route.query.tab as MonitorTab : 'overview'),
-  set: (value) => router.replace({ query: { ...route.query, tab: value === 'overview' ? undefined : value, page: undefined } }),
+  set: (value) => router.replace({ query: { ...route.query, tab: value === 'overview' ? undefined : value, page: undefined, sort: undefined, dir: undefined } }),
 })
 
 function text(name: string) {
@@ -149,13 +150,6 @@ const periodItems = computed(() => [
   ...availablePastYears.value.map((yr) => ({ label: `Year ${yr}`, value: `year:${yr}` as Period })),
   { label: 'Custom range', value: 'custom' as const },
 ])
-const overviewPeriodSummary = computed(() => {
-  const { from, to } = filters.value
-  if (!from && !to) return 'All assessment dates'
-  if (from && to) return `${formatDate(from)} – ${formatDate(to)}`
-  if (from) return `From ${formatDate(from)}`
-  return `Until ${formatDate(to!)}`
-})
 const fromDate = computed<CalendarDate | undefined>({
   get: () => (filters.value.from ? parseDate(filters.value.from) : undefined),
   set: (value) => setQuery({ from: value?.toString() }),
@@ -181,8 +175,12 @@ const state = computed<string>({
 })
 const stateItems = [
   { label: 'Any status', value: 'any' },
+  { label: 'Final: All', value: 'final_group' },
+  { label: 'Final: Valid & current', value: 'valid' },
   { label: 'Final: Full Approved', value: 'full_approved' },
+  { label: 'Approved / Final', value: 'approved' },
   { label: 'In Renewal: All', value: 'in_renewal' },
+  { label: 'In Renewal: Due soon (≤30d)', value: 'due_soon' },
   { label: 'In Renewal: Due in 90 days', value: 'due_90' },
   { label: 'In Renewal: Due in 60 days', value: 'due_60' },
   { label: 'In Renewal: Due in 30 days', value: 'due_30' },
@@ -191,12 +189,15 @@ const stateItems = [
   { label: 'Draft: Waiting for Submission Task', value: 'waiting_submission' },
   { label: 'Draft: Need Revision', value: 'need_revision' },
   { label: 'Draft: In Revision', value: 'in_revision' },
+  { label: 'Draft: Returned', value: 'returned' },
   { label: 'In Approval: All', value: 'in_signoff' },
   { label: 'In Approval: Waiting for Approval', value: 'waiting_approval' },
   { label: 'In Approval: Escalated', value: 'escalated' },
+  { label: 'Open (Draft & In Approval)', value: 'open' },
   { label: 'Final: Expired', value: 'expired' },
   { label: 'Final: Cancelled', value: 'cancelled' },
   { label: 'No final BIA yet', value: 'none' },
+  { label: 'Not started', value: 'not_started' },
 ]
 
 const reasonFilter = computed<string>({
@@ -205,7 +206,10 @@ const reasonFilter = computed<string>({
 })
 const reasonItems = [
   { label: 'Any reason', value: 'any' },
-  ...BIA_REASONS.map((reason) => ({ label: reason.label, value: reason.value as string })),
+  ...BIA_REASONS.filter((reason) => reason.value !== 'org_change').map((reason) => ({
+    label: reason.label,
+    value: reason.value as string,
+  })),
 ]
 
 const { data: orgData } = useBiaMonitoringOrgValues(filters)
@@ -228,6 +232,9 @@ const groupItems = computed(() => orgItems('All groups', orgData.value?.groups))
 
 const search = ref(filters.value.q ?? '')
 let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => filters.value.q, (value) => {
+  if ((value ?? '') !== search.value) search.value = value ?? ''
+})
 watch(search, (value) => {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
@@ -245,18 +252,22 @@ const filtered = computed(() => {
 })
 function clearFilters() {
   search.value = ''
-  router.replace({ query: { tab: route.query.tab, from: undefined, to: undefined } })
+  router.replace({
+    query: {
+      tab: route.query.tab,
+      view: route.query.view,
+      sort: route.query.sort,
+      dir: route.query.dir,
+      dir_sort: route.query.dir_sort,
+    },
+  })
 }
 
 // --- data ------------------------------------------------------------------------------------
 
-const overviewBasis = computed<'assessments' | 'groups'>({
-  get: () => (text('basis') === 'groups' ? 'groups' : 'assessments'),
-  set: (value) => setQuery({ basis: value === 'assessments' ? undefined : value }),
-})
 const overviewFilters = computed<BiaMonitoringFilters>(() => ({
   ...filters.value,
-  basis: overviewBasis.value,
+  basis: 'assessments',
 }))
 const overview = useBiaOverview(overviewFilters)
 const bucket = computed<Exclude<BiaRenewalBucket, 'later'> | undefined>(() => {
@@ -265,6 +276,7 @@ const bucket = computed<Exclude<BiaRenewalBucket, 'later'> | undefined>(() => {
 })
 const renewals = useBiaRenewals(computed(() => ({
   ...filters.value,
+  ...(tab.value === 'renewals' ? sortQuery.value : {}),
   page: page.value,
   per_page: perPage.value,
   bucket: bucket.value,
@@ -282,14 +294,14 @@ const listView = computed<'directorates' | 'flat' | 'assessments'>({
     if (v === 'flat') return 'flat'
     return 'assessments'
   },
-  set: (value) => setQuery({ view: value === 'assessments' ? undefined : value }),
+  set: (value) => setQuery({ view: value === 'assessments' ? undefined : value, sort: undefined, dir: undefined }),
 })
 const dirSort = computed<BiaDirectorateSort>({
   get: () => {
-    const s = text('sort')
+    const s = text('dir_sort') ?? (['urgent', 'name', 'groups'].includes(text('sort') ?? '') ? text('sort') : undefined)
     return s === 'name' || s === 'groups' ? s : 'urgent'
   },
-  set: (value) => setQuery({ sort: value === 'urgent' ? undefined : value }),
+  set: (value) => setQuery({ dir_sort: value === 'urgent' ? undefined : value }),
 })
 const attentionOnly = computed<boolean>({
   get: () => text('attention_only') === '1',
@@ -337,23 +349,21 @@ const stepAverages = useBiaBottlenecksStepAverages(filters)
 
 const cardSections = computed(() => {
   const value = overview.data.value?.cards
-  const isAssessments = overviewBasis.value === 'assessments'
-  const listTargetView = isAssessments ? 'assessments' : 'flat'
   return [
     {
       groupKey: 'draft',
       title: 'Draft',
       cols: 'sm:grid-cols-3',
       cards: [
-        { key: 'need_revision', label: 'Need Revision', hint: 'Rejected by approver; no action yet', icon: 'i-lucide-undo-2', value: value?.need_revision ?? 0, to: { tab: 'register', view: listTargetView, state: 'need_revision', bucket: undefined }, tone: 'error' as const },
-        { key: 'in_revision', label: 'In Revision', hint: 'Rejected by approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision ?? 0, to: { tab: 'register', view: listTargetView, state: 'in_revision', bucket: undefined }, tone: 'warning' as const },
+        { key: 'need_revision', label: 'Need Revision', hint: 'Rejected by approver; no action yet', icon: 'i-lucide-undo-2', value: value?.need_revision ?? 0, to: { tab: 'register', view: 'assessments', state: 'need_revision', bucket: undefined }, tone: 'error' as const },
+        { key: 'in_revision', label: 'In Revision', hint: 'Rejected by approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision ?? 0, to: { tab: 'register', view: 'assessments', state: 'in_revision', bucket: undefined }, tone: 'warning' as const },
         {
           key: 'waiting_submission',
           label: 'Waiting for Submission Task',
-          hint: isAssessments ? 'Unsubmitted draft assessments' : 'Unsubmitted drafts & pending initial tasks',
+          hint: 'Unsubmitted draft assessments',
           icon: 'i-lucide-file-pen',
           value: value?.waiting_submission ?? value?.drafts ?? 0,
-          to: { tab: 'register', view: listTargetView, state: 'waiting_submission', bucket: undefined },
+          to: { tab: 'register', view: 'assessments', state: 'waiting_submission', bucket: undefined },
           tone: 'neutral' as const,
         },
       ],
@@ -364,7 +374,15 @@ const cardSections = computed(() => {
       cols: 'sm:grid-cols-2',
       cards: [
         { key: 'in_approval', label: 'In Approval', hint: 'All BIAs waiting for sign-off (incl. escalated)', icon: 'i-lucide-hourglass', value: value?.in_signoff ?? 0, to: { tab: 'bottlenecks', state: undefined, bucket: undefined }, tone: 'warning' as const },
-        { key: 'escalated', label: 'Escalated', hint: 'In approval ≥ 7 working days without approval', icon: 'i-lucide-siren', value: value?.stuck_approvals ?? 0, to: { tab: 'bottlenecks', state: undefined, bucket: undefined }, tone: 'error' as const },
+        {
+          key: 'escalated',
+          label: 'Escalated',
+          hint: `In approval ≥ ${overview.data.value?.escalation_days ?? directorates.data.value?.escalation_days ?? 7} working days without approval`,
+          icon: 'i-lucide-siren',
+          value: value?.stuck_approvals ?? 0,
+          to: { tab: 'bottlenecks', state: 'escalated', bucket: undefined },
+          tone: 'error' as const,
+        },
       ],
     },
     {
@@ -372,8 +390,8 @@ const cardSections = computed(() => {
       title: 'Final',
       cols: 'sm:grid-cols-3',
       cards: [
-        { key: 'full_approved', label: 'Full Approved', hint: 'Active final BIA (> 90 days before renewal)', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', view: listTargetView, state: 'full_approved', bucket: undefined }, tone: 'neutral' as const },
-        { key: 'expired', label: 'Expired', hint: 'Prior final BIAs superseded by a newer final', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
+        { key: 'full_approved', label: 'Full Approved', hint: 'Active final BIA (> 90 days before renewal)', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', view: 'assessments', state: 'full_approved', bucket: undefined }, tone: 'neutral' as const },
+        { key: 'expired', label: 'Expired', hint: 'Final BIAs whose group was removed or renamed', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
         { key: 'cancelled', label: 'Cancelled', hint: 'Cancelled BIA assessments', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', view: 'assessments', state: 'cancelled', bucket: undefined }, tone: 'neutral' as const },
       ],
     },
@@ -392,7 +410,7 @@ const cardSections = computed(() => {
 })
 
 function cardLink(target: Record<string, string | undefined>) {
-  return { query: { ...route.query, ...target, page: undefined } }
+  return { query: { ...route.query, ...target, page: undefined, sort: undefined, dir: undefined } }
 }
 
 const statusGroupColors: Record<string, string> = {
@@ -402,16 +420,12 @@ const statusGroupColors: Record<string, string> = {
   in_renewal: '#dc2626',
 }
 
-const statusGroupTarget = computed<Record<string, Record<string, string | undefined>>>(() => {
-  const isAssessments = overviewBasis.value === 'assessments'
-  const targetView = isAssessments ? 'assessments' : 'flat'
-  return {
-    draft: { tab: 'register', view: targetView, state: 'draft_group', bucket: undefined },
-    in_approval: { tab: 'bottlenecks', state: undefined, bucket: undefined },
-    final: { tab: 'register', view: targetView, state: isAssessments ? 'final_group' : 'full_approved', bucket: undefined },
-    in_renewal: { tab: 'renewals', state: undefined, bucket: undefined },
-  }
-})
+const statusGroupTarget: Record<string, Record<string, string | undefined>> = {
+  draft: { tab: 'register', view: 'assessments', state: 'draft_group', bucket: undefined },
+  in_approval: { tab: 'bottlenecks', state: undefined, bucket: undefined },
+  final: { tab: 'register', view: 'assessments', state: 'final_group', bucket: undefined },
+  in_renewal: { tab: 'renewals', state: undefined, bucket: undefined },
+}
 
 const statusGroupPieItems = computed(() => {
   const rows = overview.data.value?.by_status_group ?? []
@@ -434,7 +448,7 @@ const totalStatusGroups = computed(() =>
 )
 
 function inspectStatusGroup(groupKey: string) {
-  const target = statusGroupTarget.value[groupKey] ?? { tab: 'register' }
+  const target = statusGroupTarget[groupKey] ?? { tab: 'register' }
   navigateTo(cardLink(target))
 }
 
@@ -461,9 +475,8 @@ function plural(count: number, one: string, many = `${one}s`) {
 const categorySummary = computed(() => {
   const total = categoryBars.value.reduce((sum, row) => sum + row.value, 0)
   const critical = overview.data.value?.cards.business_critical ?? 0
-  const noun = overviewBasis.value === 'assessments' ? 'final assessment' : 'group'
   return total
-    ? `${plural(total, noun)}${overviewBasis.value === 'groups' ? ' with a final BIA' : ''}; ${formatNumber(critical, 0)} with Business Critical functions.`
+    ? `${plural(total, 'final assessment')}; ${formatNumber(critical, 0)} with Business Critical functions.`
     : ''
 })
 const monthWindowLabel = computed(() =>
@@ -491,27 +504,28 @@ function daysLeft(row: BiaMonitorGroupRow) {
   return `${row.days_left} days left`
 }
 
-const renewalColumns: TableColumn<BiaMonitorGroupRow>[] = [
+const renewalColumns = computed<TableColumn<BiaMonitorGroupRow>[]>(() => [
   { id: 'select', header: '', meta: { class: { th: 'w-0', td: 'w-0' } } },
-  { id: 'group', header: 'Group' },
+  { id: 'group', header: sortable('Group', 'group'), enableSorting: isSorted('group') },
   { id: 'renewal', header: 'Renewal' },
-  { accessorKey: 'days_left', header: 'Due' },
-  { accessorKey: 'renewal_date', header: 'Renewal date' },
-  { id: 'category', header: 'Highest category' },
+  { id: 'days_left', accessorKey: 'days_left', header: sortable('Due', 'days_left'), enableSorting: isSorted('days_left') },
+  { id: 'renewal_date', accessorKey: 'renewal_date', header: sortable('Renewal date', 'renewal_date'), enableSorting: isSorted('renewal_date') },
+  { id: 'category', header: sortable('Highest category', 'category'), enableSorting: isSorted('category') },
   { id: 'approved', header: 'Last final BIA' },
-  { id: 'approved_date', header: 'Last final BIA date' },
+  { id: 'approved_at', header: sortable('Last final BIA date', 'approved_at'), enableSorting: isSorted('approved_at') },
   { id: 'code', header: 'Group ID' },
-  { id: 'assessor', header: 'BCM Coordinator' },
-  { id: 'alt_coordinator', header: 'Alternate' },
+  { id: 'assessor', header: sortable('Assessor', 'assessor'), enableSorting: isSorted('assessor') },
   { id: 'actions', header: '' },
-]
+])
 
 // --- Renewals: Act menu and Generate annual review -------------------------------------------
 
 const selected = ref<Set<number>>(new Set())
+const generatingRenewals = ref(false)
 const renewalRows = computed(() => renewals.data.value?.items ?? [])
-const selectable = computed(() => renewalRows.value.filter((row) => row.can_generate))
-const selectedRows = computed(() => selectable.value.filter((row) => selected.value.has(row.group.id)))
+const selectable = computed(() => renewalRows.value)
+const selectedRows = computed(() => renewalRows.value.filter((row) => selected.value.has(row.group.id)))
+const selectedGeneratable = computed(() => selectedRows.value.filter((row) => row.can_generate))
 watch(renewalRows, () => (selected.value = new Set()))
 const allSelected = computed<boolean | 'indeterminate'>({
   get: () => {
@@ -538,26 +552,42 @@ function announce(result: BiaGenerateResult) {
       : `${plural(created, 'draft')} generated and linked to the last final BIA.`,
     color: created ? 'success' : 'warning',
     icon: created ? 'i-lucide-circle-check' : 'i-lucide-circle-alert',
+    actions: created === 1 && result.created[0]
+      ? [{ label: 'Open in Manage', to: biaPath('manage', result.created[0].id) }]
+      : undefined,
   })
 }
 
 async function generate(rows: BiaMonitorGroupRow[]) {
-  if (!rows.length) return
-  const first = rows[0]!
+  const eligible = rows.filter((row) => row.can_generate && row.approved)
+  if (!eligible.length || generatingRenewals.value) return
+  const first = eligible[0]!
   const ok = await confirm({
-    title: rows.length === 1 ? 'Generate annual review' : `Generate ${rows.length} annual reviews`,
-    description: rows.length === 1
+    title: eligible.length === 1 ? 'Generate annual review' : `Generate ${eligible.length} annual reviews`,
+    description: eligible.length === 1
       ? `${first.group.name}, from ${refLabel(first.approved)}. You become its BCM Coordinator. Business functions, dependencies, recovery strategies and signers are copied, dated today.`
       : `One draft per group, from its last final BIA. Business functions, dependencies, recovery strategies and signers are copied, dated today.`,
-    confirmLabel: rows.length === 1 ? 'Generate' : `Generate ${rows.length}`,
+    confirmLabel: eligible.length === 1 ? 'Generate' : `Generate ${eligible.length}`,
   })
   if (!ok) return
-  const result = await biaGenerateRenewals(
-    rows.map((row) => row.approved!.id),
-    user.value?.name || user.value?.email,
-  )
-  announce(result)
-  selected.value = new Set()
+  generatingRenewals.value = true
+  try {
+    const result = await biaGenerateRenewals(
+      eligible.map((row) => row.approved!.id),
+      user.value?.name || user.value?.email,
+    )
+    announce(result)
+    selected.value = new Set()
+  } catch (failure) {
+    toast.add({
+      title: 'Could not generate annual review',
+      description: apiErrorMessage(failure),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  } finally {
+    generatingRenewals.value = false
+  }
 }
 
 function renewalActions(row: BiaMonitorGroupRow): DropdownMenuItem[] {
@@ -592,13 +622,18 @@ async function remindRenewals(rows: BiaMonitorGroupRow[]) {
   remindingRenewals.value = true
   try {
     const res = await biaRemindRenewals(ids)
-    const sent = res.reminded.length
+    const sentRows = res.reminded.filter((r) => r.sent !== false)
+    const failedRows = res.reminded.filter((r) => r.sent === false)
     const names = res.reminded.map((r) => r.group).slice(0, 3).join(', ')
     toast.add({
-      title: `Sent ${plural(sent, 'renewal reminder')}`,
-      description: names || undefined,
-      color: sent ? 'success' : 'warning',
-      icon: sent ? 'i-lucide-bell-ring' : 'i-lucide-circle-alert',
+      title: failedRows.length
+        ? `Sent ${sentRows.length}, failed ${failedRows.length}`
+        : `Sent ${plural(sentRows.length, 'renewal reminder')}`,
+      description: failedRows.length
+        ? `${names ? `${names} · ` : ''}Check Audit log > Email outbox if SMTP is off or missing.`
+        : (names || res.skipped[0]?.reason || undefined),
+      color: failedRows.length || !sentRows.length ? 'warning' : 'success',
+      icon: sentRows.length && !failedRows.length ? 'i-lucide-bell-ring' : 'i-lucide-circle-alert',
     })
     selected.value = new Set()
   } catch (failure) {
@@ -663,7 +698,7 @@ function directorateLink(name: string) {
     path: '/bianca/monitoring/directorate',
     query: {
       name,
-      sort: dirSort.value === 'urgent' ? undefined : dirSort.value,
+      dir_sort: dirSort.value === 'urgent' ? undefined : dirSort.value,
       attention_only: attentionOnly.value ? '1' : undefined,
       state: filters.value.state,
       category: filters.value.category,
@@ -720,11 +755,6 @@ function directorateOpenLabel(row: BiaDirectorateRow) {
   return `${oc.total} open`
 }
 
-function renewalDisabledReason(row: BiaMonitorGroupRow) {
-  if (row.open) return `${refLabel(row.open)} is already open for this group`
-  return 'No final BIA available to renew'
-}
-
 const activeFilterChips = computed(() => {
   const chips: string[] = []
   if (filters.value.state) {
@@ -750,11 +780,12 @@ function col(id: string, label: string, width = 'min-w-28', right = false): Tabl
     id,
     accessorKey: id,
     header: sortable(label, id, right),
+    enableSorting: isSorted(id),
     meta: { class: { th: `${width}${right ? ' text-right' : ''}`, td: width } },
   }
 }
 
-const bottleneckColumns: TableColumn<BiaSignoffWaitingRow>[] = [
+const bottleneckColumns = computed<TableColumn<BiaSignoffWaitingRow>[]>(() => [
   { id: 'select', header: '', meta: { class: { th: 'w-0', td: 'w-0' } } },
   col('group', 'Group', 'min-w-44'),
   col('ref_no', 'BIA ref. no.', 'min-w-32'),
@@ -767,7 +798,7 @@ const bottleneckColumns: TableColumn<BiaSignoffWaitingRow>[] = [
   col('escalated_at', 'Escalated on', 'min-w-32'),
   col('working_days_in_signoff', 'Working days in approval', 'min-w-36', true),
   { id: 'actions', header: '' },
-]
+])
 
 const selectedBottlenecks = ref<Set<number>>(new Set())
 const bottleneckRows = computed(() => bottlenecks.data.value?.items ?? [])
@@ -799,13 +830,18 @@ async function remindApprovals(rows: BiaSignoffWaitingRow[], bulk = false) {
   else remindingBottleneckIds.value = new Set(ids)
   try {
     const res = await biaRemindBottlenecks(ids)
-    const sent = res.reminded.length
+    const sentRows = res.reminded.filter((r) => r.sent !== false)
+    const failedRows = res.reminded.filter((r) => r.sent === false)
     const details = res.reminded.map((r) => `${r.group} (${r.signer || 'Signer'})`).slice(0, 3).join(' · ')
     toast.add({
-      title: `Sent ${plural(sent, 'approval reminder')}`,
-      description: details || undefined,
-      color: sent ? 'success' : 'warning',
-      icon: sent ? 'i-lucide-bell-ring' : 'i-lucide-circle-alert',
+      title: failedRows.length
+        ? `Sent ${sentRows.length}, failed ${failedRows.length}`
+        : `Sent ${plural(sentRows.length, 'approval reminder')}`,
+      description: failedRows.length
+        ? `${details ? `${details} · ` : ''}Check Audit log > Email outbox if SMTP is off or missing.`
+        : (details || res.skipped[0]?.reason || undefined),
+      color: failedRows.length || !sentRows.length ? 'warning' : 'success',
+      icon: sentRows.length && !failedRows.length ? 'i-lucide-bell-ring' : 'i-lucide-circle-alert',
     })
     selectedBottlenecks.value = new Set()
   } catch (failure) {
@@ -937,84 +973,31 @@ function record(id: number) {
     >
       <template #overview>
         <div class="mt-4 space-y-6">
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-default px-4 py-3">
-            <div class="flex flex-wrap items-center gap-3">
-              <div
-                class="inline-flex rounded-md border border-default p-0.5 text-xs"
-                role="group"
-                aria-label="Overview aggregation basis"
-              >
-                <button
-                  type="button"
-                  class="rounded px-2.5 py-1 font-medium transition"
-                  :class="overviewBasis === 'assessments' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-                  @click="overviewBasis = 'assessments'"
-                >
-                  By assessment
-                </button>
-                <button
-                  type="button"
-                  class="rounded px-2.5 py-1 font-medium transition"
-                  :class="overviewBasis === 'groups' ? 'bg-elevated text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-                  @click="overviewBasis = 'groups'"
-                >
-                  By group
-                </button>
-              </div>
-              <div class="flex items-center gap-2 text-sm">
-                <UIcon
-                  name="i-lucide-calendar-range"
-                  class="size-4 text-muted"
-                />
-                <span class="font-medium text-highlighted">Period</span>
-                <span class="text-xs text-muted">
-                  {{ overviewPeriodSummary }}
-                </span>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <USelectMenu
-                v-model="period"
-                value-key="value"
-                :items="periodItems"
-                :search-input="false"
-                class="w-44"
-                aria-label="Overview period"
-              />
-              <template v-if="period === 'custom'">
-                <DatePicker
-                  v-model="fromDate"
-                  class="w-40"
-                  placeholder="From"
-                  aria-label="Overview from date"
-                />
-                <DatePicker
-                  v-model="toDate"
-                  class="w-40"
-                  placeholder="To"
-                  aria-label="Overview to date"
-                />
-              </template>
+          <UAlert
+            v-if="overview.error.value"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            title="Could not load BIA monitoring overview"
+            :description="apiErrorMessage(overview.error.value)"
+          >
+            <template #actions>
               <UButton
-                v-if="period !== 'all'"
                 color="neutral"
-                variant="ghost"
-                size="sm"
-                icon="i-lucide-rotate-ccw"
-                label="Reset"
-                @click="period = 'all'"
+                variant="outline"
+                label="Try again"
+                @click="overview.refresh()"
               />
-            </div>
-          </div>
-
+            </template>
+          </UAlert>
           <BiancaPieChart
-            :title="overviewBasis === 'assessments' ? 'BIA status by assessment' : 'BIA status by group'"
-            :summary="`4 standardized status groups across ${plural(totalStatusGroups, overviewBasis === 'assessments' ? 'assessment' : 'group')}. Click a slice to inspect.`"
-            :measure="overviewBasis === 'assessments' ? 'Assessments' : 'Groups'"
+            title="BIA status by assessment"
+            :summary="`4 standardized status groups across ${plural(totalStatusGroups, 'assessment')}. Click a slice to inspect.`"
+            measure="Assessments"
             :height="260"
             :items="statusGroupPieItems"
             :loading="overview.status.value === 'pending' && !overview.data.value"
-            :empty="overviewBasis === 'assessments' ? 'No assessments match these filters.' : 'No groups match these filters.'"
+            empty="No assessments match these filters."
             @select="inspectStatusGroup"
           />
 
@@ -1023,9 +1006,9 @@ function record(id: number) {
             :key="section.title"
             class="space-y-2.5"
           >
-            <h3 class="text-xs font-semibold uppercase tracking-wide text-muted">
+            <h2 class="text-xs font-semibold uppercase tracking-wide text-muted">
               {{ section.title }}
-            </h3>
+            </h2>
             <div
               class="grid gap-4"
               :class="section.cols"
@@ -1045,13 +1028,13 @@ function record(id: number) {
 
           <div class="grid gap-4 lg:grid-cols-2">
             <SccaBarChart
-              :title="overviewBasis === 'assessments' ? 'BIAs by highest category' : 'Groups by highest category'"
-              :measure="overviewBasis === 'assessments' ? 'Assessments' : 'Groups'"
+              title="BIAs by highest category"
+              measure="Assessments"
               :height="260"
               :items="categoryBars"
               :summary="categorySummary"
               :loading="overview.status.value === 'pending' && !overview.data.value"
-              :empty="categorySummary ? null : (overviewBasis === 'assessments' ? 'No final BIA matches these filters.' : 'No group has a final BIA yet for these filters.')"
+              :empty="categorySummary ? null : 'No final BIA matches these filters.'"
             />
             <SccaLineChart
               title="BIAs approved per month"
@@ -1099,11 +1082,12 @@ function record(id: number) {
                 @click="remindRenewals(selectedRows)"
               />
               <UButton
-                v-if="can('bianca.create') && selectable.length"
+                v-if="can('bianca.create') && renewalRows.some((row) => row.can_generate)"
                 icon="i-lucide-file-plus-2"
-                :label="`Generate annual review (${selectedRows.length})`"
-                :disabled="!selectedRows.length"
-                @click="generate(selectedRows)"
+                :label="`Generate annual review (${selectedGeneratable.length})`"
+                :loading="generatingRenewals"
+                :disabled="!selectedGeneratable.length || generatingRenewals"
+                @click="generate(selectedGeneratable)"
               />
               <UButton
                 v-if="can('bianca.report.download')"
@@ -1113,13 +1097,19 @@ function record(id: number) {
                 color="neutral"
                 variant="outline"
                 icon="i-lucide-file-spreadsheet"
-                label="Export to Excel"
+                :label="selectedRows.length ? `Export selected (${selectedRows.length})` : 'Export to Excel'"
               />
             </div>
           </div>
           <UTable
             :data="renewalRows"
             :columns="renewalColumns"
+            :sorting="sorting"
+            :sorting-options="SERVER_SORTING"
+            caption="BIA renewals"
+            role="region"
+            aria-label="BIA renewals"
+            tabindex="0"
             :loading="renewals.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >
@@ -1127,23 +1117,15 @@ function record(id: number) {
               <UCheckbox
                 v-if="selectable.length"
                 v-model="allSelected"
-                aria-label="Select every row you can generate for"
+                aria-label="Select every renewal row on this page"
               />
             </template>
             <template #select-cell="{ row }">
-              <UTooltip
-                :disabled="row.original.can_generate"
-                :text="renewalDisabledReason(row.original)"
-              >
-                <span class="inline-flex">
-                  <UCheckbox
-                    :model-value="selected.has(row.original.group.id)"
-                    :disabled="!row.original.can_generate"
-                    :aria-label="`Select ${row.original.group.name}`"
-                    @update:model-value="toggle(row.original, $event)"
-                  />
-                </span>
-              </UTooltip>
+              <UCheckbox
+                :model-value="selected.has(row.original.group.id)"
+                :aria-label="`Select ${row.original.group.name}`"
+                @update:model-value="toggle(row.original, $event)"
+              />
             </template>
             <template #group-cell="{ row }">
               <NuxtLink
@@ -1196,21 +1178,7 @@ function record(id: number) {
             </template>
             <template #assessor-cell="{ row }">
               <p class="max-w-56 truncate">
-                {{ row.original.assessor || row.original.group_users?.[0]?.name || '—' }}
-              </p>
-              <BiaGroupUsersPopover
-                v-if="row.original.assessor || row.original.group_users?.length || row.original.directorate_users?.length"
-                :group-name="row.original.group.name"
-                :users="row.original.group_users ?? []"
-                :directorate-users="row.original.directorate_users ?? []"
-                :coordinator="row.original.assessor"
-                :alt-coordinator="row.original.alt_coordinator"
-                variant="link"
-              />
-            </template>
-            <template #alt_coordinator-cell="{ row }">
-              <p class="max-w-56 truncate">
-                {{ row.original.alt_coordinator || '—' }}
+                {{ row.original.assessor || '—' }}
               </p>
             </template>
             <template #renewal-cell="{ row }">
@@ -1784,19 +1752,25 @@ function record(id: number) {
                 />
                 <UButton
                   v-if="can('bianca.report.download')"
-                  :to="biaExportUrl(filters, undefined, 'bottlenecks')"
+                  :to="biaExportUrl(filters, [...selectedBottlenecks], 'bottlenecks')"
                   external
                   download
                   color="neutral"
                   variant="outline"
                   icon="i-lucide-file-spreadsheet"
-                  label="Export to Excel"
+                  :label="selectedBottleneckRows.length ? `Export selected (${selectedBottleneckRows.length})` : 'Export to Excel'"
                 />
               </div>
             </div>
             <UTable
               :data="bottlenecks.data.value?.items ?? []"
               :columns="bottleneckColumns"
+              :sorting="sorting"
+              :sorting-options="SERVER_SORTING"
+              caption="BIAs in approval"
+              role="region"
+              aria-label="BIAs in approval"
+              tabindex="0"
               :loading="bottlenecks.status.value === 'pending'"
               :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
             >

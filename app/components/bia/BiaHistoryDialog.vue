@@ -26,8 +26,7 @@ const columns: TableColumn<BiaGroupHistoryRow>[] = [
   { accessorKey: 'approved_at', header: 'Final date' },
   { accessorKey: 'highest_category', header: 'Highest category' },
   { accessorKey: 'shortest_mtd', header: 'Shortest MTD' },
-  { accessorKey: 'assessor', header: 'BCM Coordinator' },
-  { accessorKey: 'alt_coordinator', header: 'Alternate' },
+  { accessorKey: 'assessor', header: 'Assessor' },
 ]
 </script>
 
@@ -110,9 +109,6 @@ const columns: TableColumn<BiaGroupHistoryRow>[] = [
           </template>
           <template #assessor-cell="{ row: item }">
             {{ item.original.assessor || '—' }}
-          </template>
-          <template #alt_coordinator-cell="{ row: item }">
-            {{ item.original.alt_coordinator || '—' }}
           </template>
           <template #empty>
             <p class="py-6 text-center text-sm text-muted">

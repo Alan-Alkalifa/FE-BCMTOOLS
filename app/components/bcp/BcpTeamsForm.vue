@@ -26,8 +26,8 @@ function hint(team: 'imt' | 'rtf') {
     .join(', ')
 }
 const TEAMS = [
-  { key: 'imt', title: 'Lampiran 1 · Incident Management Team (IMT)' },
-  { key: 'rtf', title: 'Lampiran 2 · Recovery Task Force (RTF)' },
+  { key: 'imt', title: 'Appendix 1 · Incident Management Team (IMT)' },
+  { key: 'rtf', title: 'Appendix 2 · Recovery Task Force (RTF)' },
 ] as const
 </script>
 
@@ -55,7 +55,7 @@ const TEAMS = [
           {{ team.title }}
         </h2>
         <p class="mt-1 text-sm text-muted">
-          Required: {{ hint(team.key) || '—' }}. The Ketua signs the Proposal for Approval, so pick them from Users.
+          Required: {{ hint(team.key) || '—' }}. The lead signs the Proposal for Approval, so pick them from Users.
         </p>
       </template>
       <BcpPeopleTable
@@ -68,7 +68,7 @@ const TEAMS = [
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Lampiran 5 · Escalation
+          Appendix 5 · Escalation
         </h2>
         <p class="mt-1 text-sm text-muted">
           Crisis Management Team and CMT Secretary come from BCP configuration.

@@ -16,7 +16,9 @@ const props = withDefaults(defineProps<{
   to?: (page: number) => string | Record<string, unknown>
   /** Show the Rows per page menu. */
   pageSizes?: boolean
-}>(), { label: 'Results', to: undefined, pageSizes: false })
+  /** Tighter spacing and smaller controls for dense detail views. */
+  compact?: boolean
+}>(), { label: 'Results', to: undefined, pageSizes: false, compact: false })
 
 const page = defineModel<number>('page', { default: 1 })
 const perPage = defineModel<number>('perPage', { default: 20 })
@@ -31,23 +33,28 @@ const range = computed(() => {
 <template>
   <nav
     v-if="total > 0"
-    class="flex flex-wrap items-center justify-between gap-3 border-t border-default p-4"
+    class="flex flex-wrap items-center justify-between gap-2.5 border-t border-default"
+    :class="compact ? 'px-3.5 py-2' : 'p-4'"
     :aria-label="`${label} pages`"
   >
-    <div class="flex flex-wrap items-center gap-3">
-      <p class="text-sm text-muted">
+    <div class="flex flex-wrap items-center gap-2.5">
+      <p
+        class="text-muted"
+        :class="compact ? 'text-xs' : 'text-sm'"
+      >
         Showing {{ formatNumber(range.from, 0) }}–{{ formatNumber(range.to, 0) }} of {{ formatNumber(total, 0) }}
       </p>
       <label
         v-if="pageSizes"
-        class="flex items-center gap-2 text-sm text-muted"
+        class="flex items-center gap-1.5 text-muted"
+        :class="compact ? 'text-xs' : 'text-sm'"
       >
         Rows per page
         <USelect
           v-model="perPage"
           :items="sizeItems"
-          size="sm"
-          class="w-20"
+          :size="compact ? 'xs' : 'sm'"
+          class="w-18"
           :aria-label="`${label}: rows per page`"
         />
       </label>
@@ -57,6 +64,7 @@ const range = computed(() => {
       :page="page"
       :items-per-page="perPage"
       :total="total"
+      :size="compact ? 'xs' : undefined"
       :to="to"
     />
     <UPagination
@@ -64,6 +72,7 @@ const range = computed(() => {
       v-model:page="page"
       :items-per-page="perPage"
       :total="total"
+      :size="compact ? 'xs' : undefined"
     />
   </nav>
 </template>

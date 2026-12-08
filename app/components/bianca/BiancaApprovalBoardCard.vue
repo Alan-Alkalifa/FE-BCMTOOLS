@@ -16,6 +16,8 @@ const props = defineProps<{
   levelItems: Array<{ label: string, value: BiancaWaitLevel | 'all' }>
   categoryItems: Array<{ label: string, value: string }>
   exportUrl: string
+  sorting?: Array<{ id: string, desc: boolean }>
+  sortingOptions?: { manualSorting: boolean }
   nudgingBulk: boolean
   picked: Set<number>
   allPicked: boolean | 'indeterminate'
@@ -96,7 +98,7 @@ const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(r
         v-if="mode === 'all'"
         class="text-sm text-muted"
       >
-        Administrator view: assign or reassign any pending approval step and approve on behalf without participant restrictions.
+        Administrator view: assign or reassign any pending approval step and approve on behalf, except BIAs you created, coordinate, or alternate.
       </p>
       <p
         v-else
@@ -131,6 +133,8 @@ const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(r
     <UTable
       :data="rows"
       :columns="columns"
+      :sorting="sorting"
+      :sorting-options="sortingOptions"
       :loading="loading"
       :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
     >

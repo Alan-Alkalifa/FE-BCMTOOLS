@@ -9,7 +9,7 @@ import type { BcpMonitoringFilters, BcpMonitoringState, BcpMonitorRow, BcpRenewa
  * function and no BCP yet counted as Waiting for Submission Task. Read-only: a BCP opens in
  * /bcp/monitoring/:id, a Group still waiting opens its BIA.
  */
-definePageMeta({ permission: 'bcp.monitor' })
+definePageMeta({ permission: 'bcp.access' })
 
 const route = useRoute()
 const router = useRouter()
@@ -172,13 +172,6 @@ const toDate = computed<CalendarDate | undefined>({
   get: () => (filters.value.to ? parseDate(filters.value.to) : undefined),
   set: (value) => setQuery({ to: value?.toString() }),
 })
-const periodSummary = computed(() => {
-  const { from, to } = filters.value
-  if (!from && !to) return 'All dates'
-  if (from && to) return `${formatDate(from)} – ${formatDate(to)}`
-  if (from) return `From ${formatDate(from)}`
-  return `Until ${formatDate(to!)}`
-})
 
 const search = ref(filters.value.q ?? '')
 let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -244,9 +237,9 @@ const cardSections = computed(() => {
       cols: 'sm:grid-cols-2 xl:grid-cols-4',
       cards: [
         { key: 'full_approved', label: 'Full Approved', hint: 'Final BCP, its BIA > 90 days before renewal', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', state: 'full_approved' }, tone: 'neutral' as const },
-        { key: 'expired', label: 'Expired', hint: 'Prior final BCPs superseded by a newer one', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', state: 'expired' }, tone: 'neutral' as const },
-        { key: 'cancelled', label: 'Cancelled', hint: 'Cancelled BCPs', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', state: 'cancelled' }, tone: 'neutral' as const },
-        { key: 'invalid', label: 'Invalid', hint: 'The organization changed; the Group needs a new BCP', icon: 'i-lucide-octagon-x', value: value?.invalid ?? 0, to: { tab: 'register', state: 'invalid' }, tone: 'error' as const },
+        { key: 'expired', label: 'Expired', hint: 'Replaced by a newer final BCP of the same Group; kept for history', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', state: 'expired' }, tone: 'neutral' as const },
+        { key: 'cancelled', label: 'Cancelled', hint: 'Stopped before it became final; the Group needs a new BCP', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', state: 'cancelled' }, tone: 'neutral' as const },
+        { key: 'invalid', label: 'Invalid', hint: 'Its Group changed in the organization (renamed, merged, closed); needs a new BCP', icon: 'i-lucide-octagon-x', value: value?.invalid ?? 0, to: { tab: 'register', state: 'invalid' }, tone: 'error' as const },
       ],
     },
     {
@@ -321,18 +314,18 @@ function plainCol(id: string, label: string, width = 'min-w-28'): TableColumn<Bc
   return { id, accessorKey: id, header: label, meta: { class: { th: width, td: width } } }
 }
 
+// The columns of BIA Monitoring's list: ref. no., Group (its ID under it), status, organization.
 const registerColumns: TableColumn<BcpMonitorRow>[] = [
-  sortCol('org_group', 'Group', 'min-w-48'),
-  sortCol('ref_no', 'BCP ref. no.', 'min-w-32'),
-  sortCol('status', 'Status', 'min-w-44'),
-  plainCol('bia_ref_no', 'Source BIA ref. no.', 'min-w-32'),
-  plainCol('group_code', 'Group ID', 'min-w-28'),
+  sortCol('ref_no', 'BCP ref. no.', 'min-w-36'),
+  sortCol('org_group', 'Group', 'min-w-44'),
+  sortCol('status', 'BCP status', 'min-w-40'),
+  sortCol('directorate', 'Directorate', 'min-w-36'),
+  sortCol('sub_directorate', 'Sub directorate', 'min-w-36'),
+  sortCol('bia_ref_no', 'Source BIA', 'min-w-32'),
   sortCol('critical', 'Critical functions', 'min-w-28', true),
-  plainCol('coordinator', 'BCM Coordinator', 'min-w-40'),
-  plainCol('alternate', 'Alternate', 'min-w-40'),
-  sortCol('finalised_at', 'Final on', 'min-w-28'),
-  sortCol('renewal_date', 'Review date', 'min-w-28'),
-  sortCol('updated_at', 'Last saved', 'min-w-28'),
+  sortCol('finalised_at', 'Final date', 'min-w-32'),
+  sortCol('renewal_date', 'Review date', 'min-w-32'),
+  plainCol('coordinator', 'BCM Coordinator', 'min-w-36'),
 ]
 
 // A fixed 44 px: the pinned Group column sits right after it, at the width the table is told
@@ -341,10 +334,12 @@ const selectCol: TableColumn<BcpMonitorRow> = { id: 'select', header: '', size: 
 const actionsCol: TableColumn<BcpMonitorRow> = { id: 'actions', header: '' }
 
 // Checkbox + Group stay at the left edge and the row's action at the right while the table scrolls.
+// No vertical rules: the BCM Tools tables have none (bug report 4 Dec); the pinned cells only
+// take the page background so the scrolled cells don't show through.
 const pinning = { left: ['select', 'org_group'], right: ['actions'] }
 const pinnedUi = {
-  th: 'first:ps-4 last:pe-4 whitespace-nowrap data-[pinned]:bg-default data-[pinned=left]:shadow-[inset_-1px_0_0_var(--ui-border)] data-[pinned=right]:shadow-[inset_1px_0_0_var(--ui-border)]',
-  td: 'first:ps-4 last:pe-4 align-top data-[pinned]:bg-default data-[pinned=left]:shadow-[inset_-1px_0_0_var(--ui-border)] data-[pinned=right]:shadow-[inset_1px_0_0_var(--ui-border)]',
+  th: 'first:ps-4 last:pe-4 whitespace-nowrap data-[pinned]:bg-default',
+  td: 'first:ps-4 last:pe-4 align-top data-[pinned]:bg-default',
 }
 
 const renewalColumns: TableColumn<BcpMonitorRow>[] = [
@@ -463,10 +458,9 @@ function daysLeft(row: BcpMonitorRow) {
 }
 
 /** A BCP opens read-only in Monitoring; a Group with no BCP yet opens its final BIA. */
+/** A BCP's page. A Group with no BCP yet has none: its BIA opens from the Source BIA column. */
 function record(row: BcpMonitorRow) {
-  if (row.kind === 'plan' && row.id) return { path: bcpPath('monitoring', row.id), query: { from: tab.value } }
-  if (row.bia_id) return { path: biaPath('monitoring', row.bia_id) }
-  return undefined
+  return row.kind === 'plan' && row.id ? { path: bcpPath('monitoring', row.id), query: { from: tab.value } } : undefined
 }
 
 const tabs = [
@@ -565,33 +559,14 @@ function pageTo(next: number) {
     >
       <template #overview>
         <div class="mt-4 space-y-6">
-          <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default bg-default px-4 py-3">
-            <div class="flex items-center gap-2 text-sm">
-              <UIcon
-                name="i-lucide-calendar-range"
-                class="size-4 text-muted"
-              />
-              <span class="font-medium text-highlighted">Period</span>
-              <span class="text-xs text-muted">{{ periodSummary }}</span>
-            </div>
-            <UButton
-              v-if="period !== 'all'"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              icon="i-lucide-rotate-ccw"
-              label="Reset"
-              @click="period = 'all'"
-            />
-          </div>
-
           <UAlert
             v-if="overview.data.value?.cards.needs_sync"
             color="warning"
+            orientation="horizontal"
             variant="subtle"
             icon="i-lucide-refresh-cw"
             :title="`${plural(overview.data.value.cards.needs_sync, 'BCP')} behind its BIA`"
-            description="A newer final BIA (the BCP follows its BIA) or a changed RTO: the Group's coordinator brings it up to date in Manage."
+            description="A newer final BIA or a changed RTO: its coordinator updates it in Manage."
             :actions="[{ label: 'Show them', color: 'warning', variant: 'outline', to: cardLink({ tab: 'register', state: 'needs_sync' }) }]"
           />
 
@@ -673,7 +648,7 @@ function pageTo(next: number) {
         >
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
             <p class="text-sm text-muted">
-              {{ bucket ? `${bcpStatusDetail[bucket].label}, soonest first.` : 'Final BCPs overdue or due for review within 90 days, soonest first. A BCP follows its BIA: it is due when its source BIA is due for renewal.' }}
+              {{ bucket ? `${bcpStatusDetail[bucket].label}, soonest first.` : 'Final BCPs overdue or due for review within 90 days, soonest first. Select rows to send reminders.' }}
             </p>
             <div class="flex flex-wrap gap-2">
               <UButton
@@ -760,8 +735,9 @@ function pageTo(next: number) {
             </template>
             <template #days_left-cell="{ row }">
               <StatusBadge
-                :scale="bcpStatusDetail"
-                :value="row.original.status_detail"
+                v-if="row.original.bucket"
+                :scale="biaRenewalBucket"
+                :value="row.original.bucket"
                 size="sm"
               />
               <p class="mt-1 text-xs text-muted">
@@ -821,8 +797,11 @@ function pageTo(next: number) {
           :ui="{ body: 'p-0 sm:p-0' }"
         >
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
-            <p class="text-sm text-muted">
-              {{ plural(register.data.value?.total ?? 0, 'row') }}: every BCP, and each Group whose final BIA needs a BCP that isn't made yet. What needs attention comes first.
+            <p
+              class="text-sm text-muted"
+              title="Every BCP, and each Group whose final BIA needs a BCP not made yet. What needs attention comes first."
+            >
+              {{ plural(register.data.value?.total ?? 0, 'BCP') }}
             </p>
             <UButton
               v-if="can('bcp.report.download')"
@@ -842,26 +821,41 @@ function pageTo(next: number) {
             :loading="register.status.value === 'pending'"
             :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
           >
-            <template #org_group-cell="{ row }">
-              <NuxtLink
-                :to="record(row.original)"
-                class="font-medium text-primary hover:underline"
-              >
-                {{ row.original.org_group || '—' }}
-              </NuxtLink>
-              <p class="text-xs text-muted">
-                {{ [row.original.directorate, row.original.sub_directorate].filter(Boolean).join(' › ') || '—' }}
-              </p>
-            </template>
             <template #ref_no-cell="{ row }">
-              <span
-                v-if="row.original.ref_no"
-                class="font-mono text-xs"
-              >{{ row.original.ref_no }}</span>
+              <NuxtLink
+                v-if="record(row.original)"
+                :to="record(row.original)"
+                class="font-mono text-xs font-medium text-primary hover:underline"
+              >
+                {{ row.original.ref_no }}
+              </NuxtLink>
               <span
                 v-else
                 class="text-xs text-muted"
               >No BCP yet</span>
+              <p
+                v-if="row.original.ref_no && row.original.doc_version"
+                class="mt-0.5 text-xs text-muted"
+              >
+                Version {{ row.original.doc_version }}
+              </p>
+            </template>
+            <template #org_group-cell="{ row }">
+              <p class="font-medium text-highlighted">
+                {{ row.original.org_group || '—' }}
+              </p>
+              <p
+                v-if="row.original.group_code"
+                class="font-mono text-xs text-muted"
+              >
+                {{ row.original.group_code }}
+              </p>
+            </template>
+            <template #directorate-cell="{ row }">
+              {{ row.original.directorate || '—' }}
+            </template>
+            <template #sub_directorate-cell="{ row }">
+              {{ row.original.sub_directorate || '—' }}
             </template>
             <template #status-cell="{ row }">
               <div class="flex flex-col items-start gap-1">
@@ -902,26 +896,17 @@ function pageTo(next: number) {
                 class="font-mono text-xs"
               >{{ row.original.bia_ref_no || '—' }}</span>
             </template>
-            <template #group_code-cell="{ row }">
-              <span class="font-mono text-xs">{{ row.original.group_code || '—' }}</span>
-            </template>
             <template #critical-cell="{ row }">
               <span class="block text-right tabular-nums">{{ row.original.critical }}</span>
             </template>
             <template #coordinator-cell="{ row }">
               {{ row.original.coordinator || '—' }}
             </template>
-            <template #alternate-cell="{ row }">
-              {{ row.original.alternate || '—' }}
-            </template>
             <template #finalised_at-cell="{ row }">
               {{ formatDate(row.original.finalised_at) || '—' }}
             </template>
             <template #renewal_date-cell="{ row }">
               {{ formatDate(row.original.renewal_date) || '—' }}
-            </template>
-            <template #updated_at-cell="{ row }">
-              {{ formatDate(row.original.updated_at) || '—' }}
             </template>
             <template #empty>
               <div class="py-8 text-center">
