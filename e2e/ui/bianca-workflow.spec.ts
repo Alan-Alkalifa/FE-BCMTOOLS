@@ -453,10 +453,32 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
                 { role: 'head_of', title: 'Head of Sub-Directorate', name: null, designation: null, user_id: null, status: null, current: false, decided_at: null, decision_note: null, pending_since: null },
               ],
             },
+            {
+              id: 2,
+              ref_no: 'BIA-2026-0002',
+              directorate: 'Retail Banking',
+              sub_directorate: 'Digital Banking',
+              org_group: 'Own Participant Group',
+              highest_category: 'Important',
+              step: 'group_head',
+              step_title: 'Group Head / IMT',
+              approver: 'Group Head User',
+              approver_id: 2,
+              level: 'ok',
+              waiting_since: '2026-11-18',
+              working_days_waiting: 1,
+              reminders_sent: 0,
+              escalated_at: null,
+              can_act: false,
+              steps: [
+                { role: 'bcm_coordinator', title: 'Dibuat Oleh', name: 'Test User', designation: 'Maker', user_id: 1, status: 'approved', current: false, decided_at: '2026-11-18T00:00:00Z', decision_note: null, pending_since: null },
+                { role: 'group_head', title: 'Group Head / IMT', name: 'Group Head User', designation: 'Group Head', user_id: 2, status: 'pending', current: true, decided_at: null, decision_note: null, pending_since: '2026-11-18T00:00:00Z' },
+              ],
+            },
           ],
           page: 1,
           per_page: 20,
-          total: 1,
+          total: 2,
           pages: 1,
         },
       })
@@ -992,7 +1014,14 @@ test('Approval Inbox, History, BCM Board exports and Return/Approve flow', async
   await expect(boardPanel.getByRole('columnheader', { name: 'Sign-off steps' })).toBeVisible()
   await expect(boardPanel.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/approvals/board.xlsx')
 
-  // Administrator gets unrestricted Assign / Reassign approver & Approve on behalf directly in BCM board
+  // Administrator can Assign / Reassign approver & Approve on behalf when not a participant,
+  // but on their own BIA (can_act: false) both actions stay disabled.
+  await expect(boardPanel.getByText('Your own BIA: reminders only')).toBeVisible()
+  await boardPanel.getByRole('button', { name: 'Act on BIA-2026-0002' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Assign / Reassign approver' })).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: 'Approve on behalf' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+
   await boardPanel.getByRole('button', { name: 'Act on BIA-2026-0001' }).click()
   await expect(page.getByRole('menuitem', { name: 'Approve on behalf' })).toBeEnabled()
   await page.getByRole('menuitem', { name: 'Assign / Reassign approver' }).click()

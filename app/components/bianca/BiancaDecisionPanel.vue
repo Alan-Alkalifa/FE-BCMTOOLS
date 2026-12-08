@@ -47,14 +47,24 @@ async function decide() {
       : await biancaApprovalApi.reject(props.assessment.id, note.value.trim())
     $posthog?.capture('bianca_approval_decided', { decision: kind, is_final: result.status === 'final' })
     dialog.value = null
+    const emailWarn = result.email_sent === false ? ' Notification email could not be sent.' : ''
     toast.add(kind === 'approve'
       ? {
           title: result.status === 'final' ? 'Approved: the BIA is final' : 'Approved',
-          description: result.status === 'final' ? undefined : `It goes on to ${result.signoffs.find((step) => step.current)?.name ?? 'the next signer'}.`,
-          color: 'success',
+          description: (result.status === 'final'
+            ? ''
+            : `It goes on to ${result.signoffs.find((step) => step.current)?.name ?? 'the next signer'}.`) + emailWarn || undefined,
+          color: result.email_sent === false ? 'warning' : 'success',
           icon: 'i-lucide-badge-check',
         }
-      : { title: 'Returned for changes', description: 'The BCM Coordinator gets an email with your reason.', color: 'warning', icon: 'i-lucide-undo-2' })
+      : {
+          title: 'Returned for changes',
+          description: result.email_sent === false
+            ? 'Notification email could not be sent; please let the BCM Coordinator know.'
+            : 'The BCM Coordinator gets an email with your reason.',
+          color: 'warning',
+          icon: 'i-lucide-undo-2',
+        })
     emit('decided', result)
   } catch (error) {
     failure.value = apiErrorMessage(error)
