@@ -458,10 +458,9 @@ function daysLeft(row: BcpMonitorRow) {
 }
 
 /** A BCP opens read-only in Monitoring; a Group with no BCP yet opens its final BIA. */
+/** A BCP's page. A Group with no BCP yet has none: its BIA opens from the Source BIA column. */
 function record(row: BcpMonitorRow) {
-  if (row.kind === 'plan' && row.id) return { path: bcpPath('monitoring', row.id), query: { from: tab.value } }
-  if (row.bia_id) return { path: biaPath('monitoring', row.bia_id) }
-  return undefined
+  return row.kind === 'plan' && row.id ? { path: bcpPath('monitoring', row.id), query: { from: tab.value } } : undefined
 }
 
 const tabs = [
@@ -824,11 +823,16 @@ function pageTo(next: number) {
           >
             <template #ref_no-cell="{ row }">
               <NuxtLink
+                v-if="record(row.original)"
                 :to="record(row.original)"
                 class="font-mono text-xs font-medium text-primary hover:underline"
               >
-                {{ row.original.ref_no || 'No BCP yet' }}
+                {{ row.original.ref_no }}
               </NuxtLink>
+              <span
+                v-else
+                class="text-xs text-muted"
+              >No BCP yet</span>
               <p
                 v-if="row.original.ref_no && row.original.doc_version"
                 class="mt-0.5 text-xs text-muted"
