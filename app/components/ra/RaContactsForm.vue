@@ -23,7 +23,7 @@ const props = withDefaults(defineProps<{
   suggest?: boolean
   /** The building's city, when it isn't the saved one (a building not saved yet). */
   city?: { province?: string | null, city?: string | null, regencyCode?: string | null }
-  /** Shown, not changed (an RA under review); a BCM Administrator can still edit a place. */
+  /** Shown, not changed (an RA under review). */
   readonly?: boolean
 }>(), {
   draft: false,
@@ -35,8 +35,6 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
 
 const toast = useToast()
-const ra = useRaModule()
-const { can } = useAuth()
 const dirty = useRaDirty()
 const formError = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
@@ -182,7 +180,6 @@ function usePlace(place: RaNearbyPlace) {
 
 // What the places behind the contacts show now.
 const contactPlaces = useRaContactPlaces(() => rows.value.map((row) => row.osm_ref))
-const canEditPlace = computed(() => can(ra.value.perm.manage))
 const placeOf = (row: Row) => (row.osm_ref ? contactPlaces.places.value.get(placeRef(row.osm_ref)) : undefined)
 const PLACE_FIELDS = ['name', 'phone', 'address'] as const
 /** What the place shows that the contact doesn't: a field the place has no value for stays as it is. */
@@ -191,17 +188,6 @@ function newerFromPlace(row: Row, place: RaEmergencyPlace) {
 }
 function updateFromPlace(row: Row, place: RaEmergencyPlace) {
   for (const field of newerFromPlace(row, place)) row[field] = place[field].trim()
-}
-
-const editing = ref<RaEmergencyPlace | null>(null)
-const editOpen = ref(false)
-function editPlace(place: RaEmergencyPlace) {
-  editing.value = place
-  editOpen.value = true
-}
-function placeEdited(place: RaEmergencyPlace) {
-  contactPlaces.replace(place)
-  toast.add({ title: 'Place saved', color: 'success', icon: 'i-lucide-circle-check' })
 }
 
 // Places shown or kept are credited to whoever gave them.
@@ -470,11 +456,14 @@ async function save() {
             />
           </UFormField>
           <div
-            v-if="placeOf(row)"
+            v-if="placeOf(row) && (placeOf(row)!.status || (!readonly && newerFromPlace(row, placeOf(row)!).length))"
             class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:col-span-3"
             :data-testid="`place-${row.key}`"
           >
-            <span class="min-w-0 break-words">
+            <span
+              v-if="newerFromPlace(row, placeOf(row)!).length"
+              class="min-w-0 break-words"
+            >
               <span class="font-medium text-highlighted">{{ placeOf(row)!.name }}</span>
               <span class="text-muted"> · {{ placeOf(row)!.phone || 'No phone yet' }} · {{ placeOf(row)!.address || 'No address yet' }}</span>
             </span>
@@ -493,16 +482,6 @@ async function save() {
               label="Update from place"
               :aria-label="`Update ${group.single.toLowerCase()} ${index + 1} from place`"
               @click="updateFromPlace(row, placeOf(row)!)"
-            />
-            <UButton
-              v-if="canEditPlace"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              icon="i-lucide-pencil"
-              label="Edit place"
-              :aria-label="`Edit place of ${group.single.toLowerCase()} ${index + 1}`"
-              @click="editPlace(placeOf(row)!)"
             />
           </div>
         </div>
@@ -524,13 +503,6 @@ async function save() {
       :source="creditSource"
       :added="isAdded"
       @use="usePlace"
-    />
-
-    <RaPlaceEditModal
-      v-if="editing"
-      v-model:open="editOpen"
-      :place="editing"
-      @saved="placeEdited"
     />
 
     <div
