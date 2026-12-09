@@ -36,8 +36,10 @@ onActivated(() => {
 })
 const { data: lookups } = useBiancaLookups(id)
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !data.value)
-const exportAll = useBiancaExport()
-const exportFunction = useBiancaExport()
+const exportAll = useBiancaReportExcel()
+const exportFunction = useBiancaReportExcel()
+const legacyAll = useBiancaExport()
+const legacyFunction = useBiancaExport()
 const pdf = useBiancaPdf()
 
 useHead({ title: computed(() => `Report ${data.value?.ref_no ?? 'BIA'} · BCM Tools`) })
@@ -199,8 +201,19 @@ onMounted(() => window.addEventListener('afterprint', () => (printing.value = nu
                 variant="outline"
                 icon="i-lucide-file-spreadsheet"
                 label="Export all to Excel"
+                title="A report to calculate with: tables, key figures and charts"
                 :loading="exportAll.busy.value"
                 @click="exportAll.run(data.id)"
+              />
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-file-spreadsheet"
+                label="Excel legacy"
+                aria-label="Export all to Excel legacy"
+                title="The BIA workbook, in the template's layout (to fill in and upload back)"
+                :loading="legacyAll.busy.value"
+                @click="legacyAll.run(data.id)"
               />
             </template>
           </div>
@@ -245,6 +258,16 @@ onMounted(() => window.addEventListener('afterprint', () => (printing.value = nu
               label="Export this function to Excel"
               :loading="exportFunction.busy.value"
               @click="exportFunction.run(data.id, [number])"
+            />
+            <UButton
+              v-if="!isDraft"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-spreadsheet"
+              label="Excel legacy"
+              aria-label="Export this function to Excel legacy"
+              :loading="legacyFunction.busy.value"
+              @click="legacyFunction.run(data.id, [number])"
             />
           </div>
         </div>

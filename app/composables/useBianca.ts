@@ -190,6 +190,8 @@ export interface BiancaAssessment extends Omit<BiancaSummary, 'functions'>, Bian
   can_edit: boolean
   /** The Group's organisation structure, attached on the RA Questionnaire. */
   org_structure: BiancaAttachment | null
+  /** Every organisation structure it had, newest first (replaced and removed ones are kept). */
+  org_structure_versions?: BiancaOrgStructureVersion[]
   can_delete: boolean
 }
 
@@ -281,6 +283,13 @@ export interface BiancaOrg {
   org_group: string | undefined
 }
 
+/** One BIA a Group a period: the BIA the Group already has this period (GET /api/bianca/org-period). */
+export interface BiancaOrgPeriod {
+  period: string
+  taken: { id: number, ref_no: string | null, status: BiancaStatus } | null
+  message: string | null
+}
+
 export interface BiancaOrgOptions {
   directorates: string[]
   sub_directorates: string[]
@@ -359,6 +368,25 @@ function upload(file: File) {
 const BASE = '/api/bianca/assessments'
 
 /** A file kept with a BIA. */
+/** One organisation structure a BIA had (MoM 9 Dec: kept for audit). */
+export interface BiancaOrgStructureVersion {
+  id: number
+  version: number
+  filename: string
+  content_type: string
+  size: number
+  sha256: string
+  uploaded_by: string | null
+  uploaded_at: string | null
+  current: boolean
+  /** Why it stopped being the current one. */
+  superseded: 'replaced' | 'removed' | null
+  superseded_by: string | null
+  superseded_at: string | null
+  /** Downloads this version. */
+  url: string
+}
+
 export interface BiancaAttachment {
   id: number
   filename: string
@@ -390,6 +418,9 @@ export const biancaApi = {
     query: { directorate: directorate || undefined, sub_directorate: subDirectorate || undefined },
   }),
   orgUnit: (org: BiancaOrg) => $fetch<{ description: string | null }>('/api/bianca/org-unit', { query: { ...org } }),
+  orgPeriod: (org: BiancaOrg, assessmentId?: number) => $fetch<BiancaOrgPeriod>('/api/bianca/org-period', {
+    query: { ...org, assessment_id: assessmentId },
+  }),
   mainLocation: (org: BiancaOrg) => $fetch<BiancaMainLocation>('/api/bianca/main-location', { query: { ...org } }),
   people: (q: string, orgGroup?: string) => $fetch<{ items: BiancaPerson[] }>('/api/bianca/people', {
     query: { q: q || undefined, org_group: orgGroup || undefined },
@@ -511,9 +542,16 @@ export function useBiancaDownload() {
 }
 
 /** Export a BIA to the BIA workbook (all its functions, or those numbered, 1-based). */
+/** "Excel legacy": the BIA workbook (the template's layout, to fill in and upload back). */
 export function useBiancaExport() {
   const { busy, download } = useBiancaDownload()
-  return { busy, run: (id: number, functions?: number[]) => download(biancaExportUrl(id, functions), `BIA-${id}.xlsx`, 'Excel file downloaded') }
+  return { busy, run: (id: number, functions?: number[]) => download(biancaExportUrl(id, functions), `BIA-${id}.xlsx`, 'Excel legacy downloaded') }
+}
+
+/** "Excel": the BIA as a report to calculate with (tables, key figures, charts). */
+export function useBiancaReportExcel() {
+  const { busy, download } = useBiancaDownload()
+  return { busy, run: (id: number, functions?: number[]) => download(biancaReportExcelUrl(id, functions), `BIA-${id}_report.xlsx`, 'Excel report downloaded') }
 }
 
 /** The whole BIA as a PDF report. */
