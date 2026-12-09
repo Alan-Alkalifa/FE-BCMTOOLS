@@ -444,7 +444,7 @@ test('creating an assessment can start from the previous cycle', async ({ page }
   // As SCCA's note on a picked application: no checkbox; it starts from the last RA, and its
   // last RA is still a draft.
   const note = page.getByTestId('building-note')
-  await expect(note).toContainText('This building already has an RA draft')
+  await expect(note).toContainText('This head office already has an RA draft')
   await expect(note).toContainText('Copied the assessment details from its last RA (RA-2025-0001, 10 Mar 2025). Approvals start over. Check with its LIC before starting another one.')
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   // The LICOM of the previous cycle comes along; the LIC stays the person making the RA.
@@ -1034,7 +1034,7 @@ test('adding a location opens its profile, starting with the emergency contacts'
   await expect(page).toHaveURL(/\/masterdata\/masterbuilding\/3\?tab=contacts$/)
 
   // A new building waits for approval.
-  await expect(page.getByTestId('approval-banner')).toContainText('Waiting for approval. Test User added this building')
+  await expect(page.getByTestId('approval-banner')).toContainText('Waiting for approval. Test User added this head office')
   await expect(page.getByText('Waiting for approval', { exact: true }).first()).toBeVisible()
 
   // Every contact field is required.
@@ -1424,8 +1424,8 @@ test('a building picked from its page that the rule refuses says why before savi
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /Annual review/ }).click()
   const note = page.getByTestId('building-note')
-  await expect(note).toContainText('Annual review isn\'t possible for this building')
-  await expect(note).toContainText(`${open} Pick another building or reason.`)
+  await expect(note).toContainText('Annual review isn\'t possible for this head office')
+  await expect(note).toContainText(`${open} Pick another head office or reason.`)
 })
 
 test('a reason the picked building doesn\'t fit asks first, then clears the building', async ({ page }) => {
@@ -1443,7 +1443,7 @@ test('a reason the picked building doesn\'t fit asks first, then clears the buil
   await reason.click()
   await page.getByRole('option', { name: /New building/ }).click()
   const dialog = page.getByRole('dialog', { name: 'Change the reason?' })
-  await expect(dialog).toContainText('Griya CIMB Niaga 2 already has an RA, so it isn\'t a new building. The building you picked is cleared.')
+  await expect(dialog).toContainText('Griya CIMB Niaga 2 already has an RA, so it isn\'t a new head office. The head office you picked is cleared.')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   // Kept: the reason and the building.
   await expect(reason).toContainText('Structural change')
@@ -1526,7 +1526,7 @@ test('a building that already has an RA for the period says so on the date, befo
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /Annual review/ }).click()
   await page.getByRole('button', { name: 'Create assessment' }).click()
-  await expect(page.getByText(`This building already has an RA for ${year} (RA-${year}-0005). Pick a date in another year, or open that RA.`, { exact: false }).first()).toBeVisible()
+  await expect(page.getByText(`This head office already has an RA for ${year} (RA-${year}-0005). Pick a date in another year, or open that RA.`, { exact: false }).first()).toBeVisible()
   expect(log.created).toHaveLength(0)
 })
 
@@ -1540,7 +1540,7 @@ test('a structural change can follow a final RA in the same period', async ({ pa
   await expect(reason).toContainText('Annual review', { timeout: 60_000 })
   await expect(page.getByTestId('building-note')).toContainText(`Copied the assessment details from its last RA (RA-${year}-0005, 10 Mar 2025). Approvals start over. An annual review rates every hazard from scratch.`)
   await page.getByRole('button', { name: 'Create assessment' }).click()
-  const taken = page.getByText(`This building already has an RA for ${year} (RA-${year}-0005). Pick a date in another year, or open that RA. Only a structural change can follow a final RA in the same year.`)
+  const taken = page.getByText(`This head office already has an RA for ${year} (RA-${year}-0005). Pick a date in another year, or open that RA. Only a structural change can follow a final RA in the same year.`)
   await expect(taken).toBeVisible()
   await reason.click()
   await page.getByRole('option', { name: /Structural change/ }).click()
@@ -1829,7 +1829,7 @@ test('the List exports every RA of the ticked buildings to Excel', async ({ page
   await expect(exportLink).toHaveText('Export 1 selected to Excel')
   await expect(exportLink).toHaveAttribute('href', '/api/ra/monitoring/register.xlsx?kind=head_office&ids=1')
   // The header box ticks the whole page; Clear selection empties it.
-  await table.getByRole('checkbox', { name: /Select every building on this page/ }).click()
+  await table.getByRole('checkbox', { name: /Select every head office on this page/ }).click()
   await expect(exportLink).toHaveAttribute('href', /ids=1%2C2|ids=2%2C1/)
   await page.getByRole('button', { name: 'Clear selection' }).click()
   await expect(exportLink).toHaveText('Export to Excel')
@@ -1859,11 +1859,11 @@ test('every column of the RA tables sorts on the server, as SCCA\'s', async ({ p
   await expect(table.getByRole('link', { name: 'Griya CIMB Niaga 2' })).toBeVisible({ timeout: 60_000 })
   // A first click sorts ascending, a second turns it round; the URL keeps it.
   const ascending = page.waitForRequest((r) => r.url().includes('/api/ra/assessments?') && r.url().includes('sort=location'))
-  await table.getByRole('button', { name: 'Sort by Building', exact: true }).click()
+  await table.getByRole('button', { name: 'Sort by Head Office', exact: true }).click()
   expect(new URL((await ascending).url()).searchParams.get('dir')).toBe('asc')
   await expect(page).toHaveURL(/sort=location&dir=asc/)
   const descending = page.waitForRequest((r) => r.url().includes('/api/ra/assessments?') && r.url().includes('dir=desc'))
-  await table.getByRole('button', { name: 'Building, sorted ascending. Sort descending' }).click()
+  await table.getByRole('button', { name: 'Head Office, sorted ascending. Sort descending' }).click()
   expect(new URL((await descending).url()).searchParams.get('sort')).toBe('location')
   // Dates start with the newest.
   const saved = page.waitForRequest((r) => r.url().includes('/api/ra/assessments?') && r.url().includes('sort=updated_at'))
