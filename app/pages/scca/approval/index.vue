@@ -359,7 +359,7 @@ const tabs = computed(() => [
                 <div class="flex items-center gap-3">
                   <span class="text-sm text-muted">Longest-waiting first</span>
                   <UButton
-                    :to="sccaApprovalExportUrl('inbox')"
+                    :to="sccaApprovalExportUrl('inbox', sortQuery)"
                     external
                     download
                     color="neutral"
@@ -641,7 +641,7 @@ const tabs = computed(() => [
             <template #status_now-cell="{ row }">
               <StatusBadge
                 :scale="sccaStatus"
-                :value="row.original.status_now"
+                :value="sccaStatusKey({ status: row.original.status_now, revision_state: row.original.revision_state })"
                 size="sm"
               />
             </template>
@@ -743,6 +743,7 @@ const tabs = computed(() => [
                   q: text('q'),
                   from: text('from'),
                   to: text('to'),
+                  ...sortQuery,
                 })"
                 external
                 download

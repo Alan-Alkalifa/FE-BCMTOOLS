@@ -51,8 +51,9 @@ const CHANGES: BcpColumn[] = [
         <h2 class="font-semibold text-highlighted">
           Document history
         </h2>
+        <BcpTemplateRef part="Document history" />
         <p class="mt-1 text-sm text-muted">
-          The first row is made with the BCP; a sync from the BIA adds one.
+          The first row is made with the BCP; a renewal or a sync from the BIA adds one.
         </p>
       </template>
       <BcpRowsTable
@@ -70,6 +71,7 @@ const CHANGES: BcpColumn[] = [
         <h2 class="font-semibold text-highlighted">
           Proposal for Approval
         </h2>
+        <BcpTemplateRef part="Proposal for Approval" />
         <p class="mt-1 text-sm text-muted">
           Objective, reasons and background come from BCP configuration.
         </p>

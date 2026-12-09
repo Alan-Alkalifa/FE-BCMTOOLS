@@ -376,16 +376,15 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                   <UserPicker
                     v-model="signers[step.code]"
                     :endpoint="bcpSignerEndpoint(step.bcm_role)"
+                    permission="bcp.access"
                     :selected="people[step.code]"
                     :disabled="!plan.permissions.can_edit"
                     :aria-label="`Signer of ${step.title}`"
                     @pick="(user) => (people[step.code] = user)"
                   />
-                  <p
-                    v-if="step.min_level || step.bcm_role || step.group !== 'prepared'"
-                    class="mt-1 text-xs text-muted"
-                  >
+                  <p class="mt-1 text-xs text-muted">
                     {{ [
+                      'Only users with BCP access.',
                       step.min_level ? `Minimum level ${step.min_level} (BCP configuration › Crisis teams).` : '',
                       step.bcm_role ? `Only users with an active ${bcmRoleLabel(step.bcm_role)} assignment.` : '',
                       step.group !== 'prepared' ? 'Not the BCP\'s coordinator or alternate.' : '',

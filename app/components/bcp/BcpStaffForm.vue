@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BcpPersonRow, BcpPlan } from '~/composables/useBcp'
 
-/** Lampiran 3-4 (staff at the alternate and, when needed, the main location) and Lampiran 14
+/** Template Lampiran 3-4 (staff at the alternate and, when needed, the main location) and Lampiran 14
  * (minimum staff and skills of each business critical function; the minimum starts from the
  * BIA's staff required). */
 const props = defineProps<{ plan: BcpPlan }>()
@@ -49,8 +49,9 @@ const body = (value: ReturnType<typeof from>) => ({
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Appendix 3 · Staff at the alternate location *
+          Staff at the alternate location *
         </h2>
+        <BcpTemplateRef part="Appendix 3" />
         <p class="mt-1 text-sm text-muted">
           Who works at the alternate location when the main one can't be used.
         </p>
@@ -64,8 +65,9 @@ const body = (value: ReturnType<typeof from>) => ({
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Appendix 4 · Staff at the main location
+          Staff at the main location
         </h2>
+        <BcpTemplateRef part="Appendix 4" />
         <p class="mt-1 text-sm text-muted">
           Optional: who stays at the main location, if needed.
         </p>
@@ -79,8 +81,9 @@ const body = (value: ReturnType<typeof from>) => ({
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Appendix 14 · Minimum staff and capacity
+          Minimum staff and skills
         </h2>
+        <BcpTemplateRef part="Appendix 14" />
         <p class="mt-1 text-sm text-muted">
           Per business critical function. One person may run more than one function.
         </p>

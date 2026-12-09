@@ -42,7 +42,8 @@ test('Monitoring shows the KPI cards, and a card opens the view it counts', asyn
   await page.getByLabel('Department', { exact: true }).click()
   await page.getByRole('option', { name: 'DBCC' }).click()
   await expect(page).toHaveURL(/department=DBCC/)
-  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/scca/monitoring/renewals.xlsx?department=DBCC')
+  // Opened from the Overdue card: the export holds the same overdue rows as the list.
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/scca/monitoring/renewals.xlsx?department=DBCC&bucket=overdue')
 })
 
 test('the register lists one row per application with its history, and bottlenecks rank the waits', async ({ page }) => {
@@ -432,4 +433,22 @@ test('Monitoring overview reads an older backend\'s card names instead of showin
   await expect(page.getByRole('link', { name: 'Active: 12' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Overdue: 2' })).toBeVisible()
   await expect(page.getByText('NaN')).toHaveCount(0)
+})
+
+test('every Excel export asks for the rows on screen: the filters, the column sort and the Renewals card', async ({ page }) => {
+  await mockScca(page)
+  // Renewals: the KPI card (bucket) and the sort go with the export.
+  await page.goto('/scca/monitoring?tab=renewals&bucket=overdue&sort=renewal_date&dir=desc&department=DBCC')
+  const exportLink = page.getByRole('link', { name: 'Export to Excel' })
+  await expect(exportLink).toHaveAttribute('href', /\/api\/scca\/monitoring\/renewals\.xlsx\?/, { timeout: 60_000 })
+  for (const part of ['department=DBCC', 'sort=renewal_date', 'dir=desc', 'bucket=overdue']) {
+    await expect(exportLink).toHaveAttribute('href', new RegExp(part))
+  }
+  // Register: the status filter and the sort.
+  await page.goto('/scca/monitoring?tab=register&status=need_revision&sort=scca_count&dir=asc')
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /register\.xlsx\?.*status=need_revision.*/, { timeout: 60_000 })
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /sort=scca_count&dir=asc/)
+  // Approval > My inbox: the sort.
+  await page.goto('/scca/approval?sort=working_days_waiting&dir=asc')
+  await expect(page.getByRole('link', { name: 'Export to Excel' }).first()).toHaveAttribute('href', '/api/scca/approvals/inbox.xlsx?sort=working_days_waiting&dir=asc', { timeout: 60_000 })
 })

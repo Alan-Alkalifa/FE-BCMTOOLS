@@ -87,7 +87,8 @@ export function bcpSummary(plan = bcpPlan()): BcpPlanSummary {
     id: plan.id, ref_no: plan.ref_no, name: plan.name, status: plan.status, org_group: plan.group.org_group,
     directorate: plan.group.directorate, sub_directorate: plan.group.sub_directorate, bia_ref_no: plan.bia.ref_no,
     critical: 1, coordinator: 'Test User', config_code: 'V1', next_step: 'Fill in the BCP', no_longer_required: false, needs_sync: false, updated_at: plan.updated_at,
-    bia_version: 1, doc_version: 1, submitted_by: null, submitted_at: null,
+    bia_version: 1, doc_version: plan.doc_version, revision: plan.revision, submitted_by: null, submitted_at: null,
+    renewal_of: plan.renewal_of ?? null, renewal: plan.renewal ?? null, can_renew: plan.can_renew ?? false, can_discard: plan.can_discard ?? false,
   }
 }
 
@@ -133,7 +134,25 @@ export const ELIGIBLE: BcpEligible = {
 type Call = { method: string, path: string, body: unknown }
 
 /** BCP > Manage with the given drafts, Groups waiting to start and one plan to open. */
-export async function mockBcp(page: Page, options: { drafts?: BcpPlanSummary[], eligible?: BcpEligible[], plan?: BcpPlan, permissions?: string[], conflictOnSubmit?: boolean, conflictOnSync?: boolean } = {}) {
+/** A final BCP (version 1.0) its coordinator may renew. */
+export function finalBcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
+  return bcpPlan({
+    status: 'final', can_submit: false, permissions: { can_edit: false, can_view: true }, finalised_at: '2026-11-30T03:00:00Z',
+    can_renew: true, renewal_refusal: null, renewal: null, renewal_of: null, can_discard: false,
+    ...extra,
+  })
+}
+
+/** The renewal draft of finalBcpPlan(): BCP-2026-0002, version 2.0. */
+export function renewalBcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
+  return bcpPlan({
+    id: 8, ref_no: 'BCP-2026-0002', doc_version: 2,
+    renewal_of: { id: 7, ref_no: 'BCP-2026-0001', doc_version: 1, status: 'final' }, can_discard: true, can_renew: false,
+    ...extra,
+  })
+}
+
+export async function mockBcp(page: Page, options: { drafts?: BcpPlanSummary[], eligible?: BcpEligible[], plan?: BcpPlan, renewal?: BcpPlan, permissions?: string[], conflictOnSubmit?: boolean, conflictOnSync?: boolean } = {}) {
   await signIn(page, { permissions: options.permissions ?? BCP_USER_PERMISSIONS })
   const calls: Call[] = []
   let plan = options.plan ?? bcpPlan()
@@ -155,6 +174,14 @@ export async function mockBcp(page: Page, options: { drafts?: BcpPlanSummary[], 
       return route.fulfill({ json: { items: drafts, total: drafts.length, page: 1, per_page: 20 } })
     }
     if (path.endsWith('/api/bcp/plans') && request.method() === 'POST') return route.fulfill({ status: 201, json: plan })
+    if (path.endsWith('/renew') && request.method() === 'POST') {
+      plan = options.renewal ?? renewalBcpPlan()
+      return route.fulfill({ status: 201, json: plan })
+    }
+    if (path.endsWith('/discard') && request.method() === 'POST') {
+      plan = { ...plan, status: 'cancelled', revision: plan.revision + 1, can_discard: false, permissions: { can_edit: false, can_view: true } }
+      return route.fulfill({ json: plan })
+    }
     if (path.endsWith('/attachment') && request.method() === 'POST') {
       plan = {
         ...plan,
@@ -241,6 +268,7 @@ export async function mockBcp(page: Page, options: { drafts?: BcpPlanSummary[], 
     if (/\/api\/bcp\/plans\/\d+$/.test(path)) return route.fulfill({ json: plan })
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
-  await mockUserSearch(page, BCP_USERS)
-  return { calls }
+  const users = await mockUserSearch(page, BCP_USERS)
+  // `searches`: the query of every user search, to check what a picker asks for.
+  return { calls, searches: users.log.searches }
 }

@@ -1,4 +1,6 @@
 export const organizationEndpoint = '/api/masterdata/organization'
+/** Administration › Organization structure (Master data until 2026-12-02; the old address redirects). */
+export const ORGANIZATION_PATH = '/admin/organization'
 
 export const organizationLevels = [
   { label: 'Directorate', value: 'directorate' },
@@ -20,6 +22,9 @@ export interface OrganizationRow extends OrganizationPath {
   description: string | null
   owner: OrganizationOwner | null
   source: 'hr' | 'bia'
+  /** Who last set the unit (2026-12-02): an LDAP or HR import, a person, or the BIA. Optional
+   * while an older backend may answer. */
+  origin?: OrganizationOrigin
   is_active: boolean
   available: boolean
   /** Active HR employees at or under this unit. */
@@ -31,7 +36,7 @@ export interface OrganizationRow extends OrganizationPath {
 }
 
 export type OrganizationChangeKind = 'rename' | 'move' | 'new' | 'closed'
-export type OrganizationChangeSource = 'manual' | 'hr_import'
+export type OrganizationChangeSource = 'manual' | 'hr_import' | 'ldap_import'
 
 interface OrganizationChangePaths {
   id: number
@@ -70,6 +75,7 @@ export const organizationChangeKinds = defineStatusScale<OrganizationChangeKind>
 export const organizationChangeSources: Record<OrganizationChangeSource, string> = {
   manual: 'Manual',
   hr_import: 'HR import',
+  ldap_import: 'LDAP import',
 }
 
 /** A change's previous and current path as six columns, level by level: Previous directorate,
@@ -114,3 +120,61 @@ export interface OrganizationImpact {
   total: number
   items: (OrganizationPath & { id: number, ref_no: string | null, status: 'draft' | 'in_approval', created_by: string | null })[]
 }
+
+// --- Import from HR (and later LDAP): a unit list, previewed, then confirmed ------------------
+
+export const organizationOrigins = { ldap: 'LDAP', hr: 'HR', manual: 'Manual', bia: 'BIA' } as const
+export type OrganizationOrigin = keyof typeof organizationOrigins
+
+export type OrganizationImportStatus = 'preview' | 'confirmed' | 'discarded'
+export const organizationImportStatuses = defineStatusScale<OrganizationImportStatus>({
+  preview: { label: 'Preview', color: 'info', icon: 'i-lucide-eye' },
+  confirmed: { label: 'Confirmed', color: 'success', icon: 'i-lucide-circle-check' },
+  discarded: { label: 'Discarded', color: 'neutral', icon: 'i-lucide-circle-x' },
+})
+
+export const organizationImportSources = { hr: 'HR', ldap: 'LDAP' } as const
+
+export interface OrganizationImport {
+  id: number
+  source: keyof typeof organizationImportSources
+  file_name: string
+  effective_date: string
+  reference: string | null
+  status: OrganizationImportStatus
+  /** Rows per kind and `unchanged`; after confirm also `applied` and `skipped`. */
+  counts: Record<string, number> | null
+  uploaded_by: { id: number, name: string } | null
+  uploaded_at: string | null
+  confirmed_by?: { id: number, name: string } | null
+  confirmed_at?: string | null
+}
+
+export type OrganizationPreviewKind = OrganizationChangeKind | 'code' | 'stale'
+export interface OrganizationPreviewRow {
+  /** Sent back in `skip` and `pairs` at confirm. */
+  key: string
+  kind: OrganizationPreviewKind
+  level: UnitLevel
+  previous: OrganizationPath
+  current: OrganizationPath
+  code: string | null
+  previous_code: string | null
+  /** The recorded change that ended this name: the file is older than the structure. */
+  stale: { kind: string, effective_date: string, reference: string | null, system: OrganizationPath | null } | null
+  /** The new row this closed one may be (one closed and one new unit under the same parent). */
+  suggested_pair: string | null
+  /** The closed and new rows a person joined into this rename or move. */
+  pair?: { closed: string, new: string } | null
+  /** Running BIAs a rename, move or closing reaches; null for the others. */
+  bia_impact: number | null
+}
+export interface OrganizationImportPreview extends OrganizationImport {
+  rows: OrganizationPreviewRow[]
+}
+
+export const organizationPreviewKinds = defineStatusScale<OrganizationPreviewKind>({
+  ...organizationChangeKinds,
+  code: { label: 'Code', color: 'info', icon: 'i-lucide-hash' },
+  stale: { label: 'Stale', color: 'warning', icon: 'i-lucide-history' },
+})

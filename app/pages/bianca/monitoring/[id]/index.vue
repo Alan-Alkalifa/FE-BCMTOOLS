@@ -838,6 +838,9 @@ const statusGroupTooltip = computed(() => {
   if (group === 'in_renewal') {
     return 'Annual renewal BIA is currently in progress.'
   }
+  if (group === 'invalid' || current.status === 'invalid') {
+    return 'Its unit was renamed, moved or closed before it was final; it is kept read-only for reference.'
+  }
   if (current.is_returned || current.revision_state === 'need_revision' || current.revision_state === 'in_revision') {
     return 'Returned by an approver for revision before resubmission.'
   }
@@ -861,6 +864,8 @@ const statusDetailTooltip = computed(() => {
       return 'This BIA belongs to a group that is no longer active or was renamed in Master Data.'
     case 'cancelled':
       return 'This BIA assessment was cancelled.'
+    case 'invalid':
+      return 'An organization change ended its unit; a new BIA is made for the new unit.'
     case 'waiting_approval':
       return current.current_step_title
         ? `Waiting for approval sign-off from ${current.current_step_title}.`
