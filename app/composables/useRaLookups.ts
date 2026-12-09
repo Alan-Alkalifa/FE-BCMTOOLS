@@ -43,13 +43,19 @@ export interface RaRegionBoundary {
 export type RaNearbyKind = 'hospital' | 'police' | 'fire_brigade'
 
 export interface RaNearbyPlace {
+  /** The place in the emergency places table: what "Edit place" changes. Optional: an older backend. */
+  id?: number
+  /** The shown name, phone and address: the administrator's if set, else Geoapify's. */
   name: string
-  /** Empty when OpenStreetMap has none. */
+  /** Empty when neither has one. */
   phone: string
   address: string
+  /** Name, phone and address are all present: those come first. Optional: an older backend. */
+  complete?: boolean
   latitude: number
   longitude: number
-  distance_km: number
+  /** Null in a city's list (no pin to measure from). */
+  distance_km: number | null
   /** What a contact keeps: "osm:node/123", "geoapify:<id>", or "node/123" (an older backend). */
   osm_ref: string
   /** Other records of the same place merged into it: a contact saved with one is this place. */
@@ -68,6 +74,47 @@ export interface RaNearbyEmergency {
   source?: RaNearbySource
   radius_km: number
   kinds: Record<RaNearbyKind, RaNearbyPlace[]>
+  /** Without a pin: the city the places are of, and whether its places have been read yet. */
+  area?: { province: string | null, city: string, read: boolean } | null
+}
+
+/** What a lookup is for: around a pin, or (without one) the places of a city. */
+export interface RaNearbyQuery {
+  pin?: RaPin | null
+  province?: string | null
+  city?: string | null
+  /** The city's Kemendagri code ("32.73") when it was picked from the region list. */
+  regencyCode?: string | null
+}
+
+/** A hospital, police station or fire station of the emergency places table. */
+export interface RaEmergencyPlace {
+  id: number
+  osm_ref: string
+  category: RaNearbyKind
+  province: string | null
+  city: string | null
+  /** The shown values: the administrator's if set, else Geoapify's. */
+  name: string
+  address: string
+  phone: string
+  complete: boolean
+  notes: string | null
+  /** Hidden or closed places are left out of the pickers. */
+  status: 'hidden' | 'closed' | null
+  verified_by_name: string | null
+  verified_at: string | null
+  /** Geoapify's own values. */
+  source: { name: string | null, address: string | null, phone: string | null, website: string | null }
+  url: string | null
+}
+
+export interface RaEmergencyPlaceEdit {
+  name?: string | null
+  address?: string | null
+  phone?: string | null
+  notes?: string | null
+  status?: 'hidden' | 'closed' | null
 }
 
 export const RA_OSM_COPYRIGHT = 'https://www.openstreetmap.org/copyright'
@@ -103,10 +150,26 @@ export const raLookupApi = {
   villages: (district: string) => items<RaVillage>(`villages/${code(district)}`),
   postalCode: (zip: string) => items<RaPostalVillage>(`postal-codes/${code(zip)}`),
   boundary: (id: string) => region<RaRegionBoundary>(`paths/${code(id)}`),
-  /** Around a saved building's pin, or (a building not saved yet) around a position. */
-  nearby: (locationId: number | null, pin: RaPin) => locationId
-    ? $fetch<RaNearbyEmergency>(`/api/ra/locations/${locationId}/nearby-emergency`)
-    : $fetch<RaNearbyEmergency>('/api/ra/nearby-emergency', { query: { lat: pin.lat, lng: pin.lng } }),
+  /** Around the building's pin, or without one the places of its city: taken from the form, so
+   *  it works before the building or assessment is saved. */
+  nearby: ({ pin, province, city, regencyCode }: RaNearbyQuery) =>
+    $fetch<RaNearbyEmergency>('/api/ra/nearby-emergency', {
+      query: {
+        ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
+        ...(province ? { province } : {}),
+        ...(city ? { city } : {}),
+        ...(regencyCode ? { regency_code: regencyCode } : {}),
+      },
+    }),
+  /** What the places of some contacts show now, and who they are credited to. */
+  placesByRef: (refs: string[]) =>
+    $fetch<{ places: RaEmergencyPlace[], source?: RaNearbySource }>('/api/ra/emergency-places', {
+      query: { osm_ref: refs },
+    }),
+  emergencyPlace: (id: number) => $fetch<RaEmergencyPlace>(`/api/ra/emergency-places/${id}`),
+  /** A BCM Administrator's correction of a place (ra.manage or ra_branch.manage). */
+  editPlace: (id: number, body: RaEmergencyPlaceEdit) =>
+    $fetch<RaEmergencyPlace>(`/api/ra/emergency-places/${id}`, { method: 'PATCH', body }),
 }
 
 /** A zip code's area on the map: the outlines of the villages that use it, and (when none has

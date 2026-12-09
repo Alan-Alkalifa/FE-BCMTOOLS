@@ -8,6 +8,7 @@ import type {
   BiancaHeader,
   BiancaInput,
   BiancaOrg,
+  BiancaOrgPeriod,
   BiancaPerson,
   BiancaPlace,
   BiancaPreview,
@@ -203,6 +204,9 @@ const appendixRows = computed(() => functions.value.map((fn, index) => ({
 })))
 // Appendix: each function opens its report; one, some or all can be exported to Excel.
 const exporter = useBiancaExport()
+const reporter = useBiancaReportExcel()
+/** What the Appendix exports: the functions picked, or all of them. */
+const exportScope = computed(() => picked.value.length ? `${picked.value.length} selected` : 'all')
 const picked = ref<number[]>([])
 const allPicked = computed(() => appendixRows.value.length > 0 && picked.value.length === appendixRows.value.length)
 function togglePick(index: number, on: boolean) {
@@ -240,9 +244,10 @@ async function openReport(index: number) {
   if (!await savedFirst()) return
   await navigateTo(biancaReportPath(saved.value!.id, index + 1))
 }
-async function exportFunctions(indexes?: number[]) {
+/** `legacy`: the BIA workbook (Excel legacy); otherwise the Excel report. */
+async function exportFunctions(indexes?: number[], legacy = false) {
   if (!await savedFirst()) return
-  await exporter.run(saved.value!.id, indexes?.map((index) => index + 1))
+  await (legacy ? exporter : reporter).run(saved.value!.id, indexes?.map((index) => index + 1))
 }
 
 async function openFunction(index: number, value: BiancaPart = 'p1') {
@@ -450,6 +455,24 @@ function onOrgPicked(picked: BiancaOrg) {
  * only when the Group has none there. The API applies the same rule when it saves.
  */
 const masterDescription = ref<string | null>(null)
+/**
+ * One BIA a Group a period (MoM 8 Dec): the BIA the picked Group already has, said before anything
+ * is typed (the API refuses the save, the upload and the submit too).
+ */
+const periodTaken = ref<BiancaOrgPeriod | null>(null)
+let periodLookup = 0
+watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group, saved.value?.id, saved.value?.status] as const, async ([directorate, subDirectorate, group, id, status]) => {
+  const request = ++periodLookup
+  let found: BiancaOrgPeriod | null = null
+  if (editable.value && (!id || status === 'draft') && directorate && subDirectorate && group) {
+    try {
+      found = await biancaApi.orgPeriod({ directorate, sub_directorate: subDirectorate, org_group: group }, id)
+    } catch {
+      found = null
+    }
+  }
+  if (request === periodLookup) periodTaken.value = found?.taken ? found : null
+}, { immediate: true })
 let descriptionLookup = 0
 watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group] as const, async (path) => {
   const request = ++descriptionLookup
@@ -894,7 +917,7 @@ async function attachPending(result: BiancaAssessment) {
 /** An attach or remove answers with the BIA: take its file and warnings, keep what is typed. */
 function onOrgStructure(result: BiancaAssessment) {
   if (!saved.value) return
-  saved.value = { ...saved.value, org_structure: result.org_structure, problems: result.problems, warnings: result.warnings, updated_at: result.updated_at }
+  saved.value = { ...saved.value, org_structure: result.org_structure, org_structure_versions: result.org_structure_versions, problems: result.problems, warnings: result.warnings, updated_at: result.updated_at }
 }
 
 // The RA Questionnaire is all required: the next tabs open once it is filled in.
@@ -1449,6 +1472,15 @@ const people = [
       :description="`${saved.created_by ?? 'Its owner'} is filling it in; you can read it and follow its activity.`"
     />
     <UAlert
+      v-if="periodTaken?.taken"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-calendar-x"
+      :title="`One BIA a Group for ${periodTaken.period}`"
+      :description="periodTaken.message ?? undefined"
+      :actions="[{ label: `Open ${periodTaken.taken.ref_no ?? 'that BIA'}`, color: 'warning', variant: 'outline', to: biancaPath(periodTaken.taken.id) }]"
+    />
+    <UAlert
       v-if="saved?.renewal_of"
       color="info"
       variant="subtle"
@@ -1499,7 +1531,15 @@ const people = [
       :ui="{ description: 'whitespace-pre-line' }"
     />
     <UAlert
-      v-if="!editable && saved"
+      v-if="saved?.status === 'invalid'"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-octagon-x"
+      title="Invalid after an organization change"
+      :description="`${formatSentence(saved.invalid_reason ?? 'Its unit changed in the organization structure.')} It stays read-only for reference; start a new BIA for the unit.`"
+    />
+    <UAlert
+      v-else-if="!editable && saved"
       color="neutral"
       variant="subtle"
       :icon="saved.window?.phase === 'closed' ? 'i-lucide-calendar-x' : 'i-lucide-lock'"
@@ -2380,6 +2420,7 @@ const people = [
               :disabled="!editable"
               @changed="onOrgStructure"
             />
+            <BiancaOrgStructureHistory :versions="saved?.org_structure_versions ?? []" />
             <p
               v-if="raTried && orgStructureMissing"
               class="text-sm text-error"
@@ -2646,39 +2687,6 @@ const people = [
           : 'One function at a time, part by part.' }}
       </p>
       <div class="flex items-center gap-3">
-        <UPopover
-          v-if="functionsView === 'table' && part !== 'p4'"
-          v-model:open="guidanceHint"
-          :content="{ side: 'bottom', align: 'end', sideOffset: 4, onOpenAutoFocus: (event: Event) => event.preventDefault() }"
-          arrow
-        >
-          <UButton
-            color="neutral"
-            variant="link"
-            icon="i-lucide-book-open"
-            label="Show Guidance"
-            class="px-0"
-            @click="guidanceHint = false; toggleReference()"
-          />
-          <template #content>
-            <div class="max-w-60 space-y-2 p-3 text-xs">
-              <div class="flex items-start gap-2">
-                <UIcon
-                  name="i-lucide-info"
-                  class="mt-px size-4 shrink-0 text-primary"
-                />
-                <p>You can see the details here: the workbook's guidance for this part.</p>
-              </div>
-              <div class="flex justify-end">
-                <UButton
-                  size="xs"
-                  label="Got it!"
-                  @click="quietHint"
-                />
-              </div>
-            </div>
-          </template>
-        </UPopover>
         <UTabs
           v-model="functionsView"
           :items="viewItems"
@@ -2708,7 +2716,16 @@ const people = [
     <UCard
       v-if="functionsView === 'table' && lookups"
       v-show="tab === 'functions'"
+      :ui="{ body: 'space-y-4' }"
     >
+      <!-- As over the form: the part shown in the table, its objective, Show Guidance on the right -->
+      <BiancaPartHeading
+        v-model:hint="guidanceHint"
+        :part="part"
+        :reference-open="referenceShown"
+        @toggle-reference="toggleReference"
+        @quiet-hint="quietHint"
+      />
       <BiancaFunctionTable
         v-model="functions"
         v-model:part="part"
@@ -3010,22 +3027,24 @@ const people = [
         </div>
         <div class="flex flex-wrap gap-2">
           <UButton
+            size="sm"
+            icon="i-lucide-file-spreadsheet"
+            :label="`Excel (${exportScope})`"
+            title="A report to calculate with: tables, key figures and charts"
+            :disabled="!appendixRows.length"
+            :loading="reporter.busy.value"
+            @click="exportFunctions(picked.length ? picked : undefined)"
+          />
+          <UButton
             color="neutral"
             variant="outline"
             size="sm"
             icon="i-lucide-file-spreadsheet"
-            :label="picked.length ? `Export ${picked.length} selected to Excel` : 'Export selected to Excel'"
-            :disabled="!picked.length"
-            :loading="exporter.busy.value"
-            @click="exportFunctions(picked)"
-          />
-          <UButton
-            size="sm"
-            icon="i-lucide-file-spreadsheet"
-            label="Export all to Excel"
+            :label="`Excel legacy (${exportScope})`"
+            title="The BIA workbook, in the template's layout (to fill in and upload back)"
             :disabled="!appendixRows.length"
             :loading="exporter.busy.value"
-            @click="exportFunctions()"
+            @click="exportFunctions(picked.length ? picked : undefined, true)"
           />
         </div>
       </div>
@@ -3053,7 +3072,7 @@ const people = [
               <th class="px-4 py-2 font-medium">
                 Expected MTD
               </th>
-              <th class="w-48 px-4 py-2 font-medium">
+              <th class="w-12 px-4 py-2 font-medium">
                 <span class="sr-only">Actions</span>
               </th>
             </tr>
@@ -3106,16 +3125,6 @@ const people = [
               <td class="px-4 py-2">
                 <div class="flex justify-end gap-1">
                   <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-file-spreadsheet"
-                    label="Excel"
-                    :aria-label="`Export ${row.name} to Excel`"
-                    :disabled="exporter.busy.value"
-                    @click="exportFunctions([row.index])"
-                  />
-                  <UButton
                     v-if="editable"
                     color="neutral"
                     variant="ghost"
@@ -3132,7 +3141,7 @@ const people = [
       </div>
       <template #footer>
         <p class="text-xs text-muted">
-          Click a function for its report. The Excel export is the BIA workbook (Template BIA Ver 2.4), filled in with the saved BIA.
+          Click a function for its report. Tick functions to export only those; with none ticked, Excel and Excel legacy export them all.
         </p>
       </template>
     </UCard>

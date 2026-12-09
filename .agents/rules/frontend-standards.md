@@ -8,7 +8,7 @@ The BCM Tools web app for CIMB Niaga: Nuxt 4, Vue 3, TypeScript, Nuxt UI 4, Tail
 client-side only (`ssr: false`, built with `nuxt generate`). It talks to BE-BCMTOOLS through one
 origin: `/api/*` is forwarded by `middleware.ts` on Vercel and by `nginx/` in the Docker image.
 Modules: `scca`, `ra` and `ra-branch`, `bianca` (BIA), `bcp`, `sites` (locations, disasters,
-incidents, crises), `tasks`, `admin`.
+incidents, events), `tasks`, `admin`.
 
 ## Where things go
 

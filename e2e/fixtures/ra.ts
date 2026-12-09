@@ -418,6 +418,10 @@ export async function mockRa(
     renewalMonths?: number
     /** Leave one historical rating blank so BNPB's suggestion can be tested. */
     emptyHistorical?: string
+    /** The past-disasters answer's `sites` part (the Sites app's disasters and incidents). */
+    sites?: Record<string, unknown>
+    /** DIBI says nothing for the building (no regency). */
+    noDibi?: boolean
     /** The draft is on 2025-r4 while 2025-r5 is active: it can move (as SCCA's). */
     oldVersion?: boolean
     /** With `pendingLocation`: the version has no building approver step, so the RA waits for
@@ -560,8 +564,9 @@ export async function mockRa(
       const range = { from_year: from, to_year: to, from: `${from}-01-01`, to: to === 2026 ? '2026-11-17' : `${to}-12-31`, years: to - from + 1 }
       await route.fulfill({ json: {
         enabled: true, synced_at: '2026-11-16T03:00:00Z', city: 'Jakarta Selatan', ...range, held_from: 2012,
-        regency: 'Kota Adm. Jakarta Selatan', province: 'DKI Jakarta',
-        hazards: { H01: { events: narrow ? 3 : 12, rating: narrow ? 2 : 4, last: '2026-02-03T05:00:00Z', kinds: ['Banjir'] } },
+        regency: options.noDibi ? null : 'Kota Adm. Jakarta Selatan', province: 'DKI Jakarta',
+        hazards: options.noDibi ? {} : { H01: { events: narrow ? 3 : 12, rating: narrow ? 2 : 4, last: '2026-02-03T05:00:00Z', kinds: ['Banjir'] } },
+        ...(options.sites ? { sites: { from_year: from, to_year: to, ...options.sites } } : {}),
         outbreaks: {
           hazard_code: 'H11', enabled: true, synced_at: '2026-11-17T03:00:00Z', country: 'Indonesia', ...range,
           events: 3, rating: 2, items: [{ title: 'Poliomyelitis - Indonesia', on: '2024-01-11', url: 'https://www.who.int/emergencies/disease-outbreak-news/item/2024-DON500' }],

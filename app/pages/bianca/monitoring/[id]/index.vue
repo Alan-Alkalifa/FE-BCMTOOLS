@@ -576,6 +576,7 @@ const impactTableMeta = computed(() => ({
 }))
 
 const exporter = useBiancaExport()
+const reporter = useBiancaReportExcel()
 const sectionExporter = useBiancaDownload()
 const activeExportSection = ref<BiaDetailSection | null>(null)
 const appendixPicked = ref<number[]>([])
@@ -597,9 +598,10 @@ function toggleAllAppendix(on: boolean) {
   appendixPicked.value = on ? (detail.value?.functions.map((fn) => fn.seq_no) ?? []) : []
 }
 
-async function exportAppendixFunctions(seqNos?: number[]) {
+/** `legacy`: the BIA workbook (Excel legacy); otherwise the Excel report. */
+async function exportAppendixFunctions(seqNos?: number[], legacy = false) {
   if (!detail.value) return
-  await exporter.run(detail.value.id, seqNos)
+  await (legacy ? exporter : reporter).run(detail.value.id, seqNos)
 }
 
 async function exportDetailSection(section: BiaDetailSection) {
@@ -627,7 +629,6 @@ const appendixColumns: TableColumn<BiaFunctionItem>[] = [
   { accessorKey: 'name', header: 'Business function' },
   { accessorKey: 'category', header: 'Business function category' },
   { accessorKey: 'expected_mtd', header: 'Expected MTD' },
-  { id: 'actions', header: '', meta: { class: { th: 'w-28 text-right', td: 'w-28 text-right' } } },
 ]
 
 function formatFileSize(bytes: number) {
@@ -838,6 +839,9 @@ const statusGroupTooltip = computed(() => {
   if (group === 'in_renewal') {
     return 'Annual renewal BIA is currently in progress.'
   }
+  if (group === 'invalid' || current.status === 'invalid') {
+    return 'Its unit was renamed, moved or closed before it was final; it is kept read-only for reference.'
+  }
   if (current.is_returned || current.revision_state === 'need_revision' || current.revision_state === 'in_revision') {
     return 'Returned by an approver for revision before resubmission.'
   }
@@ -861,6 +865,8 @@ const statusDetailTooltip = computed(() => {
       return 'This BIA belongs to a group that is no longer active or was renamed in Master Data.'
     case 'cancelled':
       return 'This BIA assessment was cancelled.'
+    case 'invalid':
+      return 'An organization change ended its unit; a new BIA is made for the new unit.'
     case 'waiting_approval':
       return current.current_step_title
         ? `Waiting for approval sign-off from ${current.current_step_title}.`
@@ -3517,22 +3523,24 @@ const highestCategoryTooltip = computed(() => {
                     @click="exportDetailSection('appendix')"
                   />
                   <UButton
+                    size="xs"
+                    icon="i-lucide-file-spreadsheet"
+                    :label="`Excel (${appendixPicked.length ? `${appendixPicked.length} selected` : 'all'})`"
+                    title="A report to calculate with: tables, key figures and charts"
+                    :disabled="!detail.functions.length"
+                    :loading="reporter.busy.value"
+                    @click="exportAppendixFunctions(appendixPicked.length ? appendixPicked : undefined)"
+                  />
+                  <UButton
                     color="neutral"
                     variant="outline"
                     size="xs"
                     icon="i-lucide-file-spreadsheet"
-                    :label="appendixPicked.length ? `Export ${appendixPicked.length} selected to Excel` : 'Export selected to Excel'"
-                    :disabled="!appendixPicked.length"
-                    :loading="exporter.busy.value"
-                    @click="exportAppendixFunctions(appendixPicked)"
-                  />
-                  <UButton
-                    size="xs"
-                    icon="i-lucide-file-spreadsheet"
-                    label="Export all to Excel"
+                    :label="`Excel legacy (${appendixPicked.length ? `${appendixPicked.length} selected` : 'all'})`"
+                    title="The BIA workbook, in the template's layout (to fill in and upload back)"
                     :disabled="!detail.functions.length"
                     :loading="exporter.busy.value"
-                    @click="exportAppendixFunctions()"
+                    @click="exportAppendixFunctions(appendixPicked.length ? appendixPicked : undefined, true)"
                   />
                 </div>
               </div>
@@ -3637,20 +3645,6 @@ const highestCategoryTooltip = computed(() => {
                   size="sm"
                 />
               </template>
-              <template #actions-cell="{ row }">
-                <div class="flex justify-end">
-                  <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-file-spreadsheet"
-                    label="Excel"
-                    :aria-label="`Export ${row.original.name} to Excel`"
-                    :disabled="exporter.busy.value"
-                    @click="exportAppendixFunctions([row.original.seq_no])"
-                  />
-                </div>
-              </template>
             </UTable>
             <TablePagination
               v-model:page="appendixPage"
@@ -3709,6 +3703,10 @@ const highestCategoryTooltip = computed(() => {
             >
               No organisation structure file attached to this BIA.
             </p>
+            <BiancaOrgStructureHistory
+              class="mt-3"
+              :versions="detail.org_structure_versions ?? []"
+            />
           </UCard>
         </div>
       </template>

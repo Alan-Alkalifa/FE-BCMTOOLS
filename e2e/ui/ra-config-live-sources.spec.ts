@@ -158,6 +158,10 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
       return route.fulfill({ json: mediacloudStatus })
     }
     if (path.endsWith('/mediacloud') && request.method() === 'PUT') {
+      const sent = body as { enabled: boolean, collections: unknown[] }
+      if (sent.enabled && !sent.collections.length) {
+        return route.fulfill({ status: 422, json: { error: 'validation_failed', details: { collections: 'Pick at least one collection.' } } })
+      }
       mediacloudStatus = { ...mediacloudStatus, ...(body as object) }
       return route.fulfill({ json: mediacloudStatus })
     }
@@ -260,6 +264,42 @@ test('the nearby emergency places are switched on, with their radius and places 
   expect(calls.filter((call) => call.method === 'PUT').at(-1)).toEqual({
     method: 'PUT', path: '/api/admin/ra-config/nearby-emergency', body: { enabled: false, radius_km: 10, per_kind: 2 },
   })
+})
+
+test('the night read of every city\'s places has its settings, status and Read now', async ({ page }) => {
+  await mockLiveSources(page)
+  const puts: unknown[] = []
+  let reads = 0
+  const status = {
+    enabled: true, radius_km: 5, per_kind: 3, daily_limit: 1000, calls_today: 4, source: 'Geoapify', key_set: true,
+    emergency: {
+      night_enabled: true, night_credits: 1000, urgent_credits: 300, refresh_days: 30, daily_credits: 2700, credits_today: 120,
+      areas: 514, areas_read: 12, places: 340, read_at: '2026-12-09T20:30:00Z', tried_at: null, waiting_until: null, error: 'Geoapify refused the key (401).',
+    },
+    sites_places: { configured: true, read_at: null, tried_at: null, error: null },
+  }
+  await page.route(/\/api\/admin\/ra-config\/nearby-emergency/, (route) => {
+    const request = route.request()
+    if (request.url().endsWith('/read-now')) {
+      reads += 1
+      return route.fulfill({ json: status })
+    }
+    if (request.method() === 'PUT') puts.push(request.postDataJSON())
+    return route.fulfill({ json: status })
+  })
+  await page.goto('/admin/ra-config?tab=emergency-places')
+  const card = page.getByTestId('nearby-emergency-source')
+  await expect(card.getByTestId('emergency-places-status')).toContainText('12 of 514 cities read, 340 places kept. 120 of 2.700 Geoapify credits used today.', { timeout: 60_000 })
+  await expect(card.getByTestId('emergency-places-status')).toContainText('Sites corrections not read yet.')
+  await expect(card.getByTestId('emergency-places-error')).toContainText('Geoapify refused the key (401).')
+  await card.getByRole('spinbutton', { name: 'Night credits' }).fill('800')
+  await card.getByRole('switch', { name: 'Read every city\'s places at night' }).click()
+  await card.getByRole('button', { name: 'Save nearby places' }).click()
+  await expect(page.getByText('Nearby emergency places saved').first()).toBeVisible()
+  expect(puts.at(-1)).toEqual({ enabled: true, radius_km: 5, per_kind: 3, night_enabled: false, night_credits: 800, urgent_credits: 300, refresh_days: 30 })
+  await card.getByRole('button', { name: 'Read now' }).click()
+  await expect(page.getByText('Every city is due for a new read').first()).toBeVisible()
+  expect(reads).toBe(1)
 })
 
 test('without a Geoapify key the nearby places say they use the public server', async ({ page }) => {
@@ -573,7 +613,7 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   await expect(card).toContainText('A story then counts for each of Indonesia\'s 514 regencies and cities its headline names')
   await expect(page.getByTestId('mediacloud-status')).toContainText('2 incident hazards across Indonesia: 1 read up to date, 1 due (history read up to 31 Mar 2019). 48.210 stories read, 31.877 naming a regency or city, counted from 1 Jan 2016.')
   await expect(page.getByTestId('mediacloud-no-key')).toHaveCount(0)
-  await expect(card).toContainText('No collection picked: every source in Indonesian is searched.')
+  await expect(card.getByText('Pick at least one collection.', { exact: true })).toBeVisible()
 
   // Select collections…: Media Cloud's directory searched by name.
   for (const name of ['Indonesia - National', 'Indonesia - State & Local', 'Indonesia Election Study']) {
@@ -586,6 +626,17 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   await expect(picked.getByRole('link', { name: 'Indonesia - National' })).toHaveAttribute('href', 'https://search.mediacloud.org/collections/34412118')
   await picked.getByRole('button', { name: 'Remove Indonesia Election Study' }).click()
 
+  // Saved with no collection: the backend refuses and the reason shows by the collections.
+  await picked.getByRole('button', { name: 'Remove Indonesia - National' }).click()
+  await picked.getByRole('button', { name: 'Remove Indonesia - State & Local' }).click()
+  await card.getByRole('button', { name: 'Save Media Cloud settings' }).click()
+  await expect(card.getByText('Pick at least one collection.', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('Media Cloud settings saved')).toHaveCount(0)
+  for (const name of ['Indonesia - National', 'Indonesia - State & Local']) {
+    await card.getByRole('button', { name: 'Select Media Cloud collections' }).click()
+    await page.getByRole('combobox').last().fill('Indonesia')
+    await page.getByRole('option', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).click()
+  }
   await card.getByRole('spinbutton', { name: 'Read each hazard again every (days)' }).fill('7')
   await card.getByRole('spinbutton', { name: 'Read each hazard again every (days)' }).blur()
   await card.getByRole('button', { name: 'Save Media Cloud settings' }).click()
@@ -640,4 +691,19 @@ test('a link cannot choose where the redirect goes', async ({ page }) => {
   await page.goto('/admin/sites-config?tab=past-disasters&redirect=https://example.org/&to=//example.org')
   await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/admin\/ra-config\?tab=past-disasters&/, { timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Past disasters from BNPB (DIBI)' })).toBeVisible()
+})
+
+test('Media Cloud: the reason of the last HTTP error is shown as Media Cloud gave it', async ({ page }) => {
+  await mockLiveSources(page)
+  const reason = 'H16: HTTP 422 from Media Cloud: Must have at least one of \'ss\' or \'cs\' parameters'
+  await page.route(/\/api\/admin\/ra-config\/mediacloud$/, (route) => route.fulfill({ json: {
+    enabled: true, switched_on: true, configured: true, key_url: 'https://search.mediacloud.org/', every_days: 1,
+    collections: [{ id: 34412118, name: 'Indonesia - National' }], history_start: '2016-01-01', hazards: ['H16'], example_query: null,
+    history: { cities: 514, hazards: 1, complete: 0, read_until: null, due: 1, failing: 1, stories: 0, tagged: 0, held_from: null, ran_at: '2026-11-24T03:30:00Z', error: reason },
+    source: 'Media Cloud', source_url: 'https://www.mediacloud.org/',
+  } }))
+  await page.goto('/admin/ra-config?tab=past-disasters')
+  const card = page.getByTestId('mediacloud-source')
+  await expect(card.getByText('The last read had a problem')).toBeVisible({ timeout: 60_000 })
+  await expect(card).toContainText(reason)
 })

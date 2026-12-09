@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { ALL_PERMISSIONS, signIn } from '../fixtures/auth'
-import { EDITOR, HISTORY, INBOX, RENEWALS, STEP_AVERAGES, UPCOMING, allSignoffs, assessment, mockScca, mockSccaWorkflow, signoff } from '../fixtures/scca'
+import { EDITOR, HISTORY, INBOX, OVERVIEW, RENEWALS, STEP_AVERAGES, UPCOMING, allSignoffs, assessment, mockScca, mockSccaWorkflow, signoff } from '../fixtures/scca'
 
 test.setTimeout(90_000)
 
@@ -8,7 +8,21 @@ test('Monitoring shows the KPI cards, and a card opens the view it counts', asyn
   await mockScca(page)
   await page.goto('/scca/monitoring')
   await expect(page.getByRole('heading', { name: 'SCCA monitoring' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('link', { name: 'Applications assessed: 12' })).toBeVisible()
+  // Grouped like BIA: Draft, In approval, Final and In renewal, each a row of cards.
+  const draft = page.getByRole('region', { name: 'Draft', exact: true })
+  await expect(draft.getByRole('link', { name: 'Need revision: 1' })).toHaveAttribute('href', /status=need_revision/)
+  await expect(draft.getByRole('link', { name: 'In revision: 1' })).toHaveAttribute('href', /status=in_revision/)
+  await expect(draft.getByRole('link', { name: 'Waiting for submission: 2' })).toBeVisible()
+  const approval = page.getByRole('region', { name: 'In approval', exact: true })
+  await expect(approval.getByRole('link', { name: 'Escalated: 1' })).toHaveAttribute('href', /status=escalated/)
+  await expect(page.getByRole('region', { name: 'Final', exact: true }).getByRole('link', { name: 'Active: 12' })).toHaveAttribute('href', /status=final/)
+  const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
+  await expect(renewal.getByRole('link', { name: 'Due in 31–90 days: 3' })).toHaveAttribute('href', /bucket=due_90/)
+  // The sections stack in that order, and a section's cards share one row on desktop.
+  const tops = await Promise.all(['Draft', 'In approval', 'Final', 'In renewal'].map(async (name) => (await page.getByRole('region', { name, exact: true }).boundingBox())!.y))
+  expect(tops).toEqual([...tops].sort((a, b) => a - b))
+  const cardTops = await Promise.all(['Need revision: 1', 'In revision: 1', 'Waiting for submission: 2'].map(async (name) => (await draft.getByRole('link', { name }).boundingBox())!.y))
+  expect(new Set(cardTops).size).toBe(1)
   await expect(page.getByRole('img', { name: 'Applications by final category' })).toBeVisible()
   await expect(page.getByText('12 applications with a final SCCA; the most are Critical (4).')).toBeVisible()
   await expect(page.getByRole('img', { name: 'SCCAs finalised per month' })).toBeVisible()
@@ -18,7 +32,7 @@ test('Monitoring shows the KPI cards, and a card opens the view it counts', asyn
   await expect(page.getByRole('table', { name: 'SCCAs finalised per month' })).toBeVisible()
   await expect(page.getByRole('row', { name: 'Sep 2026 4' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Overdue renewals: 1' }).click()
+  await page.getByRole('link', { name: 'Overdue: 1' }).click()
   await expect(page).toHaveURL(/tab=renewals/)
   const renewals = page.getByRole('table')
   await expect(renewals.getByRole('link', { name: 'CC Omni Channel' })).toHaveAttribute('href', '/scca/monitoring/7')
@@ -28,7 +42,8 @@ test('Monitoring shows the KPI cards, and a card opens the view it counts', asyn
   await page.getByLabel('Department', { exact: true }).click()
   await page.getByRole('option', { name: 'DBCC' }).click()
   await expect(page).toHaveURL(/department=DBCC/)
-  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/scca/monitoring/renewals.xlsx?department=DBCC')
+  // Opened from the Overdue card: the export holds the same overdue rows as the list.
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/scca/monitoring/renewals.xlsx?department=DBCC&bucket=overdue')
 })
 
 test('the register lists one row per application with its history, and bottlenecks rank the waits', async ({ page }) => {
@@ -37,8 +52,9 @@ test('the register lists one row per application with its history, and bottlenec
   const table = page.getByRole('table')
   await expect(table.getByRole('link', { name: 'HR Portal' })).toBeVisible({ timeout: 60_000 })
   await expect(table.getByText('Not final yet')).toBeVisible()
-  await expect(table.getByRole('columnheader', { name: 'Directorate owner' })).toBeVisible()
-  await expect(table.getByRole('columnheader', { name: 'Owner sub-directorate' })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Directorate', exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Sub directorate', exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Department', exact: true })).toBeVisible()
   await expect(table.getByRole('columnheader', { name: 'Current approval step' })).toBeVisible()
   await expect(table.getByRole('columnheader', { name: 'Latest final SCCA date' })).toBeVisible()
   await table.getByRole('button', { name: 'SCCA history of CC Omni Channel' }).click()
@@ -325,8 +341,8 @@ test('Renewals: the Act menu and Generate annual review for the selected rows', 
   await page.goto('/scca/monitoring?tab=renewals')
   const table = page.getByRole('table')
   await expect(table.getByRole('link', { name: 'Payment Gateway' })).toBeVisible({ timeout: 60_000 })
-  for (const name of ['Application code', 'Latest final SCCA ref. no.', 'Latest final SCCA date', 'Directorate owner', 'Owner sub-directorate', 'Owner department', 'Assessor', 'Contributor', 'Renewal status', 'Renewal SCCA ref. no.', 'Current renewal step']) {
-    await expect(table.getByRole('columnheader', { name })).toBeVisible()
+  for (const name of ['Application code', 'Latest final SCCA ref. no.', 'Latest final SCCA date', 'Directorate', 'Sub directorate', 'Department', 'Assessor', 'Contributor', 'Renewal status', 'Renewal SCCA ref. no.', 'Current renewal step']) {
+    await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible()
   }
   // CC Omni Channel already has a renewal in approval: it can't be picked.
   await expect(table.getByRole('checkbox', { name: 'Select CC Omni Channel' })).toBeDisabled()
@@ -382,4 +398,57 @@ test('the BCM board sends a reminder to the selected SCCAs and says what was ski
   await expect(page.getByText('Sent 1 · skipped 1 · failed 0', { exact: true })).toBeVisible()
   const sent = calls.find((call) => call.url === '/api/scca/approvals/nudge')!
   expect(sent.body).toEqual({ assessment_ids: [1, 3] })
+})
+
+test('Monitoring filters: Any status grouped by stage, and the configuration categories', async ({ page }) => {
+  await mockScca(page)
+  await page.goto('/scca/monitoring?tab=register')
+  await expect(page.getByRole('table').getByRole('link', { name: 'HR Portal' })).toBeVisible({ timeout: 60_000 })
+  const status = page.getByRole('button', { name: 'Status', exact: true }).filter({ hasText: 'Any status' })
+  await expect(status).toBeVisible()
+  await status.click()
+  for (const name of ['Draft: All', 'Draft: Waiting for submission', 'Draft: Need revision', 'Draft: In revision', 'In approval: All', 'In approval: Escalated', 'In renewal: Overdue', 'In renewal: Due in 30 days', 'In renewal: Due in 31–90 days', 'Final: Active']) {
+    await expect(page.getByRole('option', { name, exact: true })).toBeVisible()
+  }
+  await page.getByRole('option', { name: 'Draft: Need revision', exact: true }).click()
+  await expect(page).toHaveURL(/status=need_revision/)
+  // The categories and their labels come from the active SCCA configuration.
+  await page.getByRole('button', { name: 'Category', exact: true }).filter({ hasText: 'All categories' }).click()
+  await expect(page.getByRole('option', { name: 'Other (not critical)' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // Division and Department stay.
+  await expect(page.getByLabel('Division', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Department', { exact: true })).toBeVisible()
+})
+
+test('Monitoring overview reads an older backend\'s card names instead of showing NaN', async ({ page }) => {
+  await mockScca(page)
+  await page.route('**/api/scca/monitoring/overview**', (route) => route.fulfill({
+    json: { ...OVERVIEW, cards: { applications_assessed: 12, in_approval: 4, drafts: 13, need_revision: 1, in_revision: 1, overdue_renewals: 2, due_in_90_days: 3, stuck_approvals: 1 } },
+  }))
+  await page.goto('/scca/monitoring')
+  const draft = page.getByRole('region', { name: 'Draft', exact: true })
+  await expect(draft.getByRole('link', { name: 'Waiting for submission: 11' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('link', { name: 'Escalated: 1' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Active: 12' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Overdue: 2' })).toBeVisible()
+  await expect(page.getByText('NaN')).toHaveCount(0)
+})
+
+test('every Excel export asks for the rows on screen: the filters, the column sort and the Renewals card', async ({ page }) => {
+  await mockScca(page)
+  // Renewals: the KPI card (bucket) and the sort go with the export.
+  await page.goto('/scca/monitoring?tab=renewals&bucket=overdue&sort=renewal_date&dir=desc&department=DBCC')
+  const exportLink = page.getByRole('link', { name: 'Export to Excel' })
+  await expect(exportLink).toHaveAttribute('href', /\/api\/scca\/monitoring\/renewals\.xlsx\?/, { timeout: 60_000 })
+  for (const part of ['department=DBCC', 'sort=renewal_date', 'dir=desc', 'bucket=overdue']) {
+    await expect(exportLink).toHaveAttribute('href', new RegExp(part))
+  }
+  // Register: the status filter and the sort.
+  await page.goto('/scca/monitoring?tab=register&status=need_revision&sort=scca_count&dir=asc')
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /register\.xlsx\?.*status=need_revision.*/, { timeout: 60_000 })
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /sort=scca_count&dir=asc/)
+  // Approval > My inbox: the sort.
+  await page.goto('/scca/approval?sort=working_days_waiting&dir=asc')
+  await expect(page.getByRole('link', { name: 'Export to Excel' }).first()).toHaveAttribute('href', '/api/scca/approvals/inbox.xlsx?sort=working_days_waiting&dir=asc', { timeout: 60_000 })
 })

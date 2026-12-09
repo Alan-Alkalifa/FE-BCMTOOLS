@@ -14,15 +14,25 @@ export function bcpPath(section: BcpSection, id: number) {
 }
 
 export type BcpStatus = 'draft' | 'in_approval' | 'final' | 'invalid' | 'cancelled' | 'superseded'
+/** A draft an approver returned: Need revision until it is changed, then In revision (Miro "Status Mapping BCM Modules"). */
+export type BcpRevisionState = 'need_revision' | 'in_revision'
+export type BcpStatusKey = BcpStatus | BcpRevisionState
 
-export const bcpStatus = defineStatusScale<BcpStatus>({
+export const bcpStatus = defineStatusScale<BcpStatusKey>({
   draft: { label: 'Draft', color: 'neutral', icon: 'i-lucide-file-pen' },
+  need_revision: { label: 'Need revision', color: 'error', icon: 'i-lucide-undo-2' },
+  in_revision: { label: 'In revision', color: 'warning', icon: 'i-lucide-pencil-line' },
   in_approval: { label: 'In approval', color: 'warning', icon: 'i-lucide-hourglass' },
   final: { label: 'Final', color: 'success', icon: 'i-lucide-badge-check' },
   invalid: { label: 'Invalid', color: 'error', icon: 'i-lucide-octagon-x' },
   cancelled: { label: 'Cancelled', color: 'neutral', icon: 'i-lucide-ban' },
   superseded: { label: 'Superseded', color: 'neutral', icon: 'i-lucide-archive' },
 })
+
+/** The badge of a BCP: its revision state while a returned draft, else its status (as biaStatusKey). */
+export function bcpStatusKey(item: { status: BcpStatus, revision_state?: BcpRevisionState | null }): BcpStatusKey {
+  return item.status === 'draft' && item.revision_state ? item.revision_state : item.status
+}
 
 export const bcpDirtyKey: InjectionKey<Ref<boolean>> = Symbol('bcp-dirty')
 export const bcpSavingKey: InjectionKey<Ref<boolean>> = Symbol('bcp-saving')

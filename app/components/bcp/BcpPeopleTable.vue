@@ -12,7 +12,9 @@ const props = withDefaults(defineProps<{
   label: string
   roles?: { code: string, label: string }[]
   disabled?: boolean
-}>(), { roles: undefined, disabled: false })
+  /** Only offer users holding this permission (crisis teams: `bcp.access`, as their lead signs). */
+  permission?: string
+}>(), { roles: undefined, disabled: false, permission: undefined })
 
 // Rows typed by hand (no account); the others use the picker.
 const typed = ref<boolean[]>(rows.value.map((row) => row.user_id === null && !!row.name))
@@ -102,6 +104,7 @@ function switchMode(index: number) {
                 :model-value="row.user_id"
                 :selected="selected(row)"
                 :disabled="disabled"
+                :permission="permission"
                 :aria-label="`Person ${index + 1} in ${label}`"
                 @pick="(user) => pick(row, user)"
               />

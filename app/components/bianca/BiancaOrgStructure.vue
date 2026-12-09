@@ -71,7 +71,7 @@ async function remove() {
   }
   if (!await confirm({
     title: 'Remove the organisation structure?',
-    description: 'The file is taken off this BIA. You can attach another one any time.',
+    description: 'The BIA has no organisation structure until you attach another one. The file stays in its history, for audit.',
     confirmLabel: 'Remove',
     destructive: true,
   })) return

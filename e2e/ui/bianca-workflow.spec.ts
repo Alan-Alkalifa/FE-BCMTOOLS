@@ -351,7 +351,7 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
       }
       return route.fulfill({ json: current })
     }
-    if (path === '/api/bianca/assessments/1/export') {
+    if (path === '/api/bianca/assessments/1/export' || path === '/api/bianca/assessments/1/report.xlsx') {
       return route.fulfill({
         status: 200,
         contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -917,24 +917,55 @@ test('Manage -> Edit/Submit -> Report PDF & Excel buttons work without regressio
   await setupBiancaMocks(page, makeAssessment({ status: 'in_approval', pending_role: 'group_head', can_edit: false, can_decide: true }))
   await page.goto('/bianca/report/1')
   await expect(page.getByRole('button', { name: 'Download PDF' })).toBeVisible({ timeout: 45_000 })
-  const exportAllBtn = page.getByRole('button', { name: 'Export all to Excel' })
-  const exportFnBtn = page.getByRole('button', { name: 'Export this function to Excel' })
+  const exportAllBtn = page.getByRole('button', { name: 'Export all to Excel', exact: true })
+  const exportFnBtn = page.getByRole('button', { name: 'Export this function to Excel', exact: true })
   await expect(exportAllBtn).toBeVisible()
   await expect(exportFnBtn).toBeVisible()
 
-  const exportFnReq = page.waitForRequest((req) => req.url().includes('/api/bianca/assessments/1/export?functions=1'))
+  // Excel: the report to calculate with; Excel legacy: the BIA workbook (MoM 9 Dec).
+  const exportFnReq = page.waitForRequest((req) => req.url().includes('/api/bianca/assessments/1/report.xlsx?functions=1'))
   await exportFnBtn.click()
   await exportFnReq
 
-  const exportAllReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/1/export'))
+  const exportAllReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/1/report.xlsx'))
   await exportAllBtn.click()
   await exportAllReq
+
+  const legacyFnReq = page.waitForRequest((req) => req.url().includes('/api/bianca/assessments/1/export?functions=1'))
+  await page.getByRole('button', { name: 'Export this function to Excel legacy' }).click()
+  await legacyFnReq
+
+  const legacyAllReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/1/export'))
+  await page.getByRole('button', { name: 'Export all to Excel legacy' }).click()
+  await legacyAllReq
 
   const pdfReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/1/report.pdf'))
   await page.getByRole('button', { name: 'Download PDF' }).click()
   await pdfReq
 
   expect(pageErrors).toEqual([])
+})
+
+test('an organization change shows the BIA as Invalid in Manage, read-only, with its reason', async ({ page }) => {
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  const reason = 'Organization change: Retail Banking / Digital Banking renamed on 05 Dec 2026 (SK-12/2026)'
+  const invalid = makeAssessment({ status: 'invalid', invalid_reason: reason, pending_role: null, can_edit: false })
+  invalid.signoffs = invalid.signoffs.map((step) => (step.status === 'pending' ? { ...step, status: 'closed', current: false } : step))
+  await setupBiancaMocks(page, invalid)
+
+  const listed = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/bianca/assessments')
+  await page.goto('/bianca/manage')
+  const query = new URL((await listed).url()).searchParams
+  expect(query.get('status')).toBe('draft')
+  expect(query.get('include')).toBe('invalid')
+  const row = page.getByRole('row', { name: /BIA-2026-0001/ })
+  await expect(row.getByText('Invalid', { exact: true })).toBeVisible({ timeout: 60_000 })
+
+  await page.goto('/bianca/manage/1')
+  await expect(page.getByText('Invalid after an organization change')).toBeVisible({ timeout: 45_000 })
+  // The reason has no full stop of its own; the next sentence must not run into it.
+  await expect(page.getByText(`${reason}. It stays read-only`, { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save sign off page' })).toHaveCount(0)
 })
 
 test('Business functions Table view: paste template rows, Part 1 first, duplicate and set value', async ({ page }) => {
@@ -1158,7 +1189,7 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
   expect(pageErrors).toEqual([])
 })
 
-test('Monitoring detail Appendix supports Export all and Export selected to Excel', async ({ page }) => {
+test('Monitoring detail Appendix exports to Excel and Excel legacy, all or the selected', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await signIn(page, { permissions: BIANCA_PERMISSIONS })
@@ -1166,21 +1197,25 @@ test('Monitoring detail Appendix supports Export all and Export selected to Exce
 
   await page.goto('/bianca/monitoring/4?tab=appendix')
   const appendixPanel = page.getByRole('tabpanel', { name: 'Appendix' })
-  const exportSelectedBtn = appendixPanel.getByRole('button', { name: /Export .*selected to Excel/ })
-  const exportAllBtn = appendixPanel.getByRole('button', { name: 'Export all to Excel' })
-  await expect(exportAllBtn).toBeVisible({ timeout: 45_000 })
-  await expect(exportSelectedBtn).toBeDisabled()
+  // Excel: the report to calculate with; Excel legacy: the BIA workbook (MoM 9 Dec).
+  const excelAll = appendixPanel.getByRole('button', { name: 'Excel (all)' })
+  await expect(excelAll).toBeVisible({ timeout: 45_000 })
+  await expect(appendixPanel.getByRole('button', { name: 'Excel legacy (all)' })).toBeVisible()
+
+  const allReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/4/report.xlsx'))
+  await excelAll.click()
+  await allReq
+  const legacyAllReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/4/export'))
+  await appendixPanel.getByRole('button', { name: 'Excel legacy (all)' }).click()
+  await legacyAllReq
 
   await appendixPanel.getByRole('checkbox', { name: 'Select OCTO Mobile Onboarding' }).click()
-  await expect(appendixPanel.getByRole('button', { name: 'Export 1 selected to Excel' })).toBeEnabled()
-
-  const selectedReq = page.waitForRequest((req) => req.url().includes('/api/bianca/assessments/4/export?functions=1'))
-  await appendixPanel.getByRole('button', { name: 'Export 1 selected to Excel' }).click()
+  const selectedReq = page.waitForRequest((req) => req.url().includes('/api/bianca/assessments/4/report.xlsx?functions=1'))
+  await appendixPanel.getByRole('button', { name: 'Excel (1 selected)' }).click()
   await selectedReq
-
-  const allReq = page.waitForRequest((req) => req.url().endsWith('/api/bianca/assessments/4/export'))
-  await exportAllBtn.click()
-  await allReq
+  const legacySelectedReq = page.waitForRequest((req) => req.url().includes('/api/bianca/assessments/4/export?functions=1'))
+  await appendixPanel.getByRole('button', { name: 'Excel legacy (1 selected)' }).click()
+  await legacySelectedReq
 
   expect(pageErrors).toEqual([])
 })
@@ -1790,7 +1825,8 @@ test('Monitoring detail scales cleanly to 35 business functions with pagination,
   await appendixPanel.getByRole('checkbox', { name: 'Select Business Function 01' }).click()
   await appendixPanel.getByRole('button', { name: 'Next' }).click()
   await expect(appendixPanel.getByLabel('Appendix functions pages').getByText('Showing 11–20 of 35')).toBeVisible()
-  await expect(appendixPanel.getByRole('button', { name: 'Export 1 selected to Excel' })).toBeEnabled()
+  await expect(appendixPanel.getByRole('button', { name: 'Excel (1 selected)' })).toBeEnabled()
+  await expect(appendixPanel.getByRole('button', { name: 'Excel legacy (1 selected)' })).toBeEnabled()
 
   expect(pageErrors).toEqual([])
 })

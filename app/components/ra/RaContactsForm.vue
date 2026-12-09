@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RaContact, RaLocationDetail, RaPin } from '~/composables/useRa'
-import type { RaNearbyKind, RaNearbyPlace } from '~/composables/useRaLookups'
+import type { RaEmergencyPlace, RaNearbyKind, RaNearbyPlace } from '~/composables/useRaLookups'
 
 /**
  * A building's emergency contacts: floor wardens, hospital, police and fire brigade.
@@ -8,7 +8,9 @@ import type { RaNearbyKind, RaNearbyPlace } from '~/composables/useRaLookups'
  * With a map pin, a Hospital, Police or Fire brigade without a contact starts with the nearest
  * place found near it (OpenStreetMap data), as a draft to check: nothing is saved until the
  * contacts are, and the draft isn't an unsaved change until it is edited. "Nearby places" lists
- * the others.
+ * the others, around the pin or (without one) of the building's city. A contact picked from a
+ * place shows what that place shows now: "Update from place" copies it (the contact never
+ * changes by itself) and, for a BCM Administrator, "Edit place" corrects the place itself.
  */
 
 /** `draft`: not saved here; the page collects the contacts (`collect`) and saves them with the rest. */
@@ -19,10 +21,16 @@ const props = withDefaults(defineProps<{
   pin?: RaPin | null
   /** Look up nearby places: the contacts are on screen and the user may edit them. */
   suggest?: boolean
+  /** The building's city, when it isn't the saved one (a building not saved yet). */
+  city?: { province?: string | null, city?: string | null, regencyCode?: string | null }
+  /** Shown, not changed (an RA under review). */
+  readonly?: boolean
 }>(), {
   draft: false,
   pin: undefined,
   suggest: false,
+  city: undefined,
+  readonly: false,
 })
 const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
 
@@ -43,7 +51,7 @@ interface Row {
   osm_ref: string
   /** From the nearby places and not saved yet. `untouched`: as it was put in, while nothing has
    *  changed it (null for a place the user picked). */
-  suggestion?: { distance: number, untouched: string | null }
+  suggestion?: { distance: number | null, untouched: string | null }
 }
 
 let nextKey = 0
@@ -88,9 +96,14 @@ function reset(location: RaLocationDetail) {
 // --- nearby places -----------------------------------------------------------------------------
 
 const pin = computed(() => (props.pin === undefined ? raPin(props.location) : props.pin))
+const where = computed(() => props.city ?? {
+  province: props.location.province,
+  city: props.location.city,
+  regencyCode: props.location.regency_code,
+})
 const nearby = useRaNearbyContacts({
-  locationId: () => (props.draft ? null : props.location.id),
   pin: () => pin.value,
+  city: () => where.value,
   wanted: () => props.suggest,
 })
 
@@ -98,10 +111,13 @@ function fill(row: Row, place: RaNearbyPlace) {
   Object.assign(row, { name: place.name, phone: place.phone, address: place.address, osm_ref: place.osm_ref })
 }
 
+/** The nearest first of a pin's places; a city's list has no nearest. */
+const pinned = computed(() => nearby.places.value?.area == null)
+
 /** The nearest place of each kind that has no contact, as its first row. */
 function suggestPlaces() {
   for (const kind of RA_NEARBY_KINDS) {
-    const place = nearby.places.value?.kinds[kind]?.[0]
+    const place = pinned.value ? nearby.places.value?.kinds[kind]?.[0] : undefined
     if (!place || settled.has(kind) || rows.value.some((row) => row.kind === kind)) continue
     const row = toRow({ kind })
     fill(row, place)
@@ -126,6 +142,9 @@ watch(rows, () => {
 function nearbyKind(kind: RaContactKind) {
   return RA_NEARBY_KINDS.find((value) => value === kind)
 }
+
+/** Something to look around: the pin, or at least the city. */
+const locatable = computed(() => Boolean(pin.value || where.value.city?.trim()))
 
 const nearbySlow = useDelayedLoading(() => nearby.state.value === 'loading')
 
@@ -159,9 +178,22 @@ function usePlace(place: RaNearbyPlace) {
   listOpen.value = false
 }
 
+// What the places behind the contacts show now.
+const contactPlaces = useRaContactPlaces(() => rows.value.map((row) => row.osm_ref))
+const placeOf = (row: Row) => (row.osm_ref ? contactPlaces.places.value.get(placeRef(row.osm_ref)) : undefined)
+const PLACE_FIELDS = ['name', 'phone', 'address'] as const
+/** What the place shows that the contact doesn't: a field the place has no value for stays as it is. */
+function newerFromPlace(row: Row, place: RaEmergencyPlace) {
+  return PLACE_FIELDS.filter((field) => place[field].trim() && place[field].trim() !== row[field].trim())
+}
+function updateFromPlace(row: Row, place: RaEmergencyPlace) {
+  for (const field of newerFromPlace(row, place)) row[field] = place[field].trim()
+}
+
 // Places shown or kept are credited to whoever gave them.
 const credited = computed(() => nearby.state.value === 'ready' || rows.value.some((row) => row.suggestion || row.osm_ref))
 const creditSource = computed(() => nearby.places.value?.source
+  ?? contactPlaces.source.value
   ?? (rows.value.some((row) => row.osm_ref.startsWith('geoapify:')) ? 'geoapify' : 'overpass'))
 
 // --- the contacts ------------------------------------------------------------------------------
@@ -254,7 +286,7 @@ async function save() {
 
     <!-- Why there are no suggestions, when there are none. -->
     <div
-      v-if="props.suggest && (!pin || nearby.state.value === 'off' || nearby.state.value === 'failed')"
+      v-if="props.suggest && (!locatable || nearby.state.value === 'off' || nearby.state.value === 'failed')"
       class="flex flex-wrap items-center gap-x-3 gap-y-1"
     >
       <p
@@ -265,7 +297,7 @@ async function save() {
           name="i-lucide-map-pin"
           class="size-4 shrink-0"
         />
-        <template v-if="!pin">
+        <template v-if="!locatable">
           Pin the building on the Map tab to see nearby hospitals, police and fire stations.
         </template>
         <template v-else-if="nearby.state.value === 'off'">
@@ -276,7 +308,7 @@ async function save() {
         </template>
       </p>
       <UButton
-        v-if="pin && nearby.state.value === 'failed'"
+        v-if="locatable && nearby.state.value === 'failed'"
         color="neutral"
         variant="link"
         size="sm"
@@ -304,7 +336,7 @@ async function save() {
               label="Nearby places"
               :aria-label="`Nearby places: ${group.label}`"
               :loading="nearby.state.value === 'loading'"
-              :disabled="nearby.state.value === 'loading'"
+              :disabled="readonly || nearby.state.value === 'loading'"
               @click="showNearby(nearbyKind(group.value)!)"
             />
             <UButton
@@ -312,6 +344,7 @@ async function save() {
               variant="ghost"
               icon="i-lucide-plus"
               :label="`Add ${group.single.toLowerCase()}`"
+              :disabled="readonly"
               @click="add(group.value)"
             />
           </div>
@@ -344,7 +377,10 @@ async function save() {
               icon="i-lucide-map"
               label="From the nearby places, check before saving"
             />
-            <span class="text-sm text-muted">{{ formatNumber(row.suggestion.distance, 1) }} km away</span>
+            <span
+              v-if="row.suggestion.distance != null"
+              class="text-sm text-muted"
+            >{{ formatNumber(row.suggestion.distance, 1) }} km away</span>
           </div>
           <UFormField
             :label="`${group.single} ${index + 1}`"
@@ -354,6 +390,7 @@ async function save() {
             <UInput
               v-model="row.name"
               placeholder="Name"
+              :disabled="readonly"
               class="w-full"
             />
           </UFormField>
@@ -365,6 +402,7 @@ async function save() {
             <UInput
               v-model="row.phone"
               type="tel"
+              :disabled="readonly"
               class="w-full"
             />
           </UFormField>
@@ -375,6 +413,7 @@ async function save() {
                 variant="ghost"
                 icon="i-lucide-trash-2"
                 :aria-label="`Remove ${group.single.toLowerCase()} ${index + 1}`"
+                :disabled="readonly"
                 @click="remove(row)"
               />
             </UTooltip>
@@ -387,6 +426,7 @@ async function save() {
             >
               <UInput
                 v-model="row.group_name"
+                :disabled="readonly"
                 class="w-full"
               />
             </UFormField>
@@ -397,6 +437,7 @@ async function save() {
             >
               <UInput
                 v-model="row.floor"
+                :disabled="readonly"
                 class="w-full"
               />
             </UFormField>
@@ -410,9 +451,39 @@ async function save() {
           >
             <UInput
               v-model="row.address"
+              :disabled="readonly"
               class="w-full"
             />
           </UFormField>
+          <div
+            v-if="placeOf(row) && (placeOf(row)!.status || (!readonly && newerFromPlace(row, placeOf(row)!).length))"
+            class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:col-span-3"
+            :data-testid="`place-${row.key}`"
+          >
+            <span
+              v-if="newerFromPlace(row, placeOf(row)!).length"
+              class="min-w-0 break-words"
+            >
+              <span class="font-medium text-highlighted">{{ placeOf(row)!.name }}</span>
+              <span class="text-muted"> · {{ placeOf(row)!.phone || 'No phone yet' }} · {{ placeOf(row)!.address || 'No address yet' }}</span>
+            </span>
+            <UBadge
+              v-if="placeOf(row)!.status"
+              color="warning"
+              variant="subtle"
+              :label="placeOf(row)!.status === 'closed' ? 'Closed' : 'Hidden'"
+            />
+            <UButton
+              v-if="!readonly && newerFromPlace(row, placeOf(row)!).length"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-refresh-cw"
+              label="Update from place"
+              :aria-label="`Update ${group.single.toLowerCase()} ${index + 1} from place`"
+              @click="updateFromPlace(row, placeOf(row)!)"
+            />
+          </div>
         </div>
       </div>
     </UCard>
@@ -428,6 +499,7 @@ async function save() {
       :title="listTitle"
       :places="nearby.places.value.kinds[listed] ?? []"
       :radius-km="nearby.places.value.radius_km"
+      :area="nearby.places.value.area"
       :source="creditSource"
       :added="isAdded"
       @use="usePlace"
@@ -439,6 +511,7 @@ async function save() {
     >
       <UButton
         label="Save contacts"
+        :disabled="readonly"
         loading-auto
         @click="save"
       />

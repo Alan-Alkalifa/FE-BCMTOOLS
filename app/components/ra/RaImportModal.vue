@@ -85,7 +85,7 @@ const schema = computed(() => z.object({
     // A head office building says its Sub Directorate (its region) and, when that has groups,
     // its Group.
     if (chosenKind.value === 'head_office') {
-      if (!value.sub_directorate) need('sub_directorate', fromStructure.value ? 'Choose the region.' : 'Choose the Sub Directorate.')
+      if (!value.sub_directorate) need('sub_directorate', 'Choose the Sub Directorate.')
       if (!value.org_group && groupRequired.value) need('org_group', 'Choose the group.')
       if (ambiguous.value && !value.directorate) need('directorate', 'Choose the directorate.')
     }

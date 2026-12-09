@@ -152,6 +152,8 @@ export interface BiancaSummary {
   edit_until?: string | null
   window_phase?: 'open' | 'grace' | 'closed' | null
   status: BiancaStatus
+  /** Why the BIA is invalid: the organization change that ended its unit (newer backends). */
+  invalid_reason?: string | null
   pending_role: string | null
   in_revision: boolean
   input_method: 'web' | 'excel'
@@ -217,6 +219,8 @@ export interface BiancaAssessment extends Omit<BiancaSummary, 'functions'>, Bian
   window?: BiancaWindowState | null
   /** The Group's organisation structure, attached on the RA Questionnaire. */
   org_structure: BiancaAttachment | null
+  /** Every organisation structure it had, newest first (replaced and removed ones are kept). */
+  org_structure_versions?: BiancaOrgStructureVersion[]
   can_delete: boolean
 }
 
@@ -252,7 +256,7 @@ export interface BiancaLookups {
   staff_grades: Record<string, string>
   scores: number[]
   max_functions: number
-  /** The rows a function has in Part 2a / Pt2b of the Excel template (the rest go to its "More" sheets). */
+  /** The rows a function has in Part 2a / Pt2b of the Excel template (an export adds rows for the rest). */
   it_slots: number
   dependency_slots: number
   /** How many the web takes a function (MoM 7 Dec). */
@@ -286,6 +290,8 @@ export interface BiancaPage<T> { items: T[], page: number, per_page: number, tot
 export interface BiancaListQuery {
   q?: string
   status?: BiancaStatus
+  /** With `status: 'draft'`: the invalid BIAs too (Manage). Older backends ignore it. */
+  include?: 'invalid'
   mine?: '1'
   /** Manage: your drafts and your Group's. */
   scope?: 'manage'
@@ -304,6 +310,13 @@ export interface BiancaOrg {
   directorate: string | undefined
   sub_directorate: string | undefined
   org_group: string | undefined
+}
+
+/** One BIA a Group a period: the BIA the Group already has this period (GET /api/bianca/org-period). */
+export interface BiancaOrgPeriod {
+  period: string
+  taken: { id: number, ref_no: string | null, status: BiancaStatus } | null
+  message: string | null
 }
 
 export interface BiancaOrgOptions {
@@ -412,6 +425,25 @@ function upload(file: File) {
 const BASE = '/api/bianca/assessments'
 
 /** A file kept with a BIA. */
+/** One organisation structure a BIA had (MoM 9 Dec: kept for audit). */
+export interface BiancaOrgStructureVersion {
+  id: number
+  version: number
+  filename: string
+  content_type: string
+  size: number
+  sha256: string
+  uploaded_by: string | null
+  uploaded_at: string | null
+  current: boolean
+  /** Why it stopped being the current one. */
+  superseded: 'replaced' | 'removed' | null
+  superseded_by: string | null
+  superseded_at: string | null
+  /** Downloads this version. */
+  url: string
+}
+
 export interface BiancaAttachment {
   id: number
   filename: string
@@ -443,6 +475,9 @@ export const biancaApi = {
     query: { directorate: directorate || undefined, sub_directorate: subDirectorate || undefined },
   }),
   orgUnit: (org: BiancaOrg) => $fetch<{ description: string | null }>('/api/bianca/org-unit', { query: { ...org } }),
+  orgPeriod: (org: BiancaOrg, assessmentId?: number) => $fetch<BiancaOrgPeriod>('/api/bianca/org-period', {
+    query: { ...org, assessment_id: assessmentId },
+  }),
   mainLocation: (org: BiancaOrg) => $fetch<BiancaMainLocation>('/api/bianca/main-location', { query: { ...org } }),
   people: (q: string, orgGroup?: string) => $fetch<{ items: BiancaPerson[] }>('/api/bianca/people', {
     query: { q: q || undefined, org_group: orgGroup || undefined },
@@ -564,9 +599,16 @@ export function useBiancaDownload() {
 }
 
 /** Export a BIA to the BIA workbook (all its functions, or those numbered, 1-based). */
+/** "Excel legacy": the BIA workbook (the template's layout, to fill in and upload back). */
 export function useBiancaExport() {
   const { busy, download } = useBiancaDownload()
-  return { busy, run: (id: number, functions?: number[]) => download(biancaExportUrl(id, functions), `BIA-${id}.xlsx`, 'Excel file downloaded') }
+  return { busy, run: (id: number, functions?: number[]) => download(biancaExportUrl(id, functions), `BIA-${id}.xlsx`, 'Excel legacy downloaded') }
+}
+
+/** "Excel": the BIA as a report to calculate with (tables, key figures, charts). */
+export function useBiancaReportExcel() {
+  const { busy, download } = useBiancaDownload()
+  return { busy, run: (id: number, functions?: number[]) => download(biancaReportExcelUrl(id, functions), `BIA-${id}_report.xlsx`, 'Excel report downloaded') }
 }
 
 /** The whole BIA as a PDF report. */

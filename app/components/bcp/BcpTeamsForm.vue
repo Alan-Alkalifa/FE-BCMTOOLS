@@ -26,8 +26,8 @@ function hint(team: 'imt' | 'rtf') {
     .join(', ')
 }
 const TEAMS = [
-  { key: 'imt', title: 'Appendix 1 · Incident Management Team (IMT)' },
-  { key: 'rtf', title: 'Appendix 2 · Recovery Task Force (RTF)' },
+  { key: 'imt', title: 'Incident Management Team (IMT)', part: 'Appendix 1' },
+  { key: 'rtf', title: 'Recovery Task Force (RTF)', part: 'Appendix 2' },
 ] as const
 </script>
 
@@ -54,8 +54,9 @@ const TEAMS = [
         <h2 class="font-semibold text-highlighted">
           {{ team.title }}
         </h2>
+        <BcpTemplateRef :part="team.part" />
         <p class="mt-1 text-sm text-muted">
-          Required: {{ hint(team.key) || '—' }}. The lead signs the Proposal for Approval, so pick them from Users.
+          Required: {{ hint(team.key) || '—' }}. The lead signs the Proposal for Approval, so pick them from Users. The list shows only users with BCP access.
         </p>
       </template>
       <BcpPeopleTable
@@ -63,13 +64,15 @@ const TEAMS = [
         :label="team.title"
         :roles="roles(team.key)"
         :disabled="!plan.permissions.can_edit"
+        permission="bcp.access"
       />
     </UCard>
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          Appendix 5 · Escalation
+          Escalation
         </h2>
+        <BcpTemplateRef part="Appendix 5" />
         <p class="mt-1 text-sm text-muted">
           Crisis Management Team and CMT Secretary come from BCP configuration.
         </p>

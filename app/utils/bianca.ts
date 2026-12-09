@@ -1,7 +1,10 @@
 import { defineStatusScale } from '~/utils/status'
 
-/** BIA statuses, as the backend names them (the same as SCCA). */
-export type BiancaStatus = 'draft' | 'in_approval' | 'final'
+/**
+ * BIA statuses, as the backend names them (the same as SCCA). `invalid`: a running BIA whose unit
+ * was renamed, moved or closed in the organization structure (D19); read-only.
+ */
+export type BiancaStatus = 'draft' | 'in_approval' | 'final' | 'invalid'
 export type BiancaStatusKey = BiancaStatus | 'in_revision'
 
 export const biancaStatus = defineStatusScale<BiancaStatusKey>({
@@ -9,6 +12,7 @@ export const biancaStatus = defineStatusScale<BiancaStatusKey>({
   in_revision: { label: 'In revision', color: 'error', icon: 'i-lucide-undo-2' },
   in_approval: { label: 'In approval', color: 'warning', icon: 'i-lucide-hourglass' },
   final: { label: 'Final', color: 'success', icon: 'i-lucide-badge-check' },
+  invalid: { label: 'Invalid', color: 'error', icon: 'i-lucide-octagon-x' },
 })
 
 export function biancaStatusKey(item: { status: BiancaStatus, in_revision?: boolean | null } | null | undefined): BiancaStatusKey | undefined {
@@ -33,11 +37,18 @@ export function biancaReportPath(id: number, fn?: number) {
   return fn ? `/bianca/report/${id}?fn=${fn}` : `/bianca/report/${id}`
 }
 
-/** The BIA written into the BIA workbook: all its functions, or those numbered (1-based). */
+/** "Excel legacy": the BIA written into the BIA workbook, all its functions or those numbered (1-based). */
 export function biancaExportUrl(id: number, functions?: number[]) {
   return functions?.length
     ? `/api/bianca/assessments/${id}/export?functions=${functions.join(',')}`
     : `/api/bianca/assessments/${id}/export`
+}
+
+/** "Excel": the BIA as a report to calculate with (tables, figures, charts; MoM 9 Dec). */
+export function biancaReportExcelUrl(id: number, functions?: number[]) {
+  return functions?.length
+    ? `/api/bianca/assessments/${id}/report.xlsx?functions=${functions.join(',')}`
+    : `/api/bianca/assessments/${id}/report.xlsx`
 }
 
 /** Plain IDR with thousands separators (the cumulative loss cells). */

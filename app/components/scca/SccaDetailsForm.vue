@@ -29,7 +29,14 @@ const windowInfo = useSccaWindows()
 function reasonWindow(code: string | null | undefined) {
   return code ? windowInfo.data.value?.reasons.find((row) => row.code === code) : undefined
 }
-const reasonItems = computed(() => baseReasonItems.value.map((item) => ({ ...item, description: windowReasonText(reasonWindow(item.value)) })))
+function windowText(code: string | null | undefined) {
+  const info = reasonWindow(code)
+  if (!info || info.availability !== 'windows') return undefined
+  if (info.open && info.window) return `Window open until ${formatDate(info.window.ends_on)}`
+  if (info.next_window) return `Closed · next window opens ${formatDate(info.next_window.starts_on)}`
+  return 'Closed · no window planned'
+}
+const reasonItems = computed(() => baseReasonItems.value.map((item) => ({ ...item, description: windowText(item.value) })))
 const deploymentItems = computed(() => sccaListOptions(config.value, 'deployment_model', props.assessment?.deployment_model))
 const dayItems = computed(() => sccaListOptions(config.value, 'business_days', props.assessment?.business_days))
 const hourItems = computed(() => sccaListOptions(config.value, 'business_hours', props.assessment?.business_hours))
@@ -71,7 +78,6 @@ const schema = z.object({
   customer_facing: z.enum(['yes', 'no'], 'Select whether the application is customer facing.'),
   business_days: z.string('Select the business days.').min(1, 'Select the business days.'),
   business_hours: z.string('Select the business hours.').min(1, 'Select the business hours.'),
-  planned_go_live: z.string().nullable().optional(),
 }).superRefine((value, context) => {
   if (looksUp(value.assessment_reason)) {
     if (!value.application_id) {
@@ -131,7 +137,6 @@ function fromAssessment(assessment?: SccaAssessment): State {
     customer_facing: assessment?.customer_facing == null ? undefined as unknown as State['customer_facing'] : assessment.customer_facing ? 'yes' : 'no',
     business_days: (assessment?.business_days ?? undefined) as State['business_days'],
     business_hours: (assessment?.business_hours ?? undefined) as State['business_hours'],
-    planned_go_live: assessment?.planned_go_live ?? null,
   }
 }
 
@@ -261,20 +266,28 @@ const assessmentDate = computed({
   },
 })
 
-/** New application: the planned go-live date (required to submit, not in the past). */
-const isNew = computed(() => !!state.assessment_reason && sccaReasonIsNew(config.value, state.assessment_reason))
-const goLive = computed({
-  get: () => state.planned_go_live ? parseDate(state.planned_go_live) : undefined,
-  set: (value: CalendarDate | null | undefined) => {
-    state.planned_go_live = value ? value.toString() : null
-  },
-})
-const goLivePassed = computed(() => !!state.planned_go_live && state.planned_go_live < sccaTodayIso())
-
 /** The picked reason's window, when it is Windows only (new SCCA or a changed reason). */
-const reasonNote = computed(() => (props.assessment?.assessment_reason === state.assessment_reason
-  ? null
-  : windowReasonNote(reasonWindow(state.assessment_reason), 'application')))
+const reasonNote = computed(() => {
+  if (props.assessment?.assessment_reason === state.assessment_reason) return null
+  const info = reasonWindow(state.assessment_reason)
+  if (!info || info.availability !== 'windows') return null
+  if (info.open && info.window) {
+    return {
+      color: 'info' as const,
+      title: `${info.label} is open in the window ${info.window.name} until ${formatDate(info.window.ends_on)}.`,
+      description: info.window.grace_days
+        ? `Drafts started now can be changed and submitted until ${formatDate(info.window.grace_ends_on)}. Approval can finish later.`
+        : `Drafts started now can be changed and submitted until ${formatDate(info.window.ends_on)}. Approval can finish later.`,
+    }
+  }
+  return {
+    color: 'warning' as const,
+    title: `${info.label} can only be started in an assessment window.`,
+    description: (info.next_window
+      ? `The next window opens on ${formatDate(info.next_window.starts_on)} and closes on ${formatDate(info.next_window.ends_on)}.`
+      : 'No window is planned.') + ' Saving works only if BCM Admin granted a window exception for this application.',
+  }
+})
 
 const dueDate = computed({
   get: () => state.due_date ? parseDate(state.due_date) : undefined,
@@ -314,7 +327,6 @@ function payload() {
     customer_facing: state.customer_facing === 'yes',
     business_days: state.business_days,
     business_hours: state.business_hours,
-    planned_go_live: isNew.value ? state.planned_go_live ?? null : null,
   })
 }
 
@@ -406,7 +418,7 @@ async function onSubmit() {
           class="mt-4"
           :color="reasonNote.color"
           variant="subtle"
-          :icon="reasonNote.icon"
+          :icon="reasonNote.color === 'warning' ? 'i-lucide-calendar-x' : 'i-lucide-calendar-clock'"
           :title="reasonNote.title"
           :description="reasonNote.description"
         />
@@ -601,15 +613,6 @@ async function onSubmit() {
           >
             Renewal due {{ formatDate(standardDue) }}, {{ period }} after this assessment.
           </p>
-          <UFormField
-            v-if="isNew"
-            label="Planned go-live date"
-            name="planned_go_live"
-            :error="goLivePassed ? 'This date has passed. Enter the new go-live date before submitting.' : undefined"
-            help="Required to submit. Update it when the go-live moves."
-          >
-            <DatePicker v-model="goLive" />
-          </UFormField>
           <UFormField
             class="sm:col-span-2"
             label="Description"

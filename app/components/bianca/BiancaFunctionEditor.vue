@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BiancaItDependency, BiancaLookups, BiancaPreview, BiancaFunction } from '~/composables/useBianca'
 import type { BiancaListKey } from '~/composables/useBiancaConfigAdmin'
-import { BIANCA_PARTS, biancaPartInfo, type BiancaPart } from '~/utils/biancaParts'
+import { BIANCA_PARTS, type BiancaPart } from '~/utils/biancaParts'
 
 /**
  * One business function across the workbook's parts: 1 impact, 2a IT dependency, 2b non-IT
@@ -26,11 +26,8 @@ type Mode = 'master' | 'other' | 'na'
 
 /** The part shown, picked in the function list of the form (BiancaForm). */
 const part = defineModel<BiancaPart>('part', { default: 'p1' })
-const info = computed(() => biancaPartInfo(part.value))
 /** The guidance texts, as BIA configuration › Guides sets them (or their defaults). */
 const t = useBiancaText()
-const partObjective = computed(() => t(`part_${part.value}_objective`))
-const partNotes = computed(() => t(`part_${part.value}_notes`).split('\n').map((line) => line.trim()).filter(Boolean))
 const partIndex = computed(() => BIANCA_PARTS.findIndex((item) => item.value === part.value))
 const previousPart = computed(() => BIANCA_PARTS[partIndex.value - 1] ?? null)
 const nextPart = computed(() => BIANCA_PARTS[partIndex.value + 1] ?? null)
@@ -185,7 +182,8 @@ function sideRows(side: Side) {
 }
 /**
  * As many IT systems and upstreams / downstreams as the function has, up to the web's limit
- * (MoM 7 Dec): the Excel template keeps four rows a function, the rest in its "More" sheets.
+ * (MoM 7 Dec): the Excel template has four rows a function, and the export adds rows to a
+ * function's block for the rest (MoM 8 Dec).
  */
 const maxIt = computed(() => props.lookups.max_it_systems ?? 50)
 const maxDeps = computed(() => props.lookups.max_dependency_rows ?? 50)
@@ -255,9 +253,6 @@ function listChoices(key: BiancaListKey, items: readonly string[], current?: str
   return withCurrent(items, current).map((value) => ({ value, label: metadata.get(value) || value }))
 }
 
-/** The parts whose sheet has a REFERENCE box at the bottom (Part 4's has none). */
-const hasReference = (value: string): value is 'p1' | 'p2a' | 'p2b' | 'p3' => ['p1', 'p2a', 'p2b', 'p3'].includes(value)
-
 /** The parts can be filled once the function has a name (typed in Part 1). */
 const named = computed(() => !!fn.value.name?.trim())
 const off = computed(() => props.disabled || !named.value)
@@ -292,66 +287,13 @@ const carried = computed(() => {
 <template>
   <div class="@container space-y-4">
     <!-- The sheet's heading in the workbook: title, objective and the instructions -->
-    <div class="space-y-2 rounded-md border border-default bg-elevated/40 p-3">
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <div class="min-w-0">
-          <p class="text-xs font-medium text-muted">
-            Part {{ partIndex + 1 }} of {{ BIANCA_PARTS.length }}
-          </p>
-          <h3 class="text-sm font-semibold">
-            {{ info.title }}
-          </h3>
-        </div>
-        <!-- Open, the guidance panel closes from its own button -->
-        <UPopover
-          v-if="hasReference(part) && !referenceOpen"
-          v-model:open="hint"
-          :content="{ side: 'bottom', align: 'end', sideOffset: 4, onOpenAutoFocus: (event: Event) => event.preventDefault() }"
-          arrow
-        >
-          <UButton
-            color="neutral"
-            variant="link"
-            icon="i-lucide-book-open"
-            label="Show Guidance"
-            class="px-0"
-            @click="hint = false; emit('toggle-reference')"
-          />
-          <template #content>
-            <div class="max-w-60 space-y-2 p-3 text-xs">
-              <div class="flex items-start gap-2">
-                <UIcon
-                  name="i-lucide-info"
-                  class="mt-px size-4 shrink-0 text-primary"
-                />
-                <p>You can see the details here: the workbook's guidance for this part.</p>
-              </div>
-              <div class="flex justify-end">
-                <UButton
-                  size="xs"
-                  label="Got it!"
-                  @click="emit('quiet-hint')"
-                />
-              </div>
-            </div>
-          </template>
-        </UPopover>
-      </div>
-      <p class="text-sm">
-        <span class="font-medium">Objective:</span> {{ partObjective }}
-      </p>
-      <ul
-        v-if="partNotes.length"
-        class="list-disc space-y-0.5 ps-5 text-sm text-muted"
-      >
-        <li
-          v-for="line in partNotes"
-          :key="line"
-        >
-          {{ line }}
-        </li>
-      </ul>
-    </div>
+    <BiancaPartHeading
+      v-model:hint="hint"
+      :part="part"
+      :reference-open="referenceOpen"
+      @toggle-reference="emit('toggle-reference')"
+      @quiet-hint="emit('quiet-hint')"
+    />
 
     <!-- The name: typed once, in Part 1; the other parts show it, read only, with what the
          workbook's sheet carries over from the earlier parts (its formula columns) -->

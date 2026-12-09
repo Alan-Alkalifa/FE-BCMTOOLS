@@ -613,7 +613,7 @@ const circles = computed(() => [
 
 const line = computed<[RaPin, RaPin] | null>(() => (from.value && to.value ? [pinOf(from.value), pinOf(to.value)] : null))
 
-/** The crisis types the user may declare (`sites.disaster.declare`, `sites.incident.declare`), in `order`. */
+/** The event types the user may declare (`sites.disaster.declare`, `sites.incident.declare`), in `order`. */
 function declareTypes(order: RaCrisisType[]) {
   const allowed = data.value?.declare_types ?? order
   return order.filter((type) => allowed.includes(type))
