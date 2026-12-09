@@ -1,19 +1,28 @@
 <script setup lang="ts">
 import type { TableColumn, DropdownMenuItem } from '@nuxt/ui'
-import type { BcpEligible, BcpListQuery, BcpPlanSummary } from '~/composables/useBcp'
+import type { BcpEligible, BcpListQuery, BcpPlan, BcpPlanSummary } from '~/composables/useBcp'
 
 /**
- * BCP › Manage, as SCCA Manage: the BCPs of the Groups the user coordinates (drafts, and until BCP
- * Monitor exists also those in approval or invalid, read-only, D49). Above them, the
- * Groups whose latest final BIA has a business critical function and no BCP yet (as the
- * production BIANCA's "Waiting For Submission Task"), each with Create BCP.
+ * BCP › Manage, as SCCA Manage: the BCPs of the Groups the user coordinates (drafts, and those in
+ * approval, final or invalid to read, D49). Above them, Waiting to start: the Groups whose latest
+ * final BIA has a business critical function and no BCP yet (as the production BIANCA's "Waiting
+ * For Submission Task"). A BCP only starts from a final BIA (template ver.23 Bab 4, Lampiran 14),
+ * so Create BCP there is the only way to make one; a final BCP is renewed from its row (7 Dec 2026).
  */
 definePageMeta({ permission: 'bcp.access' })
 
 const { can } = useAuth()
+// BCM Admin (bcp.manage_all) starts and edits any Group's BCP, beside its coordinator.
+const managesAll = computed(() => can('bcp.manage_all'))
+const canCreate = computed(() => can('bcp.create', 'bcp.manage_all'))
+const pageDescription = computed(() => [
+  managesAll.value ? 'Every Group\'s BCP' : 'The BCPs of the Groups you coordinate',
+  ': start one from Waiting to start, fill in its tabs following the steps shown in it, then submit it for approval. A final BCP stays here and is renewed from its row.',
+].join(''))
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const confirm = useConfirm()
 const perPage = useRowsPerPage()
 const { query: sortQuery, header: sortable } = useTableSort(['updated_at'])
 
@@ -101,7 +110,17 @@ const columns: TableColumn<BcpPlanSummary>[] = [
   { id: 'actions', header: '' },
 ]
 function rowActions(row: BcpPlanSummary): DropdownMenuItem[] {
-  return [{ label: 'Open', icon: 'i-lucide-folder-open', to: bcpPath('manage', row.id) }]
+  const items: DropdownMenuItem[] = [{ label: 'Open', icon: 'i-lucide-folder-open', to: bcpPath('manage', row.id) }]
+  if (row.renewal) {
+    items.push({ label: `Open renewal ${row.renewal.ref_no}`, icon: 'i-lucide-file-clock', to: bcpPath('manage', row.renewal.id) })
+  }
+  if (row.can_renew) {
+    items.push({ label: 'Start renewal', icon: 'i-lucide-refresh-ccw', disabled: busy.value !== null, onSelect: () => renew(row) })
+  }
+  if (row.can_discard) {
+    items.push({ label: 'Discard renewal', icon: 'i-lucide-trash-2', color: 'error', disabled: busy.value !== null, onSelect: () => discard(row) })
+  }
+  return items
 }
 function openRow(_event: Event, row: { original: BcpPlanSummary }) {
   navigateTo(bcpPath('manage', row.original.id))
@@ -109,6 +128,12 @@ function openRow(_event: Event, row: { original: BcpPlanSummary }) {
 
 const creating = ref<number | null>(null)
 async function create(item: BcpEligible) {
+  const ok = await confirm({
+    title: `Create the BCP of ${item.org_group || 'this Group'}?`,
+    description: `It starts from ${item.bia_ref_no || 'the Group\'s final BIA'}, final on ${formatDate(item.finalised_at) || '—'}, with ${item.critical} business critical function${item.critical === 1 ? '' : 's'} of ${item.functions}. You can sync it later if a newer BIA becomes final.`,
+    confirmLabel: 'Create BCP',
+  })
+  if (!ok) return
   creating.value = item.bia_id
   try {
     const plan = await bcpApi.create(item.bia_id)
@@ -121,27 +146,62 @@ async function create(item: BcpEligible) {
     creating.value = null
   }
 }
+
+/** The BCP whose renewal is being started or discarded. */
+const busy = ref<number | null>(null)
+async function latestRevision(row: BcpPlanSummary): Promise<number> {
+  return row.revision ?? (await $fetch<BcpPlan>(`/api/bcp/plans/${row.id}`)).revision
+}
+async function renew(row: BcpPlanSummary) {
+  const ok = await confirm({
+    title: `Start the renewal of ${row.ref_no}?`,
+    description: `A new draft BCP, version ${row.doc_version + 1}.0, is made with a copy of everything in ${row.ref_no}. ${row.ref_no} stays in force until the renewal is final.`,
+    confirmLabel: 'Start renewal',
+  })
+  if (!ok) return
+  busy.value = row.id
+  try {
+    const plan = await bcpApi.renew(row.id, await latestRevision(row))
+    toast.add({ title: `${plan.ref_no} started`, description: `The renewal of ${row.ref_no}. Update what changed, write the summary of changes, then submit it.`, color: 'success', icon: 'i-lucide-circle-check' })
+    await navigateTo(bcpPath('manage', plan.id))
+  } catch (failure) {
+    toast.add({ title: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert', duration: 10000 })
+    void refresh()
+  } finally {
+    busy.value = null
+  }
+}
+async function discard(row: BcpPlanSummary) {
+  const ok = await confirm({
+    title: `Discard the renewal ${row.ref_no}?`,
+    description: `What was changed in it is not kept for a next renewal. ${row.renewal_of?.ref_no ?? 'The final BCP'} stays in force.`,
+    confirmLabel: 'Discard renewal',
+    destructive: true,
+  })
+  if (!ok) return
+  busy.value = row.id
+  try {
+    await bcpApi.discardRenewal(row.id, await latestRevision(row))
+    toast.add({ title: `${row.ref_no} discarded`, color: 'success', icon: 'i-lucide-circle-check' })
+  } catch (failure) {
+    toast.add({ title: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert', duration: 10000 })
+  } finally {
+    busy.value = null
+    void refresh()
+  }
+}
 </script>
 
 <template>
   <AppPage
     title="Manage BCPs"
     icon="i-lucide-list-checks"
-    description="The BCPs of the Groups you coordinate: drafts to fill in, and those in approval or invalid to read. Groups with a final BIA that still need a BCP are listed first."
+    :description="pageDescription"
     :crumbs="[{ label: 'BCP' }, { label: 'Manage' }]"
   >
-    <template #actions>
-      <UButton
-        v-if="can('bcp.create')"
-        to="/bcp/manage/new"
-        icon="i-lucide-plus"
-        label="New BCP"
-      />
-    </template>
-
     <div class="space-y-6">
       <UCard
-        v-if="eligible.data.value?.items.length"
+        v-if="canCreate"
         :ui="{ body: 'p-0 sm:p-0' }"
       >
         <template #header>
@@ -149,10 +209,30 @@ async function create(item: BcpEligible) {
             Waiting to start
           </h2>
           <p class="mt-1 text-sm text-muted">
-            Groups you coordinate whose latest final BIA has a business critical function and no BCP yet.
+            {{ managesAll ? 'Groups' : 'Groups you coordinate' }} whose latest final BIA has a business critical function and no BCP yet.
           </p>
         </template>
-        <div class="overflow-x-auto">
+        <p
+          v-if="eligible.status.value === 'pending' && !eligible.data.value"
+          class="px-4 py-6 text-sm text-muted"
+        >
+          Loading the Groups waiting to start…
+        </p>
+        <div
+          v-else-if="!eligible.data.value?.items.length"
+          class="px-4 py-6 text-sm text-muted"
+        >
+          <p class="font-medium text-highlighted">
+            No Group is waiting to start a BCP.
+          </p>
+          <p class="mt-1">
+            A Group shows here once its BIA is final with a business critical function and it has no BCP yet. A Group with a final BCP renews it from its row below.
+          </p>
+        </div>
+        <div
+          v-else
+          class="overflow-x-auto"
+        >
           <table class="w-full min-w-[48rem] text-sm">
             <caption class="sr-only">
               Groups waiting to start their BCP
@@ -198,7 +278,6 @@ async function create(item: BcpEligible) {
                 </td>
                 <td class="px-4 py-2 text-right">
                   <UButton
-                    v-if="can('bcp.create')"
                     size="sm"
                     color="neutral"
                     variant="outline"
@@ -329,8 +408,24 @@ async function create(item: BcpEligible) {
             <div class="flex flex-wrap items-center gap-1">
               <StatusBadge
                 :scale="bcpStatus"
-                :value="row.original.status"
+                :value="bcpStatusKey(row.original)"
                 size="sm"
+              />
+              <UBadge
+                v-if="row.original.renewal_of"
+                color="info"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-refresh-ccw"
+                :label="`Renews ${row.original.renewal_of.ref_no}`"
+              />
+              <UBadge
+                v-if="row.original.renewal"
+                color="info"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-file-clock"
+                label="Being renewed"
               />
               <UBadge
                 v-if="row.original.no_longer_required"
@@ -377,7 +472,7 @@ async function create(item: BcpEligible) {
           <template #next_step-cell="{ row }">
             <span
               class="text-sm"
-              :class="row.original.needs_sync ? 'text-warning' : 'text-muted'"
+              :class="row.original.needs_sync || row.original.revision_state ? 'text-warning' : 'text-muted'"
             >{{ row.original.next_step }}</span>
           </template>
           <template #updated_at-cell="{ row }">
@@ -392,7 +487,7 @@ async function create(item: BcpEligible) {
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-ellipsis-vertical"
-                :aria-label="`Actions for ${row.original.name}`"
+                :aria-label="`Actions for ${row.original.ref_no} (${row.original.name})`"
                 @click.stop
               />
             </UDropdownMenu>
@@ -404,15 +499,8 @@ async function create(item: BcpEligible) {
           class="py-10 text-center"
         >
           <p class="text-sm text-muted">
-            {{ filtered ? 'No BCPs match these filters.' : 'You have no BCPs yet. Create one from your Group\'s final BIA.' }}
+            {{ filtered ? 'No BCPs match these filters.' : canCreate ? 'You have no BCPs yet. Start one from Waiting to start above.' : 'You have no BCPs yet.' }}
           </p>
-          <UButton
-            v-if="can('bcp.create') && !filtered"
-            class="mt-3"
-            to="/bcp/manage/new"
-            icon="i-lucide-plus"
-            label="New BCP"
-          />
         </div>
 
         <TablePagination

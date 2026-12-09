@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { BcpImagePurpose, BcpPlan } from '~/composables/useBcp'
 
-/** One lampiran image (Lampiran 8-10, 15): PNG or JPEG up to 5 MB, saved at once. */
-const props = withDefaults(defineProps<{ plan: BcpPlan, purpose: BcpImagePurpose, label: string, required?: boolean }>(), { required: false })
+/** One lampiran image (Lampiran 8-10, 15): PNG or JPEG up to 5 MB, saved at once. `part` is where
+ * it sits in the template, shown under the label. */
+const props = withDefaults(defineProps<{ plan: BcpPlan, purpose: BcpImagePurpose, label: string, part?: string, required?: boolean }>(), { part: undefined, required: false })
 const emit = defineEmits<{ changed: [plan: BcpPlan] }>()
 const confirm = useConfirm()
 const toast = useToast()
@@ -51,6 +52,11 @@ async function remove() {
         aria-hidden="true"
       > *</span>
     </p>
+    <BcpTemplateRef
+      v-if="part"
+      :part="part"
+      class="mt-0"
+    />
     <input
       ref="input"
       type="file"

@@ -141,6 +141,7 @@ function move(index: number, by: number) {
                   :key="`${step.code}-${step.bcm_role ?? 'all'}`"
                   :model-value="step.user_id ?? null"
                   :endpoint="bcpSignerEndpoint(step.bcm_role)"
+                  permission="bcp.access"
                   :selected="selectedSigner(step.user_id)"
                   :disabled="!version.can.edit"
                   :aria-label="`User who signs step ${index + 1}`"

@@ -19,6 +19,7 @@ The backend (Flask API, ID-and-password sign-in, roles and menus, SMTP email, My
 - [SCCA](#scca)
 - [RA](#ra)
 - [Location](#location)
+- [BIA, BCP and Organization structure](#bia-bcp-and-organization-structure)
 - [Task Management](#task-management)
 - [Testing](#testing)
 - [Docker images and nginx](#docker-images-and-nginx)
@@ -503,6 +504,29 @@ All maps use `RaMap.vue`, a thin wrapper around [Leaflet](https://leafletjs.com)
 **Weather warning areas.** Clicking a BMKG warning's area on the map selects it (`?warning=`), opens the Weather warnings tab on the active list and scrolls to that warning (`[data-warning]`, marked `aria-current`), as an earthquake's marker scrolls to the earthquake.
 
 **Map legend** (`RaMapLegend.vue`). One row per kind, its heading on the left (stacked on a phone): Places, Status (with what a faded marker means), Events (disasters, earthquakes, weather warnings), the residual risk colours and Air quality, WAQI (the six US AQI bands with their ranges, and the dashed ring). A map lists only the rows it can draw.
+
+## BIA, BCP and Organization structure
+
+A BIA (namespace `bianca`) rates each Group's business functions; a Group whose final BIA has a
+business critical function needs a BCP; both use the units of the Organization structure. The
+pages call `/api/bianca/*`, `/api/bcp/*` and `/api/masterdata/*`. Step-by-step guides, diagrams and
+known gaps are in the shared `docs/dev-plan/modul/` folder of the BCM Tools workspace (Indonesian; not in
+this repository).
+
+| Page | Permission | What it does |
+|---|---|---|
+| `/bianca/manage`, `/bianca/manage/new`, `/bianca/manage/{id}` | `bianca.access` (new: `bianca.create`) | Write a BIA on the web or upload the workbook; Submit for approval; Start renewal on a final BIA (`components/bianca/BiancaForm.vue`, `composables/useBianca.ts`, `useBiaWorkflow.ts`) |
+| `/bianca/approval`, `/bianca/approval/{id}` | `bianca.access` | **My inbox**, **My history**, **BCM board** (`bianca.approval.manage`: remind, reassign, approve on behalf) (`components/bianca/BiancaApprovalPage.vue`) |
+| `/bianca/email-action` | public | Approve or return a BIA from the signer's email link (checked first, decided on the page) |
+| `/bianca/monitoring`, `/bianca/monitoring/directorate`, `/bianca/monitoring/{id}`, `/bianca/report/{id}` | `bianca.access` (data scoped by `bianca.view_all` / `bianca.monitor`) | Overview, Renewals, List, Approval; per directorate; a read-only BIA; the printable report |
+| `/bcp/manage`, `/bcp/manage/{id}` | `bcp.access` (create and renew: `bcp.create` or `bcp.manage_all`) | Create a BCP from a final BIA in Waiting to start (`/bcp/manage/new` only redirects there), renew a final BCP as a new draft, fill in the template tabs, sync from a newer BIA, move to a newer configuration, Submit (`components/bcp/BcpRecord.vue` with `section`, `utils/bcp-sections.ts`, `composables/useBcp.ts`) |
+| `/bcp/approval`, `/bcp/approval/{id}` | `bcp.access` | **My inbox**, **My history**, **BCM board** (`bcp.approval.manage`); review comments per tab; Approval Summary PDF (`BcpDecisionPanel.vue`, `useBcpApproval.ts`) |
+| `/bcp/monitoring`, `/bcp/monitoring/{id}` | `bcp.monitor` | Overview, Renewals, List, Approval (`useBcpMonitoring.ts`) |
+| `/admin/bianca-config`, `/admin/bcp-config` | `bianca.config.view`, `bcp.config.view` | Versioned configurations (draft, request, publish by another person) and the live **Reminders and escalation** tab (`bianca.approval.manage`, `bcp.reminders.manage`) (`utils/bianca-config.ts`, `utils/bcp-config.ts`) |
+| `/admin/organization`, `/admin/organization/imports/{id}` | `masterdata.access` or `masterdata.organization.manage` | Units, change history, Import from HR with a preview to confirm (`utils/bianca-organization.ts`); `/masterdata/organization` redirects here |
+| `/masterdata/mtd`, `/masterdata/bcm-roles`, `/masterdata/bcp-scenarios` | `masterdata.mtd.*`, `masterdata.bcm_roles.*`, `masterdata.bcp_scenario.*` | Master MTD, Mapping BCM Roles, BCP scenarios and procedures (live; copied into the next configuration version) |
+
+UI tests: `e2e/ui/bianca-*.spec.ts`, `bcp-*.spec.ts`, `organization-import.spec.ts`.
 
 ## Task Management
 

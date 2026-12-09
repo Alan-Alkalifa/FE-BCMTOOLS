@@ -23,8 +23,8 @@ function activity(event: BcpEventRow) {
   switch (event.action) {
     case 'created': return 'Created'
     case 'saved': return `Saved ${section(event.detail.section)}`
-    case 'attachment_added': return 'Attachment uploaded'
-    case 'attachment_removed': return 'Attachment removed'
+    case 'attachment_added': return 'Supporting document uploaded'
+    case 'attachment_removed': return 'Supporting document removed'
     case 'submitted': return 'Submitted for approval'
     case 'approved': return `Approved · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
     case 'rejected': return `Returned for changes · ${event.detail.title ?? event.detail.step ?? ''}`.trim()
@@ -44,6 +44,10 @@ function activity(event: BcpEventRow) {
     case 'reminded': return `${event.detail.auto ? 'Automatic reminder' : 'Reminder'} sent · ${step(event.detail.step)}`
     case 'escalated': return `Escalated to BCM · ${step(event.detail.step)} (${event.detail.working_days ?? '?'} working days)`
     case 'renewal_notice': return notice(event)
+    // Renewal (7 Dec 2026): on the final BCP it names the renewal, on the renewal the final one.
+    case 'renewal_started': return event.detail.renewal ? `Renewal started · ${event.detail.renewal}` : `Renewal of ${event.detail.renews ?? 'the final BCP'} started`
+    case 'renewal_discarded': return 'Renewal discarded'
+    case 'superseded': return `Superseded by ${event.detail.by ?? 'its renewal'}`
     default: return event.action.replaceAll('_', ' ')
   }
 }

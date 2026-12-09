@@ -16,8 +16,8 @@ export const biaCategory = defineStatusScale<BiaCategory | 'na'>({
 })
 
 /** A BIA's status, in SCCA and RA's words and colours: Draft, Need revision, In revision, In approval, Final. */
-export type BiaStatus = 'draft' | 'in_signoff' | 'approved'
-export const BIA_STATUSES: BiaStatus[] = ['draft', 'in_signoff', 'approved']
+export type BiaStatus = 'draft' | 'in_signoff' | 'approved' | 'invalid'
+export const BIA_STATUSES: BiaStatus[] = ['draft', 'in_signoff', 'approved', 'invalid']
 export type BiaRevisionState = 'need_revision' | 'in_revision'
 export type BiaStatusKey = BiaStatus | BiaRevisionState
 
@@ -27,6 +27,7 @@ export const biaStatus = defineStatusScale<BiaStatusKey>({
   in_revision: { label: 'In revision', color: 'warning', icon: 'i-lucide-pencil-line' },
   in_signoff: { label: 'In approval', color: 'warning', icon: 'i-lucide-hourglass' },
   approved: { label: 'Final', color: 'success', icon: 'i-lucide-badge-check' },
+  invalid: { label: 'Invalid', color: 'error', icon: 'i-lucide-octagon-x' },
 })
 
 export function biaStatusKey(item: { status: BiaStatus, is_returned?: boolean, revision_state?: BiaRevisionState | null }): BiaStatusKey {
@@ -34,12 +35,14 @@ export function biaStatusKey(item: { status: BiaStatus, is_returned?: boolean, r
   return item.revision_state ?? (item.is_returned ? 'in_revision' : 'draft')
 }
 
-export type BiaStatusGroup = 'draft' | 'in_approval' | 'final' | 'in_renewal'
+// `invalid`: made invalid by an organization change (D19); not the Group's running BIA.
+export type BiaStatusGroup = 'draft' | 'in_approval' | 'final' | 'in_renewal' | 'invalid'
 export const biaStatusGroup = defineStatusScale<BiaStatusGroup>({
   draft: { label: 'Draft', color: 'neutral', icon: 'i-lucide-file-pen' },
   in_approval: { label: 'In Approval', color: 'warning', icon: 'i-lucide-hourglass' },
   final: { label: 'Final', color: 'success', icon: 'i-lucide-badge-check' },
   in_renewal: { label: 'In Renewal', color: 'warning', icon: 'i-lucide-calendar-clock' },
+  invalid: { label: 'Invalid', color: 'error', icon: 'i-lucide-octagon-x' },
 })
 
 export type BiaStatusDetailKey
@@ -51,6 +54,7 @@ export type BiaStatusDetailKey
     | 'full_approved'
     | 'expired'
     | 'cancelled'
+    | 'invalid'
     | 'due_90'
     | 'due_60'
     | 'due_30'
@@ -67,6 +71,7 @@ export const biaStatusDetail = defineStatusScale<BiaStatusDetailKey>({
   full_approved: { label: 'Full Approved', color: 'success', icon: 'i-lucide-badge-check' },
   expired: { label: 'Expired', color: 'neutral', icon: 'i-lucide-archive' },
   cancelled: { label: 'Cancelled', color: 'neutral', icon: 'i-lucide-ban' },
+  invalid: { label: 'Invalid', color: 'error', icon: 'i-lucide-octagon-x' },
   due_90: { label: 'Due in 90 days', color: 'info', icon: 'i-lucide-calendar' },
   due_60: { label: 'Due in 60 days', color: 'info', icon: 'i-lucide-calendar' },
   due_30: { label: 'Due in 30 days', color: 'warning', icon: 'i-lucide-calendar-clock' },

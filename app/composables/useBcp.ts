@@ -1,6 +1,6 @@
 /** BCP › Manage: the drafts, the Groups waiting to start, and one BCP saved tab by tab. */
 import type { AuditEvent, Page } from '~/composables/useAdmin'
-import type { BcpStatus } from '~/utils/bcp-sections'
+import type { BcpRevisionState, BcpStatus } from '~/utils/bcp-sections'
 
 export interface BcpPlanSummary {
   id: number
@@ -15,6 +15,8 @@ export interface BcpPlanSummary {
   coordinator: string | null
   config_code: string
   next_step: string
+  /** A draft an approver returned for changes (optional until that backend is in PROD). */
+  revision_state?: BcpRevisionState | null
   /** The Group's latest final BIA has no business critical function any more (D39). */
   no_longer_required: boolean
   /** Behind its Group's BIA: a newer final BIA or a changed RTO (D64). */
@@ -23,8 +25,24 @@ export interface BcpPlanSummary {
   /** As the production Inquiry BCP (D61): the BIA as the Group's n-th final BIA, from 1. */
   bia_version: number | null
   doc_version: number
+  /** For the row actions that need the latest revision (optional until that backend is in PROD). */
+  revision?: number
   submitted_by: string | null
   submitted_at: string | null
+  /** Renewal (optional until that backend is in PROD): the final BCP this one renews. */
+  renewal_of?: BcpPlanRef | null
+  /** On a final BCP: its renewal being written or approved. */
+  renewal?: BcpPlanRef | null
+  can_renew?: boolean
+  can_discard?: boolean
+}
+
+/** Another BCP of the same Group, as a renewal links them. */
+export interface BcpPlanRef {
+  id: number
+  ref_no: string
+  doc_version: number
+  status: BcpStatus
 }
 
 export interface BcpEligible {
@@ -177,6 +195,15 @@ export interface BcpPlan {
   comments?: BcpCommentRow[]
   thresholds?: { reminder_days: number, escalation_days: number }
   in_revision: boolean
+  /** Need revision (unchanged since it was returned) or In revision; optional until that backend is in PROD. */
+  revision_state?: BcpRevisionState | null
+  /** Renewal (optional until that backend is in PROD). */
+  renewal_of?: BcpPlanRef | null
+  renewal?: BcpPlanRef | null
+  can_renew?: boolean
+  /** Why this user can't renew this final BCP now. */
+  renewal_refusal?: string | null
+  can_discard?: boolean
   last_rejection: { step_code: string, title: string, by: string | null, note: string | null, at: string | null } | null
   signoffs: BcpSignoff[]
   pending_step: string | null
@@ -269,6 +296,15 @@ export function bcpManageExportUrl(filters: BcpListQuery) {
   return `/api/bcp/plans/export.xlsx${text ? `?${text}` : ''}`
 }
 
+/**
+ * The BCP document (Template BCP Unit Kerja ver.23). The Word is the signed document, so the
+ * backend gives it for a final BCP only (409 otherwise); the PDF is given at any time, marked
+ * DRAFT until the BCP is final.
+ */
+export function bcpDocumentUrl(planId: number, format: 'docx' | 'pdf') {
+  return `/api/bcp/plans/${planId}/document.${format}`
+}
+
 export function useBcpPlans(query: MaybeRefOrGetter<BcpListQuery>) {
   return useFetch<{ items: BcpPlanSummary[], total: number, page: number, per_page: number }>('/api/bcp/plans', {
     query: computed(() => toValue(query)),
@@ -298,11 +334,15 @@ export interface BcpReadinessRow { id?: number, kind?: 'need' | 'checklist', cat
 export interface BcpHistoryRow { id?: number, version_label: string, date: string, changed_sections: string, revised_by: string }
 export interface BcpChangeRow { before: string, after: string, rationale: string }
 export interface BcpPlanCrisisRole { code: string, label: string, min_level: string | null, required: boolean, min_count: number }
-export type BcpImagePurpose = 'alt_site_map' | 'alt_layout' | 'assembly_main' | 'assembly_alt' | 'workaround_flow'
+export type BcpImagePurpose = 'alt_site_map' | 'main_site_map' | 'alt_layout' | 'assembly_main' | 'assembly_alt' | 'workaround_flow'
 export type BcpTemplateSection = 'locations' | 'recovery' | 'teams' | 'staff' | 'contacts' | 'readiness' | 'document'
 
 export const bcpApi = {
   create: (biaId: number) => $fetch<BcpPlan>('/api/bcp/plans', { method: 'POST', body: { bia_id: biaId } }),
+  /** A new draft with the next document version, copied from this final BCP. */
+  renew: (id: number, revision: number) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/renew`, { method: 'POST', body: { revision } }),
+  /** Cancel a renewal draft; the final BCP stays in force. */
+  discardRenewal: (id: number, revision: number) => $fetch<BcpPlan>(`/api/bcp/plans/${id}/discard`, { method: 'POST', body: { revision } }),
   saveSummary: (id: number, body: { revision: number, name: string, signoff_users?: Record<string, number | null> }) =>
     $fetch<BcpPlan>(`/api/bcp/plans/${id}/summary`, { method: 'PUT', body }),
   saveCondition: (id: number, code: string, body: { revision: number, rows: BcpWorkaroundRow[], fields: { function_id: number, values: Record<string, string> }[], priority_unit?: boolean }) =>

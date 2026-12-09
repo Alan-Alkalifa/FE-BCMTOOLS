@@ -572,7 +572,7 @@ function addCapacity() {
         />
         <UButton
           v-if="can('masterdata.access', 'masterdata.organization.manage')"
-          to="/masterdata/organization"
+          :to="ORGANIZATION_PATH"
           color="neutral"
           variant="outline"
           label="Organization structure"

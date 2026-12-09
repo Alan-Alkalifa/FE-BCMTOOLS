@@ -3,11 +3,13 @@ import type { BcpCommentRow, BcpPlan } from '~/composables/useBcp'
 
 /**
  * One BCP, laid out as SCCA's record (SccaRecord.vue): status, Activity and the open tab's Save
- * in the top bar, one form per tab. The tabs follow the production BCP: Summary BIA, then one
- * tab per active workaround condition of the BCP's configuration version, then Workflow History.
- * Submit for approval sits after Save; tab badges count what each tab misses before Submit.
+ * in the top bar, one form per tab. The tabs follow D78: Summary BIA, Locations, Recovery
+ * priority, one tab per active workaround condition of the BCP's configuration version, the other
+ * template tabs (Crisis teams … Document), then Workflow History. Submit for approval sits after
+ * Save; tab badges count what each tab misses before Submit.
  *
- * - `manage`: the Group's BCM coordinator edits a draft; anyone else allowed in reads it.
+ * - `manage`: the Group's BCM coordinator or alternate, or a holder of `bcp.manage_all` (BCM
+ *   Admin), edits a draft, guided by BcpWorkGuide (the order of work); anyone else reads it.
  * - `monitoring`: always read-only, as BIA Monitoring's record.
  */
 const props = defineProps<{ section: BcpSection }>()
@@ -210,6 +212,53 @@ async function submitPlan() {
   }
 }
 
+// --- Renewal (pengkinian, 7 Dec 2026): a new draft copied from the final BCP --------------------
+const renewing = ref(false)
+async function startRenewal() {
+  const value = plan.value
+  if (!value) return
+  const ok = await confirm({
+    title: `Start the renewal of ${value.ref_no}?`,
+    description: `A new draft BCP, version ${value.doc_version + 1}.0, is made with a copy of everything in ${value.ref_no}. ${value.ref_no} stays in force until the renewal is final.`,
+    confirmLabel: 'Start renewal',
+  })
+  if (!ok) return
+  renewing.value = true
+  try {
+    const draft = await bcpApi.renew(value.id, value.revision)
+    toast.add({ title: `${draft.ref_no} started`, description: `The renewal of ${value.ref_no}. Update what changed, write the summary of changes, then submit it.`, color: 'success', icon: 'i-lucide-circle-check' })
+    await navigateTo(bcpPath('manage', draft.id))
+  } catch (failure) {
+    toast.add({ title: 'Couldn\'t start the renewal', description: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert', duration: 10000 })
+    await refresh()
+  } finally {
+    renewing.value = false
+  }
+}
+async function discardRenewal() {
+  const value = plan.value
+  if (!value) return
+  const ok = await confirm({
+    title: `Discard the renewal ${value.ref_no}?`,
+    description: `What was changed in it is not kept for a next renewal. ${value.renewal_of?.ref_no ?? 'The final BCP'} stays in force.`,
+    confirmLabel: 'Discard renewal',
+    destructive: true,
+  })
+  if (!ok) return
+  renewing.value = true
+  try {
+    await bcpApi.discardRenewal(value.id, value.revision)
+    dirty.value = false
+    toast.add({ title: `${value.ref_no} discarded`, color: 'success', icon: 'i-lucide-circle-check' })
+    await navigateTo(value.renewal_of ? bcpPath('manage', value.renewal_of.id) : BCP_SECTIONS.manage.to)
+  } catch (failure) {
+    toast.add({ title: 'Couldn\'t discard the renewal', description: bcpErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert', duration: 10000 })
+    await refresh()
+  } finally {
+    renewing.value = false
+  }
+}
+
 /** What the BCP's status means, above the tabs (SCCA's lock message). */
 const statusMessage = computed(() => {
   const value = plan.value
@@ -228,10 +277,26 @@ const statusMessage = computed(() => {
     }
   }
   if (value.status === 'invalid') {
-    return { color: 'error' as const, icon: 'i-lucide-octagon-x', title: 'Invalid', description: `${value.invalid_reason ?? 'The Group changed.'} It stays read-only for reference; make a new BCP for the Group from Waiting to start.` }
+    return { color: 'error' as const, icon: 'i-lucide-octagon-x', title: 'Invalid', description: `${formatSentence(value.invalid_reason ?? 'The Group changed.')} It stays read-only for reference; make a new BCP for the Group from Waiting to start.` }
+  }
+  // A draft an approver returned: say who and why here too, not only in Approval and the history.
+  // Approval shows it in BcpDecisionPanel.
+  if (value.status === 'draft' && value.in_revision && props.section !== 'approval') {
+    const rejection = value.last_rejection
+    const by = rejection?.by || rejection?.title || 'an approver'
+    const when = rejection?.at ? ` on ${formatDateTime(rejection.at)}` : ''
+    const next = value.permissions.can_edit
+      ? 'Change what it asks, save, then submit for approval again.'
+      : 'Only the Group\'s BCM coordinator and alternate, or BCM Admin, can change it.'
+    return {
+      color: value.revision_state === 'in_revision' ? 'warning' as const : 'error' as const,
+      icon: 'i-lucide-undo-2',
+      title: `Returned for changes by ${by}${when}`,
+      description: [rejection?.note ? `Reason: ${rejection.note}` : null, next].filter(Boolean).join('\n'),
+    }
   }
   if (value.status === 'draft' && !value.permissions.can_edit) {
-    return { color: 'neutral' as const, icon: 'i-lucide-eye', title: 'Read-only', description: 'Only the Group\'s BCM coordinator and alternate can change this BCP.' }
+    return { color: 'neutral' as const, icon: 'i-lucide-eye', title: 'Read-only', description: 'Only the Group\'s BCM coordinator and alternate, or BCM Admin, can change this BCP.' }
   }
   return null
 })
@@ -252,7 +317,7 @@ const statusMessage = computed(() => {
       <StatusBadge
         v-if="plan"
         :scale="bcpStatus"
-        :value="plan.status"
+        :value="bcpStatusKey(plan)"
       />
       <UButton
         v-if="plan && can('admin.audit.view')"
@@ -261,6 +326,26 @@ const statusMessage = computed(() => {
         variant="ghost"
         icon="i-lucide-history"
         label="Activity"
+      />
+      <UButton
+        v-if="plan && can('bcp.report.download')"
+        :to="bcpDocumentUrl(plan.id, 'pdf')"
+        external
+        download
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-down"
+        :label="plan.status === 'final' ? 'Download PDF' : 'Preview PDF (draft)'"
+      />
+      <UButton
+        v-if="plan?.status === 'final' && can('bcp.report.download')"
+        :to="bcpDocumentUrl(plan.id, 'docx')"
+        external
+        download
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-text"
+        label="Download Word"
       />
       <UButton
         :to="BCP_SECTIONS[section].to"
@@ -365,6 +450,7 @@ const statusMessage = computed(() => {
         :icon="statusMessage.icon"
         :title="statusMessage.title"
         :description="statusMessage.description"
+        :ui="{ description: 'whitespace-pre-line' }"
       />
       <UAlert
         v-if="displayPlan.no_longer_required"
@@ -375,6 +461,68 @@ const statusMessage = computed(() => {
         title="No longer required"
         :description="`${displayPlan.no_longer_required.bia_ref_no ?? 'The latest final BIA'} has no business critical function. This BCP stays for reference.`"
       />
+      <UAlert
+        v-if="section === 'manage' && displayPlan.status === 'final'"
+        class="mb-6"
+        color="success"
+        variant="subtle"
+        icon="i-lucide-badge-check"
+        :title="`In force: version ${displayPlan.doc_version}.0${displayPlan.finalised_at ? `, final since ${formatDate(displayPlan.finalised_at)}` : ''}`"
+        :description="displayPlan.renewal
+          ? `It is being renewed in ${displayPlan.renewal.ref_no} and stays in force until that one is final.`
+          : 'A final BCP is not changed. Renew it once a year, or sooner when the business, the organization, key people or the rules change: the renewal is a new draft with a copy of this BCP.'"
+      >
+        <template
+          v-if="displayPlan.renewal || displayPlan.can_renew"
+          #actions
+        >
+          <UButton
+            v-if="displayPlan.renewal"
+            :to="bcpPath('manage', displayPlan.renewal.id)"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :label="`Open ${displayPlan.renewal.ref_no}`"
+          />
+          <UButton
+            v-else
+            size="sm"
+            icon="i-lucide-refresh-ccw"
+            label="Start renewal"
+            :loading="renewing"
+            @click="startRenewal"
+          />
+        </template>
+      </UAlert>
+      <UAlert
+        v-if="section === 'manage' && displayPlan.renewal_of && displayPlan.status === 'draft'"
+        class="mb-6"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-refresh-ccw"
+        :title="`Renewal of ${displayPlan.renewal_of.ref_no}: version ${displayPlan.doc_version}.0`"
+        :description="`${displayPlan.renewal_of.ref_no} stays in force until this one is final. Update what changed and write the summary of changes in Document.`"
+      >
+        <template #actions>
+          <UButton
+            :to="bcpPath('manage', displayPlan.renewal_of.id)"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :label="`Open ${displayPlan.renewal_of.ref_no}`"
+          />
+          <UButton
+            v-if="displayPlan.can_discard"
+            color="error"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-trash-2"
+            label="Discard renewal"
+            :loading="renewing"
+            @click="discardRenewal"
+          />
+        </template>
+      </UAlert>
       <UAlert
         v-if="section !== 'approval' && displayPlan.needs_fill && displayPlan.permissions.can_edit"
         class="mb-6"
@@ -403,6 +551,12 @@ const statusMessage = computed(() => {
         :reload="refresh"
         @saved="onSaved"
       />
+      <BcpWorkGuide
+        v-if="section === 'manage' && displayPlan.status === 'draft' && displayPlan.permissions.can_edit"
+        :plan="displayPlan"
+        :current="tab"
+        @open="selectTab"
+      />
       <UTabs
         :model-value="tab"
         :items="tabs"
@@ -413,6 +567,10 @@ const statusMessage = computed(() => {
       >
         <template #summary>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="summary"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="summary"
@@ -431,6 +589,10 @@ const statusMessage = computed(() => {
         </template>
         <template #locations>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="locations"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="locations"
@@ -448,6 +610,10 @@ const statusMessage = computed(() => {
         </template>
         <template #recovery>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="recovery"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="recovery"
@@ -464,6 +630,10 @@ const statusMessage = computed(() => {
         </template>
         <template #teams>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="teams"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="teams"
@@ -480,6 +650,10 @@ const statusMessage = computed(() => {
         </template>
         <template #staff>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="staff"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="staff"
@@ -496,6 +670,10 @@ const statusMessage = computed(() => {
         </template>
         <template #contacts>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="contacts"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="contacts"
@@ -512,6 +690,10 @@ const statusMessage = computed(() => {
         </template>
         <template #readiness>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="readiness"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="readiness"
@@ -529,6 +711,10 @@ const statusMessage = computed(() => {
         </template>
         <template #document>
           <div class="mt-4 space-y-6">
+            <BcpTabMissing
+              :plan="displayPlan"
+              tab="document"
+            />
             <BcpTabComments
               :plan="displayPlan"
               tab="document"
@@ -561,6 +747,10 @@ const statusMessage = computed(() => {
             v-if="condition"
             class="mt-4 space-y-6"
           >
+            <BcpTabMissing
+              :plan="displayPlan"
+              :tab="condition.code"
+            />
             <BcpTabComments
               :plan="displayPlan"
               :tab="condition.code"
