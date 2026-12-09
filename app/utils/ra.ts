@@ -233,7 +233,7 @@ export const RA_MODULES: Record<RaKind, RaModule> = {
     // "RA HO" beside "RA Branch": the menu group, page titles and breadcrumbs.
     title: 'RA HO',
     description: 'Location risk assessment for an office building.',
-    location: { single: 'Building', plural: 'Buildings', lower: 'building', lowerPlural: 'buildings' },
+    location: { single: 'Head Office', plural: 'Head Offices', lower: 'head office', lowerPlural: 'head offices' },
     refPrefix: 'RA',
     singleRisk: false,
     hasLcp: true,
@@ -921,7 +921,7 @@ export type SitesConfigTab = (typeof SITES_CONFIG_TABS)[number]
 export const RA_CONFIG_PATH = '/admin/ra-config'
 export const SITES_CONFIG_MOVED_TABS = ['past-disasters', 'emergency-places'] as const
 
-/** The Disaster and Incident menus (a crisis is one or the other by its hazard): their names,
+/** The Disaster and Incident menus (an event is one or the other by its hazard): their names,
  *  pages and icon. Manage is at `path`, Monitoring, Approval and Guidebook under it. */
 export const RA_CRISIS_TYPES: Record<RaCrisisType, { label: string, plural: string, lower: string, path: string, icon: string }> = {
   disaster: { label: 'Disaster', plural: 'Disasters', lower: 'disaster', path: '/disasters', icon: 'i-lucide-siren' },

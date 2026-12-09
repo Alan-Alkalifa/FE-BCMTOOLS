@@ -565,6 +565,7 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   mediacloud_settings_updated: { label: 'Media Cloud settings saved', icon: 'i-lucide-archive', tone: 'neutral' },
   firms_settings_updated: { label: 'NASA FIRMS settings saved', icon: 'i-lucide-flame', tone: 'neutral' },
   gdacs_settings_updated: { label: 'GDACS settings saved', icon: 'i-lucide-triangle-alert', tone: 'neutral' },
+  sites_events_settings_updated: { label: 'Sites disasters and incidents settings saved', icon: 'i-lucide-siren', tone: 'neutral' },
   nearby_emergency_settings_updated: { label: 'Nearby emergency places settings saved', icon: 'i-lucide-hospital', tone: 'neutral' },
   assessment_period_updated: { label: 'Assessment period saved', icon: 'i-lucide-calendar-range', tone: 'neutral' },
   window_exception_granted: { label: 'Window exception granted', icon: 'i-lucide-calendar-clock', tone: 'primary' },
@@ -677,6 +678,7 @@ const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places
   mediacloud_settings_updated: 'past-disasters',
   firms_settings_updated: 'past-disasters',
   gdacs_settings_updated: 'past-disasters',
+  sites_events_settings_updated: 'past-disasters',
   nearby_emergency_settings_updated: 'emergency-places',
 }
 

@@ -582,6 +582,14 @@ async function save() {
           <RaPastDisasterHint
             :location-id="assessment.location.id"
             :code="activeHazard.code"
+            :hazard-name="activeHazard.name"
+            :from-year="reviewYears.from"
+            :to-year="reviewYears.to"
+            @suggested="applyHistoricalSuggestion"
+          />
+          <RaSitesEventsCard
+            :location-id="assessment.location.id"
+            :code="activeHazard.code"
             :from-year="reviewYears.from"
             :to-year="reviewYears.to"
             @suggested="applyHistoricalSuggestion"

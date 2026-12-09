@@ -382,6 +382,12 @@ const mapLocation = computed<RaLocationDetail>(() => ({
 }))
 /** The pin placed on the Map tab, which the contacts look around. */
 const draftPin = computed(() => mapTab.value?.pin ?? null)
+/** The city typed or picked on the Details tab, which the contacts list places of without a pin. */
+const draftCity = computed(() => ({
+  province: locationForm.value?.state.province ?? null,
+  city: locationForm.value?.state.city ?? null,
+  regencyCode: locationForm.value?.state.regency_code ?? null,
+}))
 
 type BuildingTab = 'details' | 'map' | 'contacts' | 'occupants' | 'team' | 'calltree'
 const LCP_TABS: BuildingTab[] = ['occupants', 'team', 'calltree']
@@ -738,6 +744,7 @@ async function onSubmit() {
             draft
             :location="blankLocation"
             :pin="draftPin"
+            :city="draftCity"
             :suggest="contactsSeen"
           />
         </template>

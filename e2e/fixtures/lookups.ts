@@ -52,17 +52,22 @@ function outline(lat: number, lng: number) {
 
 // --- nearby emergency places -------------------------------------------------------------------
 
-const place = (element: string, name: string, distance: number, extra: Partial<{ phone: string, address: string, osm_ref: string, url: string | null }> = {}) => ({
-  name,
-  phone: '',
-  address: '',
-  latitude: -6.27,
-  longitude: 106.72,
-  distance_km: distance,
-  osm_ref: `osm:${element}`,
-  url: `https://www.openstreetmap.org/${element}` as string | null,
-  ...extra,
-})
+const place = (element: string, name: string, distance: number, extra: Partial<{ phone: string, address: string, osm_ref: string, url: string | null }> = {}) => {
+  const shown = { name, phone: '', address: '', ...extra }
+  return {
+    id: Number(element.split('/')[1]),
+    name,
+    phone: '',
+    address: '',
+    latitude: -6.27,
+    longitude: 106.72,
+    distance_km: distance as number | null,
+    osm_ref: `osm:${element}`,
+    url: `https://www.openstreetmap.org/${element}` as string | null,
+    ...extra,
+    complete: Boolean(shown.name && shown.phone && shown.address),
+  }
+}
 export const NEARBY = {
   enabled: true,
   source: 'geoapify' as 'geoapify' | 'overpass',
@@ -78,6 +83,28 @@ export const NEARBY = {
   },
 }
 
+/** A place of the emergency places table as the review and the building form read it. */
+export function emergencyPlace(found: ReturnType<typeof place>, category: string, extra: Record<string, unknown> = {}) {
+  return {
+    id: found.id,
+    osm_ref: found.osm_ref,
+    category,
+    province: 'DKI Jakarta',
+    city: 'Jakarta Selatan',
+    name: found.name,
+    address: found.address,
+    phone: found.phone,
+    complete: found.complete,
+    notes: null,
+    status: null,
+    verified_by_name: null,
+    verified_at: null,
+    source: { name: found.name, address: found.address, phone: found.phone, website: null },
+    url: found.url,
+    ...extra,
+  }
+}
+
 export interface LookupOptions {
   /** The region list can't be reached (503). */
   wilayahDown?: boolean
@@ -87,11 +114,15 @@ export interface LookupOptions {
   nearby?: 'found' | 'off' | 'down' | 'limit'
   /** Who answers them (Geoapify by default). */
   source?: 'geoapify' | 'overpass'
+  /** What the table shows now for a place (by `osm_ref`), when it isn't what the lookup found. */
+  shown?: Record<string, Record<string, unknown>>
+  /** Without a pin: the city's places haven't been read yet (none, and `area.read` false). */
+  cityNotRead?: boolean
 }
 
 export async function mockRaLookups(page: Page, options: LookupOptions = {}) {
   /** The paths asked for, in order. */
-  const log = { wilayah: [] as string[], nearby: [] as string[] }
+  const log = { wilayah: [] as string[], nearby: [] as string[], places: [] as string[][], edits: [] as { id: number, body: Record<string, unknown> }[] }
 
   await page.route(/\/api\/ra\/org-options/, (route) => {
     const picked = new URL(route.request().url()).searchParams.get('sub_directorate')
@@ -133,7 +164,47 @@ export async function mockRaLookups(page: Page, options: LookupOptions = {}) {
     if (options.nearby === 'off') {
       return route.fulfill({ json: { ...NEARBY, enabled: false, kinds: { hospital: [], police: [], fire_brigade: [] } } })
     }
-    return route.fulfill({ json: { ...NEARBY, source: options.source ?? NEARBY.source } })
+    if (!url.searchParams.has('lat')) {
+      // Without a pin: the city's places by name, with no distances.
+      const named = (items: ReturnType<typeof place>[]) => items
+        .map((item) => ({ ...item, distance_km: null }))
+        .sort((a, b) => Number(b.complete) - Number(a.complete) || a.name.localeCompare(b.name))
+      const none = options.cityNotRead
+      return route.fulfill({ json: {
+        ...NEARBY,
+        source: options.source ?? NEARBY.source,
+        kinds: {
+          hospital: none ? [] : named(NEARBY.kinds.hospital),
+          police: none ? [] : named(NEARBY.kinds.police),
+          fire_brigade: none ? [] : named(NEARBY.kinds.fire_brigade),
+        },
+        area: { province: url.searchParams.get('province'), city: url.searchParams.get('city'), read: !none },
+      } })
+    }
+    return route.fulfill({ json: { ...NEARBY, source: options.source ?? NEARBY.source, area: null } })
+  })
+
+  const table = [
+    ...NEARBY.kinds.hospital.map((item) => emergencyPlace(item, 'hospital')),
+    ...NEARBY.kinds.police.map((item) => emergencyPlace(item, 'police')),
+    ...NEARBY.kinds.fire_brigade.map((item) => emergencyPlace(item, 'fire_brigade')),
+  ].map((item) => ({ ...item, ...options.shown?.[item.osm_ref] }))
+
+  await page.route(/\/api\/ra\/emergency-places(\?.*)?$/, (route) => {
+    const refs = new URL(route.request().url()).searchParams.getAll('osm_ref')
+    log.places.push(refs)
+    return route.fulfill({ json: { places: table.filter((item) => refs.includes(item.osm_ref)), source: options.source ?? NEARBY.source } })
+  })
+
+  await page.route(/\/api\/ra\/emergency-places\/\d+$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split('/').at(-1))
+    const found = table.find((item) => item.id === id)
+    if (!found) return route.fulfill({ status: 404, json: { error: 'not_found' } })
+    if (route.request().method() === 'GET') return route.fulfill({ json: found })
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    log.edits.push({ id, body })
+    Object.assign(found, body)
+    return route.fulfill({ json: found })
   })
 
   return log

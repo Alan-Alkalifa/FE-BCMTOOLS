@@ -1270,6 +1270,52 @@ export interface RaPastDisasters {
   gdacs?: RaGdacsHistory
   /** Media Cloud's stories naming an incident hazard and the city in their headline, since 2016. */
   mediacloud?: RaMediacloudHistory
+  /** The disasters and incidents declared in the Sites app (and BCM Tools' own) that affected the building. */
+  sites?: RaSitesHistory
+}
+
+export interface RaSitesEventItem {
+  ref_no: string
+  /** Read from the Sites app, or declared in BCM Tools' own Sites menu. */
+  source: 'sites' | 'bcm_tools'
+  type: 'disaster' | 'incident'
+  status: 'open' | 'closed'
+  started_at: string
+  closed_at: string | null
+  distance_km: number
+  /** The radius of the affected area, to 0.1 km. */
+  radius_km: number
+  /** As stored, at most 500 characters. */
+  description: string | null
+  magnitude: number | null
+  /** Its page in the Sites app. */
+  url: string | null
+  /** A BCM Tools event: its id. */
+  event_id: number | null
+}
+
+export interface RaSitesHistory {
+  enabled: boolean
+  configured: boolean
+  read_at: string | null
+  tried_at: string | null
+  /** The last read failed (the reason is in RA configuration). */
+  failed: boolean
+  from_year: number
+  to_year: number
+  /** The radius of the context count (25 km). */
+  context_km: number
+  source: string
+  hazards: Record<string, {
+    events: number
+    disasters: number
+    incidents: number
+    rating: RaRatingValue
+    last: string | null
+    items: RaSitesEventItem[]
+    /** Declared within context_km of the building in the same years. */
+    nearby: { disasters: number, incidents: number }
+  }>
 }
 
 export interface RaMediacloudHistory {
@@ -1537,6 +1583,8 @@ export interface RaAirSuggestion {
 export function useRaPastDisasters(locationId: MaybeRefOrGetter<number>, years: MaybeRefOrGetter<{ from: number | null, to: number | null }> = { from: null, to: null }) {
   return useFetch<RaPastDisasters>(() => `/api/ra/locations/${toValue(locationId)}/past-disasters`, {
     key: computed(() => `ra-past-disasters-${toValue(locationId)}-${toValue(years).from ?? ''}-${toValue(years).to ?? ''}`),
+    // The hint and the Sites events card ask at once: one request answers both.
+    dedupe: 'defer',
     query: computed(() => ({ from: toValue(years).from ?? undefined, to: toValue(years).to ?? undefined })),
   })
 }
