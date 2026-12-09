@@ -1589,6 +1589,52 @@ export function useRaPastDisasters(locationId: MaybeRefOrGetter<number>, years: 
   })
 }
 
+/** One column of a source's table in the Historical card. A link column's address is the row's
+ *  `<key>_url`; a month is `2021-03`. */
+export interface RaPastColumn {
+  key: string
+  label: string
+  type: 'text' | 'month' | 'datetime' | 'number' | 'link'
+}
+
+export type RaPastRow = Record<string, string | number | null>
+
+/** What one source recorded for the hazard around the building, one row per month (BCM Sites:
+ *  one per event). A source switched off or not linked to the hazard has no entry. */
+export interface RaPastSource {
+  key: 'dibi' | 'sites' | 'gdacs' | 'firms' | 'weather' | 'who' | 'openaq' | 'mediacloud' | 'gdelt'
+  name: string
+  read_at: string | null
+  error: string | null
+  total: number
+  columns: RaPastColumn[]
+  rows: RaPastRow[]
+}
+
+export interface RaPastRecords {
+  from_year: number
+  to_year: number
+  sources: RaPastSource[]
+}
+
+function pastRecordsQuery(years: { from: number | null, to: number | null }, code: string) {
+  return { code, from: years.from ?? undefined, to: years.to ?? undefined }
+}
+
+/** The Historical card's sections: one per source, over the review years. */
+export function useRaPastRecords(locationId: MaybeRefOrGetter<number>, code: MaybeRefOrGetter<string>, years: MaybeRefOrGetter<{ from: number | null, to: number | null }>) {
+  return useFetch<RaPastRecords>(() => `/api/ra/locations/${toValue(locationId)}/past-disasters/records`, {
+    key: computed(() => `ra-past-records-${toValue(locationId)}-${toValue(code)}-${toValue(years).from ?? ''}-${toValue(years).to ?? ''}`),
+    query: computed(() => pastRecordsQuery(toValue(years), toValue(code))),
+  })
+}
+
+/** The same records as one Excel file, a sheet per source; throws when the server refuses. */
+export function downloadRaPastRecords(locationId: number, code: string, years: { from: number | null, to: number | null }) {
+  const query = new URLSearchParams(Object.entries(pastRecordsQuery(years, code)).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]))
+  return downloadNamed(`/api/ra/locations/${locationId}/past-disasters/records/export?${query}`, `${code} past occurrences.xlsx`)
+}
+
 export function useRaHazardTypes() {
   return useFetch<RaHazardTypes>('/api/ra/hazard-types', { key: 'ra-hazard-types' })
 }

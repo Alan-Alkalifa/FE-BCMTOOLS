@@ -480,7 +480,7 @@ test('the hazards tab is a table; its pencil opens the hazard to rate', async ({
   await expect(table.getByRole('row', { name: /Terorisme/ })).toBeVisible()
   await table.getByRole('button', { name: 'Rate Terorisme' }).click()
   await expect(page).toHaveURL(/tab=hazards&hazard=H21/)
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('21 - Terorisme')
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('21 - Terorisme')
   await page.getByRole('button', { name: 'Back to the hazards' }).click()
   await expect(page).not.toHaveURL(/hazard=/)
   await expect(page.getByRole('table')).toBeVisible()
@@ -489,7 +489,7 @@ test('the hazards tab is a table; its pencil opens the hazard to rate', async ({
 test('rating a hazard fills in its ratings and saves only that hazard', async ({ page }) => {
   const log = await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
   await expect(page.getByRole('textbox', { name: 'Probability rating' })).toHaveValue('3')
   await expect(page.getByRole('textbox', { name: 'Impact rating' })).toHaveValue('4')
   await expect(page.getByText('3 × 4', { exact: true })).toHaveCount(0)
@@ -505,125 +505,44 @@ test('rating a hazard fills in its ratings and saves only that hazard', async ({
   expect(log.ratings[0]).toEqual([expect.objectContaining({ code: 'H03', monetary: 5, historical: 3 })])
 })
 
-test('each hazard reviews past disasters over its own years, saved with its rating', async ({ page }) => {
+test('each hazard reviews past occurrences over its own years, saved with its rating', async ({ page }) => {
   const log = await mockRa(page)
+  const asked: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/past-disasters/records')) asked.push(url.search)
+  })
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const hint = page.getByTestId('past-disasters')
+  const dibi = page.getByTestId('past-source-dibi')
   // Without years: the last 10.
-  await expect(hint).toContainText('BNPB recorded it 12 times in Kota Adm. Jakarta Selatan from 2017 to 2026.', { timeout: 60_000 })
-  await expect(hint.getByRole('button', { name: /^Use/ })).toHaveCount(0)
-  await expect(hint).not.toContainText('Suggested')
+  await expect(dibi).toContainText('12 in all', { timeout: 60_000 })
+  expect(asked.at(-1)).toBe('?code=H01')
 
   await page.getByRole('button', { name: 'Review past occurrences from' }).click()
   await page.getByRole('listbox', { name: 'Review past occurrences from' }).getByRole('option', { name: '2022', exact: true }).click()
   await page.getByRole('button', { name: 'Review past occurrences to' }).click()
   await page.getByRole('listbox', { name: 'Review past occurrences to' }).getByRole('option', { name: '2023', exact: true }).click()
-  await expect(hint).toContainText('BNPB recorded it 3 times in Kota Adm. Jakarta Selatan from 2022 to 2023.')
+  await expect.poll(() => asked.at(-1)).toBe('?code=H01&from=2022&to=2023')
   await page.getByRole('button', { name: 'Save ratings', exact: true }).click()
   await expect(page.getByText('1 hazard saved').first()).toBeVisible()
   expect(log.ratings[0]).toEqual([expect.objectContaining({ code: 'H01', review_from_year: 2022, review_to_year: 2023 })])
 
-  // None recorded for another hazard: it says so.
+  // None recorded for another hazard: its section is closed and says so.
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded none in Kota Adm. Jakarta Selatan from 2017 to 2026.', { timeout: 60_000 })
+  await expect(page.getByTestId('past-source-dibi').getByTestId('past-source-state')).toContainText('None from 2017 to 2026', { timeout: 60_000 })
 })
 
 test('BNPB historical rating fills an empty Historical of occurrence field', async ({ page }) => {
   await mockRa(page, { emptyHistorical: 'H01' })
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const historical = page.getByRole('combobox', { name: '1 - Historical of occurrence' })
+  const historical = page.getByRole('combobox', { name: 'Historical of occurrence' })
   await expect(historical).toContainText('4', { timeout: 60_000 })
-})
-
-test('WHO\'s outbreak news and OpenAQ\'s air quality show on their hazards over the review years', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H11')
-  const who = page.getByTestId('outbreak-news')
-  await expect(who).toContainText('WHO reported outbreaks in Indonesia 3 times from 2017 to 2026.', { timeout: 60_000 })
-  await expect(who.getByRole('link', { name: 'Poliomyelitis - Indonesia' })).toHaveAttribute('href', 'https://www.who.int/emergencies/disease-outbreak-news/item/2024-DON500')
-  // DIBI counts nothing for it, so its "none" stays out.
-  await expect(page.getByTestId('past-disasters')).not.toContainText('BNPB recorded none')
-  await expect(page.getByTestId('past-disasters').getByRole('button', { name: /^Use/ })).toHaveCount(0)
-
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H10')
-  const air = page.getByTestId('air-quality')
-  await expect(air).toContainText('PM2.5 was above 55,4 µg/m³ on 501 days at US Embassy Jakarta South, 2,5 km away, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(air).toContainText('worst 140,3 µg/m³ on 15 Nov 2026')
-  await expect(air).toContainText('days kept from 1 Jan 2024')
-  await expect(page.getByTestId('outbreak-news')).toHaveCount(0)
-})
-
-test('GDELT\'s Indonesian news in the building\'s city shows on each hazard it has read', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const news = page.getByTestId('gdelt-news')
-  await expect(news).toContainText('Indonesian news reported it in Jakarta Selatan in 46 articles, on 9 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(news.getByRole('link', { name: 'Banjir rendam Kemang' })).toHaveAttribute('href', 'https://news.example.id/banjir-kemang')
-  await expect(news).toContainText('banjir, banjir bandang, flood · counted from 23 Nov 2025 · Source: GDELT')
-  // DIBI still speaks for floods.
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded it 12 times')
-  // A hazard GDELT hasn't read yet says nothing.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded none', { timeout: 60_000 })
-  await expect(page.getByTestId('gdelt-news')).toHaveCount(0)
-})
-
-test('Media Cloud\'s incident headlines since 2016 show on each incident hazard it has read', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H16')
-  const archive = page.getByTestId('mediacloud-news')
-  await expect(archive).toContainText('Indonesian headlines named it in Jakarta Selatan in 23 stories, on 19 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(archive.getByRole('link', { name: 'Perampokan toko emas di Jakarta Selatan' })).toHaveAttribute('href', 'https://news.example.id/perampokan-kemang')
-  await expect(archive).toContainText('perampokan, rampok and the city in the headline · Source: Media Cloud')
-  // A hazard whose history across Indonesia is still coming in says how far it is read.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H17')
-  await expect(page.getByTestId('mediacloud-news')).toContainText('in 2 stories, on 2 days', { timeout: 60_000 })
-  await expect(page.getByTestId('mediacloud-news')).toContainText('sandera and the city in the headline · read up to 31 Mar 2019 so far · Source: Media Cloud')
-  // A hazard Media Cloud hasn't read yet says nothing.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H18')
-  await expect(page.getByTestId('past-disasters')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByTestId('mediacloud-news')).toHaveCount(0)
-})
-
-test('NASA FIRMS\'s fire hotspots near the building show on its fire hazard', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H09')
-  const fires = page.getByTestId('firms-hotspots')
-  await expect(fires).toContainText('NASA FIRMS saw 7 fire hotspots within 5 km of the building, on 3 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(fires).toContainText('14 Sep 2026 · 4 hotspots · strongest 48,2 MW')
-  await expect(fires).toContainText('Counted from 23 Nov 2025 · Source: NASA FIRMS (VIIRS)')
-  await expect(page.getByTestId('gdacs-alerts')).toHaveCount(0)
-})
-
-test('GDACS\'s alerts near the building show on the hazard their type counts for', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const alerts = page.getByTestId('gdacs-alerts')
-  await expect(alerts).toContainText('GDACS alerted 2 times within 100 km of the building from 2017 to 2026, Orange at most.', { timeout: 60_000 })
-  await expect(alerts.getByRole('link', { name: 'Flood in Indonesia' })).toHaveAttribute('href', /eventid=1102345/)
-  await expect(alerts).toContainText('Alerts kept from 23 Nov 2025 · Source: GDACS')
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H05')
-  await expect(page.getByTestId('gdacs-alerts')).toContainText('GDACS alerted none within 100 km of the building', { timeout: 60_000 })
-})
-
-test('BMKG\'s weather warnings over the building show on the weather hazard', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H06')
-  const warned = page.getByTestId('weather-warnings')
-  await expect(warned).toContainText('BMKG warned of severe weather over the building 3 times, on 2 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(warned).toContainText('Hujan Lebat disertai Petir di DKI Jakarta · 18 Nov 2026, 10:45 WIB')
-  await expect(warned).toContainText('Warnings kept from 18 Nov 2026')
-  await expect(page.getByTestId('past-disasters')).not.toContainText('BNPB recorded none')
-  // Not on another hazard.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded it 12 times', { timeout: 60_000 })
-  await expect(page.getByTestId('weather-warnings')).toHaveCount(0)
 })
 
 test('a hazard without its existing mitigation doesn\'t count as rated yet', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
   const counter = page.getByRole('tabpanel', { name: 'Hazards' }).getByText(/^\d+ of 33 hazards rated/)
   const rated = async () => Number((await counter.textContent())!.match(/^(\d+)/)![1])
   const before = await rated()
@@ -637,7 +556,7 @@ test('a hazard without its existing mitigation doesn\'t count as rated yet', asy
 test('the action plan is optional, also for a high residual risk', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H28')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('28 - Peretasan Sistem Komputer', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('28 - Peretasan Sistem Komputer', { timeout: 60_000 })
   await expect(page.getByText('High', { exact: true }).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText('Optional. A high residual risk is followed up through CIM.')).toBeVisible()
   await expect(page.getByText(/needs an action plan/)).toHaveCount(0)
@@ -668,7 +587,7 @@ test('the questionnaire guide opens the Lampiran tables', async ({ page }) => {
 test('marking a hazard not applicable rates it N/A', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H06')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('6 - Cuaca Ekstream', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('6 - Cuaca Ekstream', { timeout: 60_000 })
   await page.getByRole('button', { name: 'Mark as not applicable' }).click()
   await expect(page.getByText('N/A - Not applicable').first()).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Probability rating' })).toHaveValue('N/A')
@@ -678,7 +597,7 @@ test('marking a hazard not applicable rates it N/A', async ({ page }) => {
 test('leaving a tab with unsaved ratings asks first', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('1 - Banjir/ Banjir Bandang', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('1 - Banjir/ Banjir Bandang', { timeout: 60_000 })
   await page.getByRole('button', { name: 'Mark as not applicable' }).click()
   // Back on the table the edit is kept, marked as unsaved.
   await page.getByRole('button', { name: 'Back to the hazards' }).click()
@@ -711,7 +630,7 @@ test('the Risk Summary counts hazards by level and compares gross and residual i
   await expect(page.getByRole('columnheader', { name: 'Action plan' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Peretasan Sistem Komputer' }).click()
   await expect(page).toHaveURL(/tab=hazards&hazard=H28/)
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('28 - Peretasan Sistem Komputer')
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('28 - Peretasan Sistem Komputer')
 
   await page.getByRole('tab', { name: 'Risk Summary' }).click()
   // The Risk Assessment Matrix: gross and residual risk in one table.
@@ -1160,7 +1079,7 @@ test('Manage has New assessment in the top bar', async ({ page }) => {
 test('on the hazard page, the group and type of hazard are picked from dropdowns', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  const type = page.getByRole('button', { name: 'Type of hazard' })
+  const type = page.getByRole('button', { name: 'Type of hazard', exact: true })
   await expect(type).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
   const group = page.getByLabel('Hazard group name', { exact: true })
   await expect(group).toContainText('Natural disasters')
