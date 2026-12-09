@@ -51,10 +51,12 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
       />
     </div>
 
+    <!-- On paper a card is drawn with a border, not its ring: a ring (a shadow) of a card pushed
+         to the next page still shows as a stray line at the foot of the page before. -->
     <!-- Part 1 -->
     <UCard
       v-if="shows('p1')"
-      class="break-inside-avoid"
+      class="break-inside-avoid print:border print:border-default print:ring-0"
       :ui="{ body: 'p-0 sm:p-0' }"
     >
       <template #header>
@@ -63,16 +65,16 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
         </h3>
       </template>
       <div class="overflow-x-auto print:overflow-visible">
-        <table class="w-full min-w-[48rem] text-sm print:min-w-0 print:text-[9px]">
-          <thead class="bg-elevated/50 text-xs text-muted">
+        <table class="w-full min-w-[48rem] text-sm print:min-w-0 print:text-[10px]">
+          <thead class="bg-elevated/50 text-xs text-muted print:text-[10px]">
             <tr>
-              <th class="px-4 py-2 text-left font-medium">
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">
                 &nbsp;
               </th>
               <th
                 v-for="period in periods"
                 :key="period"
-                class="px-3 py-2 text-right font-medium"
+                class="whitespace-nowrap px-3 py-2 text-right font-medium"
               >
                 {{ period }}
               </th>
@@ -80,7 +82,7 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
           </thead>
           <tbody class="divide-y divide-default">
             <tr>
-              <th class="px-4 py-2 text-left font-medium">
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">
                 Cumulative financial loss (IDR)
               </th>
               <td
@@ -92,7 +94,7 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
               </td>
             </tr>
             <tr>
-              <th class="px-4 py-2 text-left font-medium">
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">
                 Regulatory impact (A) score (1–3)
               </th>
               <td
@@ -104,7 +106,7 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
               </td>
             </tr>
             <tr>
-              <th class="px-4 py-2 text-left font-medium">
+              <th class="whitespace-nowrap px-4 py-2 text-left font-medium">
                 Customer service impact (B) score (1–3)
               </th>
               <td
@@ -128,7 +130,7 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
     <!-- Part 2a -->
     <UCard
       v-if="shows('p2a')"
-      class="break-inside-avoid"
+      class="break-inside-avoid print:border print:border-default print:ring-0"
       :ui="{ body: 'p-0 sm:p-0' }"
     >
       <template #header>
@@ -142,31 +144,31 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
         </div>
       </template>
       <div class="overflow-x-auto print:overflow-visible">
-        <table class="w-full min-w-[64rem] text-sm print:min-w-0 print:text-[9px]">
-          <thead class="bg-elevated/50 text-left text-xs text-muted">
+        <table class="w-full min-w-[64rem] text-sm print:min-w-0 print:text-[10px]">
+          <thead class="bg-elevated/50 text-left text-xs text-muted print:text-[10px]">
             <tr>
-              <th class="px-4 py-2 font-medium">
+              <th class="whitespace-nowrap px-4 py-2 font-medium">
                 IT application system
               </th>
-              <th class="px-3 py-2 font-medium">
+              <th class="whitespace-nowrap px-3 py-2 font-medium">
                 RTO (hours / days)
               </th>
-              <th class="px-3 py-2 font-medium">
+              <th class="whitespace-nowrap px-3 py-2 font-medium">
                 RPO
               </th>
-              <th class="px-3 py-2 font-medium">
+              <th class="whitespace-nowrap px-3 py-2 font-medium">
                 Workaround
               </th>
-              <th class="px-3 py-2 font-medium">
+              <th class="whitespace-nowrap px-3 py-2 font-medium">
                 Backlog (hours)
               </th>
-              <th class="px-3 py-2 font-medium">
+              <th class="whitespace-nowrap px-3 py-2 font-medium">
                 DAAT (hours)
               </th>
-              <th class="px-3 py-2 font-medium">
+              <th class="whitespace-nowrap px-3 py-2 font-medium">
                 System usage
               </th>
-              <th class="px-3 py-2 font-medium">
+              <th class="whitespace-nowrap px-3 py-2 font-medium">
                 Workaround critical gaps
               </th>
             </tr>
@@ -221,7 +223,7 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
     <!-- Part 2b -->
     <UCard
       v-if="shows('p2b')"
-      class="break-inside-avoid"
+      class="break-inside-avoid print:border print:border-default print:ring-0"
       :ui="{ body: 'p-0 sm:p-0' }"
     >
       <template #header>
@@ -242,28 +244,28 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
           {{ side.title }} <span class="font-normal text-muted">· {{ side.text }}</span>
         </p>
         <div class="overflow-x-auto print:overflow-visible">
-          <table class="w-full min-w-[64rem] text-sm print:min-w-0 print:text-[9px]">
-            <thead class="text-left text-xs text-muted">
+          <table class="w-full min-w-[64rem] text-sm print:min-w-0 print:text-[10px]">
+            <thead class="text-left text-xs text-muted print:text-[10px]">
               <tr>
-                <th class="px-4 py-2 font-medium">
+                <th class="whitespace-nowrap px-4 py-2 font-medium">
                   Name
                 </th>
-                <th class="px-3 py-2 font-medium">
+                <th class="whitespace-nowrap px-3 py-2 font-medium">
                   Planned capacity (%)
                 </th>
-                <th class="px-3 py-2 font-medium">
+                <th class="whitespace-nowrap px-3 py-2 font-medium">
                   Expected MTD
                 </th>
-                <th class="px-3 py-2 font-medium">
+                <th class="whitespace-nowrap px-3 py-2 font-medium">
                   SLA
                 </th>
-                <th class="px-3 py-2 font-medium">
+                <th class="whitespace-nowrap px-3 py-2 font-medium">
                   Outsourcing provider
                 </th>
-                <th class="px-3 py-2 font-medium">
+                <th class="whitespace-nowrap px-3 py-2 font-medium">
                   Material services
                 </th>
-                <th class="px-3 py-2 font-medium">
+                <th class="whitespace-nowrap px-3 py-2 font-medium">
                   Justification
                 </th>
               </tr>
@@ -313,7 +315,7 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
     <!-- Part 3 -->
     <UCard
       v-if="shows('p3')"
-      class="break-inside-avoid"
+      class="break-inside-avoid print:border print:border-default print:ring-0"
     >
       <template #header>
         <h3 class="text-sm font-semibold">
@@ -369,7 +371,7 @@ function systemName(row: { application_name?: string, is_other?: boolean }) {
     <!-- Part 4 -->
     <UCard
       v-if="shows('p4')"
-      class="break-inside-avoid"
+      class="break-inside-avoid print:border print:border-default print:ring-0"
     >
       <template #header>
         <h3 class="text-sm font-semibold">

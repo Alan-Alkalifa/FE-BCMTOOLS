@@ -131,9 +131,11 @@ onMounted(() => window.addEventListener('afterprint', () => (printing.value = nu
       </template>
     </UAlert>
 
+    <!-- Printed in landscape (main.css): the wide tables keep every column and one-line headers -->
     <div
       v-else-if="data"
       class="space-y-6"
+      data-print-landscape
     >
       <!-- The BIA, and what to do with the report -->
       <UCard>
