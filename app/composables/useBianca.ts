@@ -190,6 +190,8 @@ export interface BiancaAssessment extends Omit<BiancaSummary, 'functions'>, Bian
   can_edit: boolean
   /** The Group's organisation structure, attached on the RA Questionnaire. */
   org_structure: BiancaAttachment | null
+  /** Every organisation structure it had, newest first (replaced and removed ones are kept). */
+  org_structure_versions?: BiancaOrgStructureVersion[]
   can_delete: boolean
 }
 
@@ -366,6 +368,25 @@ function upload(file: File) {
 const BASE = '/api/bianca/assessments'
 
 /** A file kept with a BIA. */
+/** One organisation structure a BIA had (MoM 9 Dec: kept for audit). */
+export interface BiancaOrgStructureVersion {
+  id: number
+  version: number
+  filename: string
+  content_type: string
+  size: number
+  sha256: string
+  uploaded_by: string | null
+  uploaded_at: string | null
+  current: boolean
+  /** Why it stopped being the current one. */
+  superseded: 'replaced' | 'removed' | null
+  superseded_by: string | null
+  superseded_at: string | null
+  /** Downloads this version. */
+  url: string
+}
+
 export interface BiancaAttachment {
   id: number
   filename: string

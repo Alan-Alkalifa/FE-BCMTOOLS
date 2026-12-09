@@ -3714,6 +3714,10 @@ const highestCategoryTooltip = computed(() => {
             >
               No organisation structure file attached to this BIA.
             </p>
+            <BiancaOrgStructureHistory
+              class="mt-3"
+              :versions="detail.org_structure_versions ?? []"
+            />
           </UCard>
         </div>
       </template>

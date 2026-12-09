@@ -1,3 +1,4 @@
+import type { BiancaOrgStructureVersion } from '~/composables/useBianca'
 import type { AuditEvent, Page } from '~/composables/useAdmin'
 import type {
   BiaCategory,
@@ -445,6 +446,7 @@ export interface BiaAssessmentDetail {
     uploaded_at: string | null
     url: string
   } | null
+  org_structure_versions?: BiancaOrgStructureVersion[]
 }
 
 export interface BiaMonitoringFilters {

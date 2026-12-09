@@ -887,7 +887,7 @@ async function attachPending(result: BiancaAssessment) {
 /** An attach or remove answers with the BIA: take its file and warnings, keep what is typed. */
 function onOrgStructure(result: BiancaAssessment) {
   if (!saved.value) return
-  saved.value = { ...saved.value, org_structure: result.org_structure, problems: result.problems, warnings: result.warnings, updated_at: result.updated_at }
+  saved.value = { ...saved.value, org_structure: result.org_structure, org_structure_versions: result.org_structure_versions, problems: result.problems, warnings: result.warnings, updated_at: result.updated_at }
 }
 
 // The RA Questionnaire is all required: the next tabs open once it is filled in.
@@ -2382,6 +2382,7 @@ const people = [
               :disabled="!editable"
               @changed="onOrgStructure"
             />
+            <BiancaOrgStructureHistory :versions="saved?.org_structure_versions ?? []" />
             <p
               v-if="raTried && orgStructureMissing"
               class="text-sm text-error"
