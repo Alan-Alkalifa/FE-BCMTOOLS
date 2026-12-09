@@ -522,44 +522,49 @@ async function save() {
       </template>
 
       <div class="space-y-6">
-        <RaHistoricalCard
-          v-model:historical="active[historicalField.key]"
-          v-model:from="reviewFrom"
-          v-model:to="reviewTo"
-          :location-id="assessment.location.id"
-          :code="activeHazard.code"
-          :guides="formula.guides[historicalField.scale]"
-          :issue="fieldIssue(historicalField.key)"
-          :years-issue="reviewYearsError"
-          :disabled="locked"
-        />
-
-        <UCard data-testid="probability-card">
-          <template #header>
-            <h3 class="font-semibold">
-              Probability
-            </h3>
-          </template>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <RaRatingSelect
-              v-model="active[probabilityField.key]"
-              label="Probability of occurrence"
-              :guides="formula.guides[probabilityField.scale]"
-              :issue="fieldIssue(probabilityField.key)"
+        <UCard data-testid="past-card">
+          <div class="space-y-6">
+            <RaHistoricalCard
+              v-model:historical="active[historicalField.key]"
+              v-model:from="reviewFrom"
+              v-model:to="reviewTo"
+              :location-id="assessment.location.id"
+              :code="activeHazard.code"
+              :guides="formula.guides[historicalField.scale]"
+              :issue="fieldIssue(historicalField.key)"
+              :years-issue="reviewYearsError"
               :disabled="locked"
             />
-            <UFormField
-              label="Probability rating"
-              help="Highest value of the between Historical and Probability"
+            <USeparator />
+            <section
+              class="space-y-4"
+              data-testid="probability-card"
             >
-              <UInput
-                :model-value="rating(singleRisk ? activeEvaluation.result.residual_probability : activeEvaluation.result.gross_probability)"
-                disabled
-                aria-label="Probability rating"
-                class="w-full sm:w-40"
-                :ui="{ base: 'text-right tabular-nums' }"
-              />
-            </UFormField>
+              <h3 class="font-semibold">
+                Probability
+              </h3>
+              <div class="grid gap-4 sm:grid-cols-2">
+                <RaRatingSelect
+                  v-model="active[probabilityField.key]"
+                  label="Probability of occurrence"
+                  :guides="formula.guides[probabilityField.scale]"
+                  :issue="fieldIssue(probabilityField.key)"
+                  :disabled="locked"
+                />
+                <UFormField
+                  label="Probability rating"
+                  help="Highest value of the between Historical and Probability"
+                >
+                  <UInput
+                    :model-value="rating(singleRisk ? activeEvaluation.result.residual_probability : activeEvaluation.result.gross_probability)"
+                    disabled
+                    aria-label="Probability rating"
+                    class="w-full sm:w-40"
+                    :ui="{ base: 'text-right tabular-nums' }"
+                  />
+                </UFormField>
+              </div>
+            </section>
           </div>
         </UCard>
 

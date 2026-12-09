@@ -2,7 +2,7 @@
 import type { RaGuide } from '~/composables/useRa'
 
 /**
- * The Historical card of the hazard rating form (RA HO and RA Branch): the Historical of
+ * The Historical part of the hazard rating form (RA HO and RA Branch): the Historical of
  * occurrence rating, the review years, and what each outside source recorded for the hazard
  * around the building over those years, one collapsible section per source. One Export button in
  * the header downloads all of it as Excel, a sheet per source.
@@ -49,82 +49,81 @@ async function exportRecords() {
 </script>
 
 <template>
-  <UCard data-testid="historical-card">
-    <template #header>
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-semibold">
-          Historical
-        </h3>
-        <UButton
-          color="neutral"
-          variant="outline"
-          size="sm"
-          icon="i-lucide-download"
-          label="Export"
-          :loading="exporting"
-          :disabled="!records?.sources.length"
-          @click="exportRecords"
-        />
-      </div>
-    </template>
-    <div class="space-y-4">
-      <div class="grid items-start gap-4 sm:grid-cols-2">
-        <RaRatingSelect
-          v-model="historical"
-          label="Historical of occurrence"
-          :guides="guides"
-          :issue="issue"
-          :disabled="disabled"
-        />
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField
-            label="Review past occurrences from"
-            name="review_from_year"
-          >
-            <USelectMenu
-              v-model="reviewFrom"
-              value-key="value"
-              :items="yearItems"
-              :placeholder="String(defaultYears.from)"
-              :disabled="disabled"
-              :search-input="false"
-              :clear="!disabled"
-              class="w-full"
-              aria-label="Review past occurrences from"
-            />
-          </UFormField>
-          <UFormField
-            label="to"
-            name="review_to_year"
-            :error="yearsIssue"
-          >
-            <USelectMenu
-              v-model="reviewTo"
-              value-key="value"
-              :items="yearItems"
-              :placeholder="String(defaultYears.to)"
-              :disabled="disabled"
-              :search-input="false"
-              :clear="!disabled"
-              class="w-full"
-              aria-label="Review past occurrences to"
-            />
-          </UFormField>
-        </div>
-      </div>
-      <div
-        v-if="records?.sources.length"
-        class="space-y-3"
-        data-testid="past-sources"
-      >
-        <RaHistoricalSource
-          v-for="source in records.sources"
-          :key="source.key"
-          :source="source"
-          :from-year="records.from_year"
-          :to-year="records.to_year"
-        />
+  <section
+    class="space-y-4"
+    data-testid="historical-card"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold">
+        Historical
+      </h3>
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        icon="i-lucide-download"
+        label="Export"
+        :loading="exporting"
+        :disabled="!records?.sources.length"
+        @click="exportRecords"
+      />
+    </div>
+    <div class="grid items-start gap-4 sm:grid-cols-2">
+      <RaRatingSelect
+        v-model="historical"
+        label="Historical of occurrence"
+        :guides="guides"
+        :issue="issue"
+        :disabled="disabled"
+      />
+      <div class="grid gap-4 sm:grid-cols-2">
+        <UFormField
+          label="Review past occurrences from"
+          name="review_from_year"
+        >
+          <USelectMenu
+            v-model="reviewFrom"
+            value-key="value"
+            :items="yearItems"
+            :placeholder="String(defaultYears.from)"
+            :disabled="disabled"
+            :search-input="false"
+            :clear="!disabled"
+            class="w-full"
+            aria-label="Review past occurrences from"
+          />
+        </UFormField>
+        <UFormField
+          label="to"
+          name="review_to_year"
+          :error="yearsIssue"
+        >
+          <USelectMenu
+            v-model="reviewTo"
+            value-key="value"
+            :items="yearItems"
+            :placeholder="String(defaultYears.to)"
+            :disabled="disabled"
+            :search-input="false"
+            :clear="!disabled"
+            class="w-full"
+            aria-label="Review past occurrences to"
+          />
+        </UFormField>
       </div>
     </div>
-  </UCard>
+    <div
+      v-if="records?.sources.length"
+      class="space-y-3"
+      data-testid="past-sources"
+    >
+      <RaHistoricalSource
+        v-for="source in records.sources"
+        :key="source.key"
+        :source="source"
+        :from-year="records.from_year"
+        :to-year="records.to_year"
+      />
+    </div>
+  </section>
 </template>
