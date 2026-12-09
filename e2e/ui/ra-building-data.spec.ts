@@ -12,6 +12,7 @@ test.setTimeout(90_000)
 
 const NEW_BUILDING = '/masterdata/masterbuilding/new'
 const PIN = { latitude: -6.2456, longitude: 106.8022 }
+const CITY = { province: 'DKI Jakarta', city: 'Jakarta Selatan', regency_code: '31.74' }
 
 async function mocks(page: Page, options: LookupOptions = {}) {
   const log = await mockRa(page)
@@ -47,8 +48,8 @@ async function typeZip(page: Page, zip: string) {
 /** A head office building needs its region (Sub Directorate) and Group. */
 const ORGANIZATION = { sub_directorate: 'General Services', org_group: 'Facilities', directorate: 'OPS' }
 async function pickOrganization(page: Page) {
-  await pick(page, 'Region', 'General Services')
-  await pick(page, 'Group of the region', 'Facilities')
+  await pick(page, 'Sub-directorate', 'General Services')
+  await pick(page, 'Group of the sub-directorate', 'Facilities')
 }
 
 async function nameAndAddress(page: Page) {
@@ -61,8 +62,8 @@ async function nameAndAddress(page: Page) {
 test('a head office building picks its region and group, and the directorate follows', async ({ page }) => {
   const { log } = await mocks(page)
   await page.goto(NEW_BUILDING)
-  await expect(select(page, 'Region')).toBeVisible({ timeout: 60_000 })
-  await expect(select(page, 'Group of the region')).toBeDisabled()
+  await expect(select(page, 'Sub-directorate')).toBeVisible({ timeout: 60_000 })
+  await expect(select(page, 'Group of the sub-directorate')).toBeDisabled()
   await expect(page.getByText('Choose the region first.')).toBeVisible()
   await expect(page.getByText('In the building\'s own words. Optional.')).toBeVisible()
   // All three follow the region and are read-only.
@@ -71,16 +72,16 @@ test('a head office building picks its region and group, and the directorate fol
   }
   await expect(page.getByText('Autofilled from the form.')).toHaveCount(3)
 
-  await pick(page, 'Region', 'General Services')
+  await pick(page, 'Sub-directorate', 'General Services')
   await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('OPS')
   await expect(page.getByRole('textbox', { name: 'Sub Directorate', exact: true })).toHaveValue('General Services')
-  await pick(page, 'Group of the region', 'Facilities')
+  await pick(page, 'Group of the sub-directorate', 'Facilities')
   await expect(page.getByRole('textbox', { name: 'Group', exact: true })).toHaveValue('Facilities')
 
   await page.getByRole('textbox', { name: 'Region Description' }).fill('The head office floors')
   await nameAndAddress(page)
   await typeZip(page, '12920')
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({
     kind: 'head_office', region_description: 'The head office floors', sub_directorate: 'General Services', org_group: 'Facilities', directorate: 'OPS',
@@ -95,12 +96,12 @@ test('a new head office building starts with the user\'s own region and group; a
     id: 1, display_name: 'Test User', email: 'test@example.com', directorate: 'OPS', sub_directorate: 'General Services', org_group: 'Facilities',
   } }))
   await page.goto(NEW_BUILDING)
-  await expect(select(page, 'Region')).toContainText('General Services', { timeout: 60_000 })
-  await expect(select(page, 'Group of the region')).toContainText('Facilities')
+  await expect(select(page, 'Sub-directorate')).toContainText('General Services', { timeout: 60_000 })
+  await expect(select(page, 'Group of the sub-directorate')).toContainText('Facilities')
   await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('OPS')
 
   // In two directorates: the user's stays, and they may pick the other of the two.
-  await pick(page, 'Region', 'Shared Services')
+  await pick(page, 'Sub-directorate', 'Shared Services')
   await expect(page.getByText('This region is in more than one directorate. Pick one.')).toBeVisible()
   await expect(select(page, 'Directorate')).toContainText('OPS')
   await select(page, 'Directorate').click()
@@ -108,9 +109,9 @@ test('a new head office building starts with the user\'s own region and group; a
   await page.getByRole('option', { name: 'Technology', exact: true }).click()
   await expect(select(page, 'Directorate')).toContainText('Technology')
 
-  await pick(page, 'Region', 'Digital')
+  await pick(page, 'Sub-directorate', 'Digital')
   await expect(page.getByText('This region has no groups.')).toBeVisible()
-  await expect(select(page, 'Group of the region')).toBeDisabled()
+  await expect(select(page, 'Group of the sub-directorate')).toBeDisabled()
   await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('Technology')
 })
 
@@ -118,10 +119,10 @@ test('a saved head office building keeps a region and group that are no longer l
   await mocks(page)
   await building(page, { sub_directorate: 'Closed Unit', org_group: 'Old Group', directorate: 'OPS' })
   await page.goto('/admin/buildings/1')
-  await expect(select(page, 'Region')).toContainText('Closed Unit', { timeout: 60_000 })
-  await expect(select(page, 'Group of the region')).toContainText('Old Group')
+  await expect(select(page, 'Sub-directorate')).toContainText('Closed Unit', { timeout: 60_000 })
+  await expect(select(page, 'Group of the sub-directorate')).toContainText('Old Group')
   await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('OPS')
-  await select(page, 'Region').click()
+  await select(page, 'Sub-directorate').click()
   await expect(page.getByRole('option').first()).toHaveText('Closed Unit')
 })
 
@@ -155,7 +156,7 @@ test('province, city, district and zip code follow each other, and a change clea
   await pick(page, 'Zip code', /^10330/)
   await pickOrganization(page)
   await nameAndAddress(page)
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({
     province: 'Jawa Barat', province_code: '32', city: 'Kota Bandung', regency_code: '32.73', district: 'Bandung Wetan', district_code: '32.73.09', zip_code: '10330',
@@ -166,7 +167,7 @@ test('a zip code typed first fills the places, and asks when it is in several di
   await mocks(page)
   await page.goto(NEW_BUILDING)
   await expect(select(page, 'Province')).toBeEnabled({ timeout: 60_000 })
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect(page.getByText('Enter the province.')).toBeVisible()
   await typeZip(page, '12120')
   // Filled places drop their messages.
@@ -196,7 +197,7 @@ test('a saved address that is not in the list stays, with a hint to pick it', as
   await expect(select(page, 'District')).toContainText('Setiabudi')
 
   const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/ra/locations/1'))
-  await page.getByRole('button', { name: 'Save building' }).click()
+  await page.getByRole('button', { name: 'Save head office' }).click()
   const sent = (await request).postDataJSON() as Record<string, unknown>
   expect(sent).toMatchObject({ province: 'DKI Jakarta', city: 'Jakarta Selatan', district: 'Setiabudi', zip_code: '12920' })
   expect(sent).not.toHaveProperty('regency_code')
@@ -212,7 +213,7 @@ test('without the region list the address is typed, and the building still saves
   await page.getByRole('textbox', { name: /^City/ }).fill('Jakarta Selatan')
   await page.getByRole('textbox', { name: /^District/ }).fill('Setiabudi')
   await page.getByRole('textbox', { name: /^Zip code/ }).fill('12920')
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({ province: 'DKI Jakarta', city: 'Jakarta Selatan', zip_code: '12920' })
   expect(log.created[0]).not.toHaveProperty('province_code')
@@ -274,10 +275,10 @@ test('looking up a typed zip code and a region\'s groups are said to be loading'
   const lookup = await hold(page, /\/api\/wilayah\/postal-codes\//)
   await page.goto(NEW_BUILDING)
   await expect(select(page, 'Province')).toBeEnabled({ timeout: 60_000 })
-  await pick(page, 'Region', 'General Services')
+  await pick(page, 'Sub-directorate', 'General Services')
   await expect(page.getByRole('status').filter({ hasText: 'Loading groups of General Services…' })).toBeVisible()
   groups()
-  await expect(select(page, 'Group of the region')).toBeEnabled()
+  await expect(select(page, 'Group of the sub-directorate')).toBeEnabled()
   await expect(page.getByText(/^Loading groups/)).toHaveCount(0)
 
   await typeZip(page, '12120')
@@ -529,7 +530,7 @@ const WARDEN = { kind: 'floor_warden', seq: 1, name: 'Satrio', phone: '0819', gr
 
 test('hospital, police and fire brigade start with the nearest places, saved only by Save contacts', async ({ page }) => {
   const { log, lookups } = await mocks(page)
-  await building(page, { ...PIN, contacts: [WARDEN] })
+  await building(page, { ...PIN, ...CITY, contacts: [WARDEN] })
   await page.goto('/admin/buildings/1?tab=contacts')
   await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah', { timeout: 60_000 })
   await expect(page.getByRole('textbox', { name: 'Police station 1' })).toHaveValue('Polsek Pondok Aren')
@@ -542,7 +543,10 @@ test('hospital, police and fire brigade start with the nearest places, saved onl
   await expect(geoapify).toHaveAttribute('href', 'https://www.geoapify.com/')
   await expect(geoapify).not.toHaveAttribute('rel', /nofollow/)
   await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright')
-  expect(lookups.nearby).toEqual(['/api/ra/locations/1/nearby-emergency'])
+  // Asked with the pin and the building's city, not its id: the same lookup an unsaved form makes.
+  expect(lookups.nearby).toHaveLength(1)
+  const asked = new URL(lookups.nearby[0]!, 'http://localhost').searchParams
+  expect(Object.fromEntries(asked)).toMatchObject({ lat: '-6.2456', lng: '106.8022', province: 'DKI Jakarta', city: 'Jakarta Selatan' })
 
   // Drafts: nothing saved, and leaving the tab asks nothing.
   await page.getByRole('tab', { name: 'Details' }).click()
@@ -632,13 +636,40 @@ test('a contact saved from a record merged into a place marks that place as adde
   await expect(list.getByRole('button', { name: 'Use RS Premier Bintaro' })).toBeVisible()
 })
 
-test('without a pin the contacts say how to get nearby places', async ({ page }) => {
+test('without a pin the contacts list the places of the building\'s city by name', async ({ page }) => {
   const { lookups } = await mocks(page)
-  await building(page, { contacts: [] })
+  await building(page, { ...CITY, contacts: [] })
   await page.goto('/admin/buildings/1?tab=contacts')
-  await expect(page.getByText('Pin the building on the Map tab to see nearby hospitals, police and fire stations.')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('button', { name: /^Nearby places/ })).toHaveCount(0)
-  expect(lookups.nearby).toEqual([])
+  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click({ timeout: 60_000 })
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await expect(list.getByText('The places of Jakarta Selatan, by name.')).toBeVisible()
+  // By name, with no distance, and nothing is put in the contacts by itself.
+  await expect(list.getByRole('listitem').first()).toHaveAccessibleName('RS Pondok Indah')
+  await expect(list.getByText(/km away/)).toHaveCount(0)
+  await expect(page.getByText('From the nearby places, check before saving')).toHaveCount(0)
+  expect(lookups.nearby).toHaveLength(1)
+  const asked = new URL(lookups.nearby[0]!, 'http://localhost').searchParams
+  expect(asked.has('lat')).toBe(false)
+  expect(asked.get('city')).toBe('Jakarta Selatan')
+})
+
+test('a city whose places are not read yet says so', async ({ page }) => {
+  await mocks(page, { cityNotRead: true })
+  await building(page, { ...CITY, contacts: [] })
+  await page.goto('/admin/buildings/1?tab=contacts')
+  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click({ timeout: 60_000 })
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await expect(list.getByText('Places for Jakarta Selatan aren\'t read yet.')).toBeVisible()
+})
+
+test('a place without a phone says so, and complete places come first', async ({ page }) => {
+  await mocks(page)
+  await building(page, { ...PIN, contacts: [] })
+  await page.goto('/admin/buildings/1?tab=contacts')
+  await page.getByRole('button', { name: 'Nearby places: Police' }).click({ timeout: 60_000 })
+  const list = page.getByRole('dialog', { name: 'Nearby: Police' })
+  await expect(list.getByRole('listitem', { name: 'Polsek Pondok Aren' }).getByText('No phone yet')).toBeVisible()
+  await expect(list.getByText('No phone number')).toHaveCount(0)
 })
 
 for (const [nearby, note] of [
@@ -685,22 +716,22 @@ test('a new building suggests places around its pin once the contacts are opened
 test('a head office building cannot be saved without its Sub Directorate and Group', async ({ page }) => {
   const { log } = await mocks(page)
   await page.goto(NEW_BUILDING)
-  await expect(select(page, 'Region')).toBeVisible({ timeout: 60_000 })
+  await expect(select(page, 'Sub-directorate')).toBeVisible({ timeout: 60_000 })
   await nameAndAddress(page)
   await typeZip(page, '12920')
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   // Each message once, under the field to fill in.
-  await expect(page.getByText('Choose the region.', { exact: true })).toHaveCount(1)
+  await expect(page.getByText('Choose the Sub Directorate.', { exact: true })).toHaveCount(1)
   await expect(page.getByText('Choose the group.', { exact: true })).toHaveCount(1)
   expect(log.created).toHaveLength(0)
 
-  await pick(page, 'Region', 'General Services')
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await pick(page, 'Sub-directorate', 'General Services')
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect(page.getByText('Choose the group.', { exact: true })).toHaveCount(1)
   expect(log.created).toHaveLength(0)
 
-  await pick(page, 'Group of the region', 'Facilities')
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await pick(page, 'Group of the sub-directorate', 'Facilities')
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
 })
 
@@ -718,7 +749,7 @@ test('a new building\'s on-site capacity starts at 0 and is never sent empty', a
   const capacity = page.getByRole('spinbutton', { name: 'On-site capacity' })
   await expect(capacity).toHaveValue('0', { timeout: 60_000 })
   await fillNewBuilding(page)
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({ onsite_capacity: 0 })
 
@@ -727,14 +758,14 @@ test('a new building\'s on-site capacity starts at 0 and is never sent empty', a
   await expect(capacity).toHaveValue('0', { timeout: 60_000 })
   await capacity.fill('150')
   await fillNewBuilding(page)
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(2)
   expect(log.created[1]).toMatchObject({ onsite_capacity: 150 })
   await page.goto(NEW_BUILDING)
   await capacity.fill('150', { timeout: 60_000 })
   await capacity.fill('')
   await fillNewBuilding(page)
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(3)
   expect(log.created[2]).toMatchObject({ onsite_capacity: 0 })
 })
@@ -766,12 +797,12 @@ test('the Hyspace floor is typed after a fixed Lantai and saved as Lantai 12', a
   await expect(floor).toHaveAttribute('placeholder', '12')
 
   // Required with a Hyspace.
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect(page.getByText('Enter the Hyspace floor.')).toBeVisible()
   expect(log.created).toHaveLength(0)
 
   await floor.fill(' 12 ')
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({ hyspace_available: true, hyspace_floor: 'Lantai 12', hyspace_capacity: 40 })
 })
@@ -780,7 +811,7 @@ test('"Lantai" typed by habit is not stored twice', async ({ page }) => {
   const { log } = await mocks(page)
   await openHyspace(page)
   await page.getByRole('textbox', { name: 'Hyspace floor' }).fill(' lantai B1 ')
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({ hyspace_floor: 'Lantai B1' })
 })
@@ -790,19 +821,19 @@ test('the whole stored floor is at most 32 characters, and a floor that was too 
   await openHyspace(page)
   const floor = page.getByRole('textbox', { name: 'Hyspace floor' })
   await floor.fill('x'.repeat(25))
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
   expect(log.created[0]).toMatchObject({ hyspace_floor: `Lantai ${'x'.repeat(25)}` })
 
   await openHyspace(page)
   await page.getByRole('textbox', { name: 'Hyspace floor' }).fill('x'.repeat(26))
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect(page.getByText('At most 32 characters with "Lantai " in front.')).toBeVisible()
   expect(log.created).toHaveLength(1)
   await page.getByRole('textbox', { name: 'Hyspace floor' }).fill('7')
   // The message goes as the floor is corrected.
   await expect(page.getByText('At most 32 characters with "Lantai " in front.')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Add building' }).click()
+  await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(2)
   expect(log.created[1]).toMatchObject({ hyspace_floor: 'Lantai 7' })
 })
@@ -821,7 +852,7 @@ test('a saved Lantai 12 shows 12 once, and is saved as Lantai 5 when changed to 
   await expect(floor).toHaveValue('12', { timeout: 60_000 })
   await floor.fill('5')
   const saved = page.waitForRequest((request) => request.url().endsWith('/api/ra/locations/1') && request.method() === 'PUT')
-  await page.getByRole('button', { name: 'Save building' }).click()
+  await page.getByRole('button', { name: 'Save head office' }).click()
   expect((await saved).postDataJSON()).toMatchObject({ hyspace_floor: 'Lantai 5' })
 })
 
