@@ -550,7 +550,7 @@ async function save() {
             />
             <UFormField
               label="Probability rating"
-              help="Filled in: the higher of the two."
+              help="Highest value of the between Historical and Probability"
             >
               <UInput
                 :model-value="rating(singleRisk ? activeEvaluation.result.residual_probability : activeEvaluation.result.gross_probability)"

@@ -27,7 +27,7 @@ test('the form has a Historical card and a Probability card, without numbers in 
   await expect(probability.getByRole('heading', { name: 'Probability' })).toBeVisible()
   await expect(probability.getByRole('combobox', { name: 'Probability of occurrence' })).toBeVisible()
   await expect(probability.getByRole('textbox', { name: 'Probability rating' })).toBeDisabled()
-  await expect(probability.getByText('Filled in: the higher of the two.')).toBeVisible()
+  await expect(probability.getByText('Highest value of the between Historical and Probability')).toBeVisible()
   // Not in the Historical card: the probability, and the other way round.
   await expect(historical.getByRole('combobox', { name: 'Probability of occurrence' })).toHaveCount(0)
   await expect(probability.getByRole('combobox', { name: 'Historical of occurrence' })).toHaveCount(0)
