@@ -178,6 +178,9 @@ const appendixRows = computed(() => functions.value.map((fn, index) => ({
 })))
 // Appendix: each function opens its report; one, some or all can be exported to Excel.
 const exporter = useBiancaExport()
+const reporter = useBiancaReportExcel()
+/** What the Appendix exports: the functions picked, or all of them. */
+const exportScope = computed(() => picked.value.length ? `${picked.value.length} selected` : 'all')
 const picked = ref<number[]>([])
 const allPicked = computed(() => appendixRows.value.length > 0 && picked.value.length === appendixRows.value.length)
 function togglePick(index: number, on: boolean) {
@@ -215,9 +218,10 @@ async function openReport(index: number) {
   if (!await savedFirst()) return
   await navigateTo(biancaReportPath(saved.value!.id, index + 1))
 }
-async function exportFunctions(indexes?: number[]) {
+/** `legacy`: the BIA workbook (Excel legacy); otherwise the Excel report. */
+async function exportFunctions(indexes?: number[], legacy = false) {
   if (!await savedFirst()) return
-  await exporter.run(saved.value!.id, indexes?.map((index) => index + 1))
+  await (legacy ? exporter : reporter).run(saved.value!.id, indexes?.map((index) => index + 1))
 }
 
 async function openFunction(index: number, value: BiancaPart = 'p1') {
@@ -3013,22 +3017,24 @@ const people = [
         </div>
         <div class="flex flex-wrap gap-2">
           <UButton
+            size="sm"
+            icon="i-lucide-file-spreadsheet"
+            :label="`Excel (${exportScope})`"
+            title="A report to calculate with: tables, key figures and charts"
+            :disabled="!appendixRows.length"
+            :loading="reporter.busy.value"
+            @click="exportFunctions(picked.length ? picked : undefined)"
+          />
+          <UButton
             color="neutral"
             variant="outline"
             size="sm"
             icon="i-lucide-file-spreadsheet"
-            :label="picked.length ? `Export ${picked.length} selected to Excel` : 'Export selected to Excel'"
-            :disabled="!picked.length"
-            :loading="exporter.busy.value"
-            @click="exportFunctions(picked)"
-          />
-          <UButton
-            size="sm"
-            icon="i-lucide-file-spreadsheet"
-            label="Export all to Excel"
+            :label="`Excel legacy (${exportScope})`"
+            title="The BIA workbook, in the template's layout (to fill in and upload back)"
             :disabled="!appendixRows.length"
             :loading="exporter.busy.value"
-            @click="exportFunctions()"
+            @click="exportFunctions(picked.length ? picked : undefined, true)"
           />
         </div>
       </div>
@@ -3115,8 +3121,17 @@ const people = [
                     icon="i-lucide-file-spreadsheet"
                     label="Excel"
                     :aria-label="`Export ${row.name} to Excel`"
-                    :disabled="exporter.busy.value"
+                    :disabled="reporter.busy.value"
                     @click="exportFunctions([row.index])"
+                  />
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    label="Legacy"
+                    :aria-label="`Export ${row.name} to Excel legacy`"
+                    :disabled="exporter.busy.value"
+                    @click="exportFunctions([row.index], true)"
                   />
                   <UButton
                     v-if="editable"

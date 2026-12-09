@@ -542,9 +542,16 @@ export function useBiancaDownload() {
 }
 
 /** Export a BIA to the BIA workbook (all its functions, or those numbered, 1-based). */
+/** "Excel legacy": the BIA workbook (the template's layout, to fill in and upload back). */
 export function useBiancaExport() {
   const { busy, download } = useBiancaDownload()
-  return { busy, run: (id: number, functions?: number[]) => download(biancaExportUrl(id, functions), `BIA-${id}.xlsx`, 'Excel file downloaded') }
+  return { busy, run: (id: number, functions?: number[]) => download(biancaExportUrl(id, functions), `BIA-${id}.xlsx`, 'Excel legacy downloaded') }
+}
+
+/** "Excel": the BIA as a report to calculate with (tables, key figures, charts). */
+export function useBiancaReportExcel() {
+  const { busy, download } = useBiancaDownload()
+  return { busy, run: (id: number, functions?: number[]) => download(biancaReportExcelUrl(id, functions), `BIA-${id}_report.xlsx`, 'Excel report downloaded') }
 }
 
 /** The whole BIA as a PDF report. */

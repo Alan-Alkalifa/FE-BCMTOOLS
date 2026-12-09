@@ -37,11 +37,18 @@ export function biancaReportPath(id: number, fn?: number) {
   return fn ? `/bianca/report/${id}?fn=${fn}` : `/bianca/report/${id}`
 }
 
-/** The BIA written into the BIA workbook: all its functions, or those numbered (1-based). */
+/** "Excel legacy": the BIA written into the BIA workbook, all its functions or those numbered (1-based). */
 export function biancaExportUrl(id: number, functions?: number[]) {
   return functions?.length
     ? `/api/bianca/assessments/${id}/export?functions=${functions.join(',')}`
     : `/api/bianca/assessments/${id}/export`
+}
+
+/** "Excel": the BIA as a report to calculate with (tables, figures, charts; MoM 9 Dec). */
+export function biancaReportExcelUrl(id: number, functions?: number[]) {
+  return functions?.length
+    ? `/api/bianca/assessments/${id}/report.xlsx?functions=${functions.join(',')}`
+    : `/api/bianca/assessments/${id}/report.xlsx`
 }
 
 /** Plain IDR with thousands separators (the cumulative loss cells). */
