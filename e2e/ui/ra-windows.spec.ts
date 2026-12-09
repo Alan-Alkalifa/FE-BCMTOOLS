@@ -217,7 +217,7 @@ const CLOSED_ANNUAL = {
   annual_review: { availability: 'windows', open: false, next_window: WINDOW },
 }
 
-for (const module of [{ base: '/ra', title: 'RA HO', noun: 'building' }, { base: '/ra-branch', title: 'RA Branch', noun: 'branch' }]) {
+for (const module of [{ base: '/ra', title: 'RA HO', noun: 'head office' }, { base: '/ra-branch', title: 'RA Branch', noun: 'branch' }]) {
   test(`${module.title}: New assessment shows when a Windows-only reason can be started`, async ({ page }) => {
     await mockRa(page, { windows: raWindowsCurrent(CLOSED_ANNUAL) })
     await page.goto(`${module.base}/manage/new`)
@@ -244,7 +244,7 @@ for (const module of [{ base: '/ra', title: 'RA HO', noun: 'building' }, { base:
     await page.goto(`${module.base}/manage`)
     const banner = page.getByRole('status').filter({ hasText: 'Assessment windows are open' })
     await expect(banner).toBeVisible({ timeout: 60_000 })
-    await expect(banner).toContainText(`Annual review: open until 31 Dec 2026 (${module.noun === 'branch' ? 'branches' : 'buildings'} due by 31 Mar 2027).`)
+    await expect(banner).toContainText(`Annual review: open until 31 Dec 2026 (${module.noun === 'branch' ? 'branches' : 'head offices'} due by 31 Mar 2027).`)
   })
 
   test(`${module.title}: Renewals shows the window bar and Generate is off outside it`, async ({ page }) => {

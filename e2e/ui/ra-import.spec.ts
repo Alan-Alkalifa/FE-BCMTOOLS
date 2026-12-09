@@ -92,8 +92,8 @@ test('Import from Excel takes one workbook: the reason first, then the template 
 
   // A new building asks for its details straight away.
   await pickReason(page, dialog, 'New building')
-  await expect(dialog.getByRole('group', { name: 'Building details' })).toBeVisible()
-  await expect(dialog.getByRole('textbox', { name: /Building name/ })).toHaveValue('')
+  await expect(dialog.getByRole('group', { name: 'Head Office details' })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: /Head Office name/ })).toHaveValue('')
   await expect(dialog.getByText('Choose the filled workbook.')).toBeVisible()
 
   // A non-.xlsx file is refused before it is sent.
@@ -105,7 +105,7 @@ test('Import from Excel takes one workbook: the reason first, then the template 
   await expect(dialog.getByText('HO Risk Assessment Location – Version 2025 – r4')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Choose another file' })).toBeVisible()
   // The empty details are filled in from the workbook.
-  await expect(dialog.getByRole('textbox', { name: /Building name/ })).toHaveValue('Griya CIMB Niaga 2')
+  await expect(dialog.getByRole('textbox', { name: /Head Office name/ })).toHaveValue('Griya CIMB Niaga 2')
   await expect(dialog.getByRole('textbox', { name: 'Zip code' })).toHaveValue('15224')
   // What the file holds, in words.
   for (const text of ['8 emergency contacts', '1.725 employees', '25 recovery team members', '39 call tree contacts', '33 of 33 hazards rated']) {
@@ -157,7 +157,7 @@ test('a new building is checked, then imported as a draft RA', async ({ page }) 
   const dialog = await openImport(page)
   await pickReason(page, dialog, 'New building')
   await dialog.getByLabel('Choose the RA workbook').setInputFiles(WORKBOOK)
-  await expect(dialog.getByRole('textbox', { name: /Building name/ })).toHaveValue('Griya CIMB Niaga 2')
+  await expect(dialog.getByRole('textbox', { name: /Head Office name/ })).toHaveValue('Griya CIMB Niaga 2')
   await importButton(dialog).click()
   await expect(dialog.getByText('Enter the province.')).toBeVisible()
   expect(sent).toHaveLength(0)
@@ -178,7 +178,7 @@ test('a new building is checked, then imported as a draft RA', async ({ page }) 
   await expect(dialog.getByRole('textbox', { name: 'LICOM mobile number' })).toHaveValue('081802331872')
   await importButton(dialog).click()
   await expect(dialog.getByText('RA-2026-0055 created for Griya CIMB Niaga 2')).toBeVisible()
-  await expect(dialog.getByText('New building HO-0041. It waits for approval.')).toBeVisible()
+  await expect(dialog.getByText('New head office HO-0041. It waits for approval.')).toBeVisible()
   await expect(dialog.getByRole('link', { name: 'Open RA' })).toHaveAttribute('href', '/ra/manage/55')
   await expect(dialog.getByRole('button', { name: 'Close' }).last()).toBeVisible()
   expect(sent[0]!.file).toBe('Griya.xlsx')
@@ -199,13 +199,13 @@ test('a new head office building takes its Region and Group from the organizatio
   const dialog = await openImport(page)
   await pickReason(page, dialog, 'New building')
   await dialog.getByLabel('Choose the RA workbook').setInputFiles(WORKBOOK)
-  await expect(dialog.getByRole('textbox', { name: /Building name/ })).toHaveValue('Griya CIMB Niaga 2')
+  await expect(dialog.getByRole('textbox', { name: /Head Office name/ })).toHaveValue('Griya CIMB Niaga 2')
   for (const [name, value] of [['Province', 'Banten'], ['City', 'Tangerang Selatan'], ['District', 'Pondok Aren']] as const) {
     await dialog.getByRole('textbox', { name }).fill(value)
   }
   await expect(dialog.getByText('Choose the region first.')).toBeVisible()
   await importButton(dialog).click()
-  await expect(dialog.getByText('Choose the region.', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('Choose the Sub Directorate.', { exact: true })).toBeVisible()
   expect(sent).toHaveLength(0)
 
   // A region in two directorates asks which.
@@ -257,9 +257,9 @@ test('an annual review renews a registered building picked from the list', async
   const dialog = await openImport(page)
   await pickReason(page, dialog, 'Annual review')
   // No building details to type: only buildings with a final RA to renew.
-  await expect(dialog.getByRole('group', { name: 'Building details' })).toHaveCount(0)
-  await expect(dialog.getByText('Choose the building.')).toBeVisible()
-  const picker = dialog.getByRole('button', { name: 'Building', exact: true })
+  await expect(dialog.getByRole('group', { name: 'Head Office details' })).toHaveCount(0)
+  await expect(dialog.getByText('Choose the head office.')).toBeVisible()
+  const picker = dialog.getByRole('button', { name: 'Head Office', exact: true })
   await picker.click()
   await expect(page.getByRole('option', { name: /Griya CIMB Niaga 2/ })).toBeVisible()
   await expect(page.getByRole('option', { name: /Graha CIMB Niaga/ })).toHaveCount(0)
@@ -282,7 +282,7 @@ test('a structural change picks its renewal date, and the API\'s answer lands on
   await griyaHasAFinalRa(page)
   const dialog = await openImport(page)
   await pickReason(page, dialog, 'Structural change')
-  await dialog.getByRole('button', { name: 'Building', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Head Office', exact: true }).click()
   await page.getByRole('option', { name: /Griya CIMB Niaga 2/ }).click()
   await dialog.getByLabel('Choose the RA workbook').setInputFiles(WORKBOOK)
   // The workbook names another building.

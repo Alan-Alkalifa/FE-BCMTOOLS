@@ -3,8 +3,8 @@ import type { RaCrisisType } from '~/composables/useRa'
 
 /**
  * Sites configuration > Disaster or incident: whether each hazard is a disaster or an incident. A
- * crisis follows its hazard: it is declared, monitored and approved in that menu (Disaster or
- * Incident). Live for everyone as soon as it is saved, and audited; a crisis already declared
+ * event follows its hazard: it is declared, monitored and approved in that menu (Disaster or
+ * Incident). Live for everyone as soon as it is saved, and audited; an event already declared
  * moves with its hazard. By default the Natural disasters (H01-H09) are disasters.
  */
 const toast = useToast()

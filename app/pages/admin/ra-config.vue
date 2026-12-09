@@ -392,6 +392,7 @@ async function discard() {
             <AdminRaConfigMediacloud />
             <AdminRaConfigFirms />
             <AdminRaConfigGdacs />
+            <AdminRaConfigSitesEvents />
           </div>
         </template>
         <template #emergency-places>

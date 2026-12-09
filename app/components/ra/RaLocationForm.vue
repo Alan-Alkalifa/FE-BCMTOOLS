@@ -114,7 +114,7 @@ const schema = computed(() => z.object({
   // its Group.
   if (!isBranch.value) {
     if (!value.sub_directorate) {
-      context.addIssue({ code: 'custom', path: ['sub_directorate'], message: fromStructure.value ? 'Choose the region.' : 'Choose the Sub Directorate.' })
+      context.addIssue({ code: 'custom', path: ['sub_directorate'], message: 'Choose the Sub Directorate.' })
     }
     if (!value.org_group && groupRequired.value) {
       context.addIssue({ code: 'custom', path: ['org_group'], message: 'Choose the group.' })
@@ -506,7 +506,7 @@ async function onSubmit() {
             <template v-else-if="fromStructure">
               <div class="space-y-4">
                 <UFormField
-                  label="Region (Sub-directorate)"
+                  label="Sub-directorate"
                   name="sub_directorate"
                   required
                 >
@@ -514,9 +514,9 @@ async function onSubmit() {
                     :model-value="state.sub_directorate || undefined"
                     :items="officeRegionItems"
                     :clear="Boolean(state.sub_directorate)"
-                    placeholder="Choose the region"
+                    placeholder="Choose the sub-directorate"
                     class="w-full"
-                    aria-label="Region"
+                    aria-label="Sub-directorate"
                     @update:model-value="pickOfficeRegion"
                     @clear="pickOfficeRegion(undefined)"
                   />
@@ -534,7 +534,7 @@ async function onSubmit() {
                     :loading="officeGroupSlow"
                     :placeholder="officeGroupWaiting ?? 'Choose the group'"
                     class="w-full"
-                    aria-label="Group of the region"
+                    aria-label="Group of the sub-directorate"
                     @update:model-value="(value: string | null | undefined) => (state.org_group = value ?? '')"
                   />
                   <template

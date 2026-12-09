@@ -338,17 +338,13 @@ function openAssessment(_event: Event, row: { original: RaAssessmentSummary }) {
           </fieldset>
         </template>
         <template #contacts>
-          <fieldset
-            :disabled="!canEdit"
-            class="min-w-0"
-          >
-            <RaContactsForm
-              :key="`contacts-${formKey}`"
-              :location="location"
-              :suggest="canEdit && tab === 'contacts'"
-              @saved="onSaved"
-            />
-          </fieldset>
+          <RaContactsForm
+            :key="`contacts-${formKey}`"
+            :location="location"
+            :suggest="canEdit && tab === 'contacts'"
+            :readonly="!canEdit"
+            @saved="onSaved"
+          />
         </template>
         <template
           v-if="ra.hasLcp"
