@@ -3062,7 +3062,7 @@ const people = [
               <th class="px-4 py-2 font-medium">
                 Expected MTD
               </th>
-              <th class="w-48 px-4 py-2 font-medium">
+              <th class="w-12 px-4 py-2 font-medium">
                 <span class="sr-only">Actions</span>
               </th>
             </tr>
@@ -3115,25 +3115,6 @@ const people = [
               <td class="px-4 py-2">
                 <div class="flex justify-end gap-1">
                   <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-file-spreadsheet"
-                    label="Excel"
-                    :aria-label="`Export ${row.name} to Excel`"
-                    :disabled="reporter.busy.value"
-                    @click="exportFunctions([row.index])"
-                  />
-                  <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    label="Legacy"
-                    :aria-label="`Export ${row.name} to Excel legacy`"
-                    :disabled="exporter.busy.value"
-                    @click="exportFunctions([row.index], true)"
-                  />
-                  <UButton
                     v-if="editable"
                     color="neutral"
                     variant="ghost"
@@ -3150,7 +3131,7 @@ const people = [
       </div>
       <template #footer>
         <p class="text-xs text-muted">
-          Click a function for its report. The Excel export is the BIA workbook (Template BIA Ver 2.4), filled in with the saved BIA.
+          Click a function for its report. Tick functions to export only those; with none ticked, Excel and Excel legacy export them all.
         </p>
       </template>
     </UCard>
