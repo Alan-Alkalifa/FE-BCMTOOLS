@@ -96,7 +96,7 @@ onMounted(() => window.addEventListener('afterprint', () => (printing.value = nu
     :title="data?.ref_no ? `Report · BIA ${data.ref_no}` : 'Report'"
     icon="i-lucide-file-text"
     :crumbs="[
-      { label: 'BIANCA' },
+      { label: 'BIA' },
       fromQuery === 'monitoring'
         ? { label: 'Monitoring', to: '/bianca/monitoring' }
         : fromQuery === 'approval'

@@ -131,7 +131,7 @@ function onImported(assessment: { id: number }) {
     title="Manage BIA"
     icon="i-lucide-list-checks"
     description="Your BIA drafts and your Group's (to read), until they are submitted. Submitted and final BIAs are in Monitoring; the ones you sign off are in Approval."
-    :crumbs="[{ label: 'BIANCA' }, { label: 'Manage' }]"
+    :crumbs="[{ label: 'BIA' }, { label: 'Manage' }]"
   >
     <template #actions>
       <template v-if="can('bianca.create')">
@@ -149,6 +149,8 @@ function onImported(assessment: { id: number }) {
         />
       </template>
     </template>
+
+    <BiancaWindowStatus class="mb-6" />
 
     <SkeletonTable
       v-if="showSkeleton"
@@ -273,10 +275,29 @@ function onImported(assessment: { id: number }) {
           <span class="tabular-nums">{{ row.original.functions }}</span>
         </template>
         <template #next_step-cell="{ row }">
-          <span
-            class="text-sm"
-            :class="TONE[row.original.next_tone ?? 'neutral']"
-          >{{ row.original.next_step || '—' }}</span>
+          <UBadge
+            v-if="row.original.window_phase === 'closed'"
+            color="error"
+            variant="subtle"
+            size="sm"
+            icon="i-lucide-calendar-x"
+            label="Window closed"
+            :title="`Read only since ${formatDate(row.original.edit_until)}: opens again in the next window or with a BCM window exception.`"
+          />
+          <template v-else>
+            <span
+              class="text-sm"
+              :class="TONE[row.original.next_tone ?? 'neutral']"
+            >{{ row.original.next_step || '—' }}</span>
+            <p
+              v-if="row.original.window_phase && row.original.edit_until"
+              class="mt-0.5 text-xs"
+              :class="row.original.window_phase === 'grace' ? 'text-warning' : 'text-muted'"
+              :title="row.original.window_phase === 'grace' ? 'Its assessment window has closed: these are the grace days.' : 'Submit before this date.'"
+            >
+              Submit by {{ formatDate(row.original.edit_until) }}
+            </p>
+          </template>
         </template>
         <template #input_method-cell="{ row }">
           {{ BIANCA_INPUT_METHOD[row.original.input_method] }}

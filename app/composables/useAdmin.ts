@@ -759,7 +759,7 @@ export const BIANCA_ACTIVITY: Record<string, { label: string, icon: string, tone
 }
 
 export const BIANCA_ACTIVITY_GROUPS = [
-  { label: 'All BIANCA activity', value: 'all' },
+  { label: 'All BIA activity', value: 'all' },
   { label: 'Assessments & edits', value: 'assessments' },
   { label: 'Sign-off & approvals', value: 'signoff' },
   { label: 'Reminders & renewals', value: 'reminders' },
@@ -925,18 +925,18 @@ export function biancaActivityRecord(row: AuditEvent): { label: string, ref: str
     }
   }
   if (row.event.startsWith('bianca.settings')) {
-    return { label: 'BIANCA reminder settings', ref: null, to: '/admin/bianca-config?tab=reminders' }
+    return { label: 'BIA reminder settings', ref: null, to: '/admin/bianca-config?tab=reminders' }
   }
   if (row.event === 'bianca.email_templates_updated') {
-    return { label: 'BIANCA email templates', ref: null, to: '/admin/bianca-config?tab=email-templates' }
+    return { label: 'BIA email templates', ref: null, to: '/admin/bianca-config?tab=email-templates' }
   }
   if (row.event.startsWith('bianca.bcm_role')) {
     return { label: 'Operational BCM roles', ref: null, to: '/admin/master-data/bcm-roles' }
   }
   if (row.event === 'bianca.monitoring_exported') {
-    return { label: 'BIANCA Monitoring', ref: null, to: '/bianca/monitoring' }
+    return { label: 'BIA Monitoring', ref: null, to: '/bianca/monitoring' }
   }
-  return { label: orgGroup ?? 'BIANCA', ref, to: null }
+  return { label: orgGroup ?? 'BIA', ref, to: null }
 }
 
 export function biancaActivityFailureReason(row: AuditEvent): string | null {

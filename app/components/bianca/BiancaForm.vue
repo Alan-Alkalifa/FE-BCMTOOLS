@@ -81,6 +81,32 @@ const renewalDays = computed(() => {
   if (!due) return null
   return Math.round((Date.parse(`${due}T00:00:00`) - new Date(new Date().toDateString()).getTime()) / 86_400_000)
 })
+/** Assessment window banner for unsubmitted drafts opened in a window or under an exception. */
+const windowNote = computed(() => {
+  const value = saved.value
+  const state = value?.window
+  if (!value || value.status !== 'draft' || !state?.edit_until || !state.phase || state.phase === 'closed') return null
+  const until = formatDate(state.edit_until)
+  if (state.exception) {
+    return {
+      color: 'info' as const,
+      title: `Opened by a window exception until ${until}.`,
+      description: `BCM Admin granted it${state.exception.granted_by ? ` (${state.exception.granted_by})` : ''}: ${state.exception.note}. Submit by ${until}; approval can finish later.`,
+    }
+  }
+  if (state.phase === 'grace') {
+    return {
+      color: 'warning' as const,
+      title: `Grace days: submit by ${until}.`,
+      description: `The window ${state.window?.name ?? ''} closed on ${formatDate(state.window?.ends_on)}. After ${until} this draft is read-only until the next window.`,
+    }
+  }
+  return {
+    color: 'info' as const,
+    title: `Started in the window ${state.window?.name ?? ''}: submit by ${until}.`,
+    description: 'After that it is read-only until the next window opens or BCM Admin grants a window exception. Approval can finish after the window closes.',
+  }
+})
 function onComments(rows: BiancaComment[]) {
   if (saved.value) saved.value = { ...saved.value, comments: rows }
 }
@@ -1456,6 +1482,14 @@ const people = [
     />
 
     <UAlert
+      v-if="windowNote"
+      :color="windowNote.color"
+      variant="subtle"
+      icon="i-lucide-calendar-clock"
+      :title="windowNote.title"
+      :description="windowNote.description"
+    />
+    <UAlert
       v-if="failure"
       color="error"
       variant="subtle"
@@ -1468,9 +1502,9 @@ const people = [
       v-if="!editable && saved"
       color="neutral"
       variant="subtle"
-      icon="i-lucide-lock"
-      title="This BIA can't be edited"
-      description="Only a draft you created can be edited."
+      :icon="saved.window?.phase === 'closed' ? 'i-lucide-calendar-x' : 'i-lucide-lock'"
+      :title="saved.window?.phase === 'closed' ? `Read only: its assessment window closed${saved.window.edit_until ? ` (last day ${formatDate(saved.window.edit_until)})` : ''}` : 'This BIA can\'t be edited'"
+      :description="saved.window?.phase === 'closed' ? 'It can be changed and submitted again when the next window opens, or when BCM Admin grants a window exception for this Group.' : 'Only a draft you created can be edited.'"
     />
 
     <!-- What blocks the submit, and apart from it what is only worth a look (it doesn't block) -->
@@ -3125,7 +3159,7 @@ const people = [
           v-for="(step, i) in lookups.signoff_steps"
           :key="step.code"
           :label="`${i + 1}. ${step.title}${step.required ? '' : ' (optional)'}`"
-          :help="step.signer_mode === 'creator' ? 'The creator signs by submitting.' : step.bcm_role ? `Eligible signers: active ${bcmRoleLabel(step.bcm_role)} assignments with BIA access.` : step.signer_mode === 'fixed' ? 'Assigned by the configuration.' : 'Choose an active BIANCA user before submitting.'"
+          :help="step.signer_mode === 'creator' ? 'The creator signs by submitting.' : step.bcm_role ? `Eligible signers: active ${bcmRoleLabel(step.bcm_role)} assignments with BIA access.` : step.signer_mode === 'fixed' ? 'Assigned by the configuration.' : 'Choose an active BIA user before submitting.'"
         >
           <p
             v-if="step.signer_mode === 'creator'"
@@ -3162,7 +3196,7 @@ const people = [
           v-else
           class="text-sm text-muted"
         >
-          After Submit, each signer approves the BIA in turn (BIANCA > Approval), or returns it to you for changes.
+          After Submit, each signer approves the BIA in turn (BIA > Approval), or returns it to you for changes.
         </p>
 
         <!-- Submit for approval, as on an SCCA: off, saying why, until the saved draft is complete -->

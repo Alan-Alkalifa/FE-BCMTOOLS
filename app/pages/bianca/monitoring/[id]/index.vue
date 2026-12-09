@@ -815,7 +815,7 @@ const backNavigation = computed(() => {
 })
 
 const pageCrumbs = computed(() => [
-  { label: 'BIANCA' },
+  { label: 'BIA' },
   { label: 'Monitoring', to: '/bianca/monitoring' },
   ...(backNavigation.value.middleCrumb ? [backNavigation.value.middleCrumb] : []),
   ...(detail.value ? [{ label: detail.value.ref_no }] : []),

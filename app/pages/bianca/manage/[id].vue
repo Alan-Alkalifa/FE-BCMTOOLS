@@ -23,7 +23,7 @@ const actionsId = `bianca-actions-${useId()}`
     :title="data?.ref_no ? `BIA ${data.ref_no}` : 'BIA'"
     icon="i-lucide-file-spreadsheet"
     :crumbs="[
-      { label: 'BIANCA' },
+      { label: 'BIA' },
       { label: 'Manage', to: '/bianca/manage' },
       { label: data?.ref_no ?? 'BIA' },
     ]"

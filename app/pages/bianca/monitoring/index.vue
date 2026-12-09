@@ -113,6 +113,11 @@ const availablePastYears = computed(() => {
     .sort((a, b) => b - a)
 })
 
+const { data: windowCurrent } = useBiancaWindows()
+const renewalWindowBar = computed(() =>
+  windowRenewalBar(windowCurrent.value?.reasons.find((r) => r.code === 'annual_review'), 'groups'),
+)
+
 const period = computed<Period>({
   get: () => {
     const { from, to } = filters.value
@@ -878,7 +883,7 @@ function record(id: number) {
     title="BIA monitoring"
     icon="i-lucide-chart-column"
     description="Every group's Business Impact Analysis: criticality categories, renewals due and sign-offs that are waiting."
-    :crumbs="[{ label: 'BIANCA' }, { label: 'Monitoring' }]"
+    :crumbs="[{ label: 'BIA' }, { label: 'Monitoring' }]"
   >
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <ListFilterBar
@@ -1049,6 +1054,15 @@ function record(id: number) {
       </template>
 
       <template #renewals>
+        <UAlert
+          v-if="renewalWindowBar"
+          class="mt-4"
+          :color="renewalWindowBar.color"
+          variant="subtle"
+          :icon="renewalWindowBar.icon"
+          :title="renewalWindowBar.title"
+          :description="renewalWindowBar.description"
+        />
         <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
             v-for="card in renewalCards"
@@ -1203,10 +1217,18 @@ function record(id: number) {
                   {{ row.original.open.status_detail_label || biaStatus[biaStatusKey(row.original.open)].label }} · <span class="font-mono">{{ refLabel(row.original.open) }}</span>
                 </span>
               </NuxtLink>
-              <span
+              <div
                 v-else
-                class="text-xs text-muted"
-              >No renewal draft yet</span>
+                class="space-y-0.5"
+              >
+                <span class="text-xs text-muted">No renewal draft yet</span>
+                <p
+                  v-if="row.original.renewal_problem"
+                  class="max-w-56 text-[11px] text-warning"
+                >
+                  {{ row.original.renewal_problem }}
+                </p>
+              </div>
             </template>
             <template #actions-cell="{ row }">
               <UDropdownMenu
@@ -1736,7 +1758,7 @@ function record(id: number) {
                   <NuxtLink
                     to="/bianca/approval"
                     class="text-primary hover:underline"
-                  >Act on them in BIANCA approval</NuxtLink>.
+                  >Act on them in BIA approval</NuxtLink>.
                 </template>
               </p>
               <div class="flex flex-wrap gap-2">

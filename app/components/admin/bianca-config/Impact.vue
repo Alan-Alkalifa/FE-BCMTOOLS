@@ -129,7 +129,7 @@ function mappingChoices(current?: string | null) {
           color="neutral"
           variant="subtle"
           icon="i-lucide-info"
-          title="Bounds as in BIANCA's risk matrix"
+          title="Bounds as in BIA's risk matrix"
           description="Very High's minimum is the financial loss alert: it highlights Part 1 losses and drives the Suggested MTD rule. The workbook doesn't say which band a loss of exactly a bound belongs to; confirm with BCM before relying on it."
         >
           <template

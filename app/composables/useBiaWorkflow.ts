@@ -80,6 +80,7 @@ export interface BiaMonitorGroupRow {
   group_users?: BiaGroupUser[]
   directorate_users?: BiaGroupUser[]
   can_generate: boolean
+  renewal_problem?: string | null
   stuck_approval?: boolean
   history: BiaAssessmentRef[]
 }

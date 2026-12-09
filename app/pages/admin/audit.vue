@@ -249,7 +249,7 @@ const tabs = [
   { label: 'Sign-in and admin activity', value: 'events', icon: 'i-lucide-scroll-text', slot: 'events' as const },
   { label: 'SCCA activity', value: 'scca', icon: 'i-lucide-shield-check', slot: 'scca' as const },
   { label: 'RA activity', value: 'ra', icon: 'i-lucide-building-2', slot: 'ra' as const },
-  { label: 'BIANCA activity', value: 'bianca', icon: 'i-lucide-clipboard-check', slot: 'bianca' as const },
+  { label: 'BIA activity', value: 'bianca', icon: 'i-lucide-clipboard-check', slot: 'bianca' as const },
   { label: 'BCP activity', value: 'bcp', icon: 'i-lucide-file-text', slot: 'bcp' as const },
   { label: 'Email outbox', value: 'emails', icon: 'i-lucide-mail', slot: 'emails' as const },
 ]
@@ -577,7 +577,7 @@ const tabs = [
                 v-model="biancaSearch"
                 icon="i-lucide-search"
                 placeholder="Ref. no., group, directorate or user"
-                aria-label="Search BIANCA activity"
+                aria-label="Search BIA activity"
                 class="w-full sm:w-72"
               />
               <USelectMenu
@@ -585,7 +585,7 @@ const tabs = [
                 value-key="value"
                 :items="BIANCA_ACTIVITY_GROUPS"
                 :search-input="false"
-                aria-label="BIANCA activity group"
+                aria-label="BIA activity group"
                 class="w-52"
               />
               <USelectMenu
@@ -593,7 +593,7 @@ const tabs = [
                 value-key="value"
                 :items="BIANCA_ACTIVITY_STATUSES"
                 :search-input="false"
-                aria-label="BIANCA activity status"
+                aria-label="BIA activity status"
                 class="w-48"
               />
               <UInput
@@ -741,7 +741,7 @@ const tabs = [
             </template>
             <template #empty>
               <p class="py-6 text-center text-sm text-muted">
-                No BIANCA activity{{ biancaSearch || biancaGroup !== 'all' || biancaStatus !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment ? ' matches the filters' : ' yet' }}.
+                No BIA activity{{ biancaSearch || biancaGroup !== 'all' || biancaStatus !== 'all' || biancaDateFrom || biancaDateTo || biancaAssessment ? ' matches the filters' : ' yet' }}.
               </p>
             </template>
           </UTable>
@@ -758,7 +758,7 @@ const tabs = [
             v-model:per-page="biancaPerPage"
             page-sizes
             :total="bianca.data.value?.total ?? 0"
-            label="BIANCA activity"
+            label="BIA activity"
           />
         </UCard>
       </template>

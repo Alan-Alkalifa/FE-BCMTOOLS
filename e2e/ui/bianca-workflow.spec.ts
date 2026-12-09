@@ -1531,7 +1531,7 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
   )
 
   await page.goto('/admin/audit?tab=bianca&assessment=4')
-  const biancaPanel = page.getByRole('tabpanel', { name: 'BIANCA activity' })
+  const biancaPanel = page.getByRole('tabpanel', { name: 'BIA activity' })
   await expect(biancaPanel.getByText('BIA-2026-0002 · Digital Channels Group')).toBeVisible({ timeout: 30_000 })
   for (const col of ['Created at', 'BIA / Record', 'Task', 'Activity', 'Status', 'Name']) {
     await expect(biancaPanel.getByRole('columnheader', { name: col, exact: true })).toBeVisible()
@@ -1542,7 +1542,7 @@ test('Monitoring detail hides Audit log button and BIANCA audit route scopes Exc
   await expect(biancaPanel.getByText('Success').first()).toBeVisible()
   await expect(biancaPanel.getByText('Failed').first()).toBeVisible()
   await expect(biancaPanel.getByText('Reason: SMTP server rejected connection')).toBeVisible()
-  await expect(biancaPanel.getByLabel('BIANCA activity status')).toBeVisible()
+  await expect(biancaPanel.getByLabel('BIA activity status')).toBeVisible()
   await expect(biancaPanel.getByRole('link', { name: 'Export Excel' })).toHaveAttribute(
     'href',
     '/api/admin/audit/events.xlsx?kind=bianca&assessment_id=4',

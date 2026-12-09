@@ -331,10 +331,10 @@ const tabs = computed(() => [
 
 <template>
   <AppPage
-    title="BIANCA approval"
+    title="BIA approval"
     icon="i-lucide-badge-check"
     description="BIAs waiting for your sign-off, the ones coming to you, and the ones you've acted on."
-    :crumbs="[{ label: 'BIANCA' }, { label: 'Approval' }]"
+    :crumbs="[{ label: 'BIA' }, { label: 'Approval' }]"
   >
     <UTabs
       v-model="tab"

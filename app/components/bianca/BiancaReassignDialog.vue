@@ -102,10 +102,10 @@ async function save() {
           name="user_id"
           required
           :help="selectedStepInfo?.bcm_role
-            ? `Restricted to active ${selectedStepInfo.bcm_role.replaceAll('_', ' ').toUpperCase()} users with BIANCA access.`
+            ? `Restricted to active ${selectedStepInfo.bcm_role.replaceAll('_', ' ').toUpperCase()} users with BIA access.`
             : isAdmin
-              ? 'Administrator access: pick any active user with BIANCA access.'
-              : 'An active user with BIANCA access; not the BIA owner, coordinator or alternate.'"
+              ? 'Administrator access: pick any active user with BIA access.'
+              : 'An active user with BIA access; not the BIA owner, coordinator or alternate.'"
           :error="errors.user_id"
         >
           <UserPicker
