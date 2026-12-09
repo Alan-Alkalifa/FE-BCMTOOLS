@@ -68,7 +68,7 @@ async function exportRecords() {
       </div>
     </template>
     <div class="space-y-4">
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid items-start gap-4 sm:grid-cols-2">
         <RaRatingSelect
           v-model="historical"
           label="Historical of occurrence"
@@ -76,41 +76,41 @@ async function exportRecords() {
           :issue="issue"
           :disabled="disabled"
         />
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <UFormField
-          label="Review past occurrences from"
-          name="review_from_year"
-        >
-          <USelectMenu
-            v-model="reviewFrom"
-            value-key="value"
-            :items="yearItems"
-            :placeholder="String(defaultYears.from)"
-            :disabled="disabled"
-            :search-input="false"
-            :clear="!disabled"
-            class="w-full sm:w-40"
-            aria-label="Review past occurrences from"
-          />
-        </UFormField>
-        <UFormField
-          label="to"
-          name="review_to_year"
-          :error="yearsIssue"
-        >
-          <USelectMenu
-            v-model="reviewTo"
-            value-key="value"
-            :items="yearItems"
-            :placeholder="String(defaultYears.to)"
-            :disabled="disabled"
-            :search-input="false"
-            :clear="!disabled"
-            class="w-full sm:w-40"
-            aria-label="Review past occurrences to"
-          />
-        </UFormField>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField
+            label="Review past occurrences from"
+            name="review_from_year"
+          >
+            <USelectMenu
+              v-model="reviewFrom"
+              value-key="value"
+              :items="yearItems"
+              :placeholder="String(defaultYears.from)"
+              :disabled="disabled"
+              :search-input="false"
+              :clear="!disabled"
+              class="w-full"
+              aria-label="Review past occurrences from"
+            />
+          </UFormField>
+          <UFormField
+            label="to"
+            name="review_to_year"
+            :error="yearsIssue"
+          >
+            <USelectMenu
+              v-model="reviewTo"
+              value-key="value"
+              :items="yearItems"
+              :placeholder="String(defaultYears.to)"
+              :disabled="disabled"
+              :search-input="false"
+              :clear="!disabled"
+              class="w-full"
+              aria-label="Review past occurrences to"
+            />
+          </UFormField>
+        </div>
       </div>
       <div
         v-if="records?.sources.length"
