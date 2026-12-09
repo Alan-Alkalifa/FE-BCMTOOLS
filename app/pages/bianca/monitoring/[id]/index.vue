@@ -576,6 +576,7 @@ const impactTableMeta = computed(() => ({
 }))
 
 const exporter = useBiancaExport()
+const reporter = useBiancaReportExcel()
 const sectionExporter = useBiancaDownload()
 const activeExportSection = ref<BiaDetailSection | null>(null)
 const appendixPicked = ref<number[]>([])
@@ -597,9 +598,10 @@ function toggleAllAppendix(on: boolean) {
   appendixPicked.value = on ? (detail.value?.functions.map((fn) => fn.seq_no) ?? []) : []
 }
 
-async function exportAppendixFunctions(seqNos?: number[]) {
+/** `legacy`: the BIA workbook (Excel legacy); otherwise the Excel report. */
+async function exportAppendixFunctions(seqNos?: number[], legacy = false) {
   if (!detail.value) return
-  await exporter.run(detail.value.id, seqNos)
+  await (legacy ? exporter : reporter).run(detail.value.id, seqNos)
 }
 
 async function exportDetailSection(section: BiaDetailSection) {
@@ -3522,22 +3524,24 @@ const highestCategoryTooltip = computed(() => {
                     @click="exportDetailSection('appendix')"
                   />
                   <UButton
+                    size="xs"
+                    icon="i-lucide-file-spreadsheet"
+                    :label="`Excel (${appendixPicked.length ? `${appendixPicked.length} selected` : 'all'})`"
+                    title="A report to calculate with: tables, key figures and charts"
+                    :disabled="!detail.functions.length"
+                    :loading="reporter.busy.value"
+                    @click="exportAppendixFunctions(appendixPicked.length ? appendixPicked : undefined)"
+                  />
+                  <UButton
                     color="neutral"
                     variant="outline"
                     size="xs"
                     icon="i-lucide-file-spreadsheet"
-                    :label="appendixPicked.length ? `Export ${appendixPicked.length} selected to Excel` : 'Export selected to Excel'"
-                    :disabled="!appendixPicked.length"
-                    :loading="exporter.busy.value"
-                    @click="exportAppendixFunctions(appendixPicked)"
-                  />
-                  <UButton
-                    size="xs"
-                    icon="i-lucide-file-spreadsheet"
-                    label="Export all to Excel"
+                    :label="`Excel legacy (${appendixPicked.length ? `${appendixPicked.length} selected` : 'all'})`"
+                    title="The BIA workbook, in the template's layout (to fill in and upload back)"
                     :disabled="!detail.functions.length"
                     :loading="exporter.busy.value"
-                    @click="exportAppendixFunctions()"
+                    @click="exportAppendixFunctions(appendixPicked.length ? appendixPicked : undefined, true)"
                   />
                 </div>
               </div>
@@ -3643,7 +3647,7 @@ const highestCategoryTooltip = computed(() => {
                 />
               </template>
               <template #actions-cell="{ row }">
-                <div class="flex justify-end">
+                <div class="flex justify-end gap-1">
                   <UButton
                     color="neutral"
                     variant="ghost"
@@ -3651,8 +3655,17 @@ const highestCategoryTooltip = computed(() => {
                     icon="i-lucide-file-spreadsheet"
                     label="Excel"
                     :aria-label="`Export ${row.original.name} to Excel`"
-                    :disabled="exporter.busy.value"
+                    :disabled="reporter.busy.value"
                     @click="exportAppendixFunctions([row.original.seq_no])"
+                  />
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    label="Legacy"
+                    :aria-label="`Export ${row.original.name} to Excel legacy`"
+                    :disabled="exporter.busy.value"
+                    @click="exportAppendixFunctions([row.original.seq_no], true)"
                   />
                 </div>
               </template>
@@ -3714,6 +3727,10 @@ const highestCategoryTooltip = computed(() => {
             >
               No organisation structure file attached to this BIA.
             </p>
+            <BiancaOrgStructureHistory
+              class="mt-3"
+              :versions="detail.org_structure_versions ?? []"
+            />
           </UCard>
         </div>
       </template>
