@@ -2653,39 +2653,6 @@ const people = [
           : 'One function at a time, part by part.' }}
       </p>
       <div class="flex items-center gap-3">
-        <UPopover
-          v-if="functionsView === 'table' && part !== 'p4'"
-          v-model:open="guidanceHint"
-          :content="{ side: 'bottom', align: 'end', sideOffset: 4, onOpenAutoFocus: (event: Event) => event.preventDefault() }"
-          arrow
-        >
-          <UButton
-            color="neutral"
-            variant="link"
-            icon="i-lucide-book-open"
-            label="Show Guidance"
-            class="px-0"
-            @click="guidanceHint = false; toggleReference()"
-          />
-          <template #content>
-            <div class="max-w-60 space-y-2 p-3 text-xs">
-              <div class="flex items-start gap-2">
-                <UIcon
-                  name="i-lucide-info"
-                  class="mt-px size-4 shrink-0 text-primary"
-                />
-                <p>You can see the details here: the workbook's guidance for this part.</p>
-              </div>
-              <div class="flex justify-end">
-                <UButton
-                  size="xs"
-                  label="Got it!"
-                  @click="quietHint"
-                />
-              </div>
-            </div>
-          </template>
-        </UPopover>
         <UTabs
           v-model="functionsView"
           :items="viewItems"
@@ -2715,7 +2682,16 @@ const people = [
     <UCard
       v-if="functionsView === 'table' && lookups"
       v-show="tab === 'functions'"
+      :ui="{ body: 'space-y-4' }"
     >
+      <!-- As over the form: the part shown in the table, its objective, Show Guidance on the right -->
+      <BiancaPartHeading
+        v-model:hint="guidanceHint"
+        :part="part"
+        :reference-open="referenceShown"
+        @toggle-reference="toggleReference"
+        @quiet-hint="quietHint"
+      />
       <BiancaFunctionTable
         v-model="functions"
         v-model:part="part"
