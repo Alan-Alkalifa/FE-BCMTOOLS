@@ -660,14 +660,43 @@ export interface RaNearbyEmergencySettings {
   source?: string
   /** Whether the server has a Geoapify key (never the key). */
   key_set?: boolean
+  /** The night read of every city's places (optional: an older backend). */
+  emergency?: RaEmergencyPlacesStatus
+  /** The Sites admin's corrections of the places, pulled back from the Sites app. */
+  sites_places?: { configured: boolean, read_at: string | null, tried_at: string | null, error: string | null }
 }
 
-export type RaNearbyEmergencySettingsInput = Pick<RaNearbyEmergencySettings, 'enabled' | 'radius_km' | 'per_kind'>
+/** The night read of every city's emergency places: its settings and where it is. */
+export interface RaEmergencyPlacesStatus {
+  night_enabled: boolean
+  night_credits: number
+  urgent_credits: number
+  refresh_days: number
+  daily_credits: number
+  credits_today: number
+  areas: number
+  areas_read: number
+  places: number
+  read_at: string | null
+  tried_at: string | null
+  waiting_until: string | null
+  error: string | null
+}
+
+export type RaNearbyEmergencySettingsInput = Pick<RaNearbyEmergencySettings, 'enabled' | 'radius_km' | 'per_kind'> & {
+  night_enabled?: boolean
+  night_credits?: number
+  urgent_credits?: number
+  refresh_days?: number
+}
 
 export const raLiveSourcesApi = {
   nearbyEmergency: () => $fetch<RaNearbyEmergencySettings>(`${BASE}/nearby-emergency`),
   saveNearbyEmergency: (body: RaNearbyEmergencySettingsInput) =>
     $fetch<RaNearbyEmergencySettings>(`${BASE}/nearby-emergency`, { method: 'PUT', body }),
+  /** Mark every city due: the night read goes through them in order. */
+  readEmergencyPlaces: () =>
+    $fetch<RaNearbyEmergencySettings>(`${BASE}/nearby-emergency/read-now`, { method: 'POST' }),
   dibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi`),
   saveDibi: (body: RaDibiInput) => $fetch<RaDibiStatus>(`${BASE}/dibi`, { method: 'PUT', body }),
   readDibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi/read`, { method: 'POST' }),

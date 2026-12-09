@@ -137,17 +137,13 @@ function saveCallTree(rows: RowValues[]) {
         </fieldset>
       </template>
       <template #contacts>
-        <fieldset
-          :disabled="!canEdit"
-          class="min-w-0"
-        >
-          <RaContactsForm
-            :key="`contacts-${formKey}`"
-            :location="location"
-            :suggest="canEdit"
-            @saved="onSaved"
-          />
-        </fieldset>
+        <RaContactsForm
+          :key="`contacts-${formKey}`"
+          :location="location"
+          :suggest="canEdit"
+          :readonly="!canEdit"
+          @saved="onSaved"
+        />
       </template>
       <template #occupants>
         <fieldset

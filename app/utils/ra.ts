@@ -233,7 +233,7 @@ export const RA_MODULES: Record<RaKind, RaModule> = {
     // "RA HO" beside "RA Branch": the menu group, page titles and breadcrumbs.
     title: 'RA HO',
     description: 'Location risk assessment for an office building.',
-    location: { single: 'Building', plural: 'Buildings', lower: 'building', lowerPlural: 'buildings' },
+    location: { single: 'Head Office', plural: 'Head Offices', lower: 'head office', lowerPlural: 'head offices' },
     refPrefix: 'RA',
     singleRisk: false,
     hasLcp: true,

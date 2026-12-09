@@ -2,13 +2,15 @@
 import type { RaNearbyPlace, RaNearbySource } from '~/composables/useRaLookups'
 
 /**
- * The places of one kind (hospitals, police, fire brigade) near a building, nearest first:
- * "Use" puts one in the building's contacts.
+ * The places of one kind (hospitals, police, fire brigade) near a building, nearest first, or
+ * (without a pin) those of its city by name: "Use" puts one in the building's contacts.
  */
 defineProps<{
   title: string
   places: RaNearbyPlace[]
   radiusKm: number
+  /** Without a pin: the city the places are of, and whether its places have been read yet. */
+  area?: { city: string, read: boolean } | null
   source?: RaNearbySource
   /** Whether a place is already among the contacts. */
   added: (place: RaNearbyPlace) => boolean
@@ -21,14 +23,24 @@ const open = defineModel<boolean>('open', { required: true })
   <UModal
     v-model:open="open"
     :title="title"
-    :description="`The nearest within ${formatNumber(radiusKm, 1)} km of the building's pin. Check the details before saving.`"
+    :description="area
+      ? `The places of ${area.city}, by name. Check the details before saving.`
+      : `The nearest within ${formatNumber(radiusKm, 1)} km of the building's pin. Check the details before saving.`"
   >
     <template #body>
       <p
         v-if="!places.length"
         class="text-sm text-muted"
       >
-        None found within {{ formatNumber(radiusKm, 1) }} km.
+        <template v-if="area && !area.read">
+          Places for {{ area.city }} aren't read yet.
+        </template>
+        <template v-else-if="area">
+          None found in {{ area.city }}.
+        </template>
+        <template v-else>
+          None found within {{ formatNumber(radiusKm, 1) }} km.
+        </template>
       </p>
       <ul
         v-else
@@ -44,10 +56,21 @@ const open = defineModel<boolean>('open', { required: true })
             <p class="font-medium text-highlighted">
               {{ place.name }}
             </p>
-            <p class="text-muted">
+            <p
+              v-if="place.distance_km != null"
+              class="text-muted"
+            >
               {{ formatNumber(place.distance_km, 1) }} km away
             </p>
-            <p>{{ place.phone || 'No phone number' }}</p>
+            <p v-if="place.phone">
+              {{ place.phone }}
+            </p>
+            <UBadge
+              v-else
+              color="neutral"
+              variant="subtle"
+              label="No phone yet"
+            />
             <p class="break-words">
               {{ place.address || 'No address' }}
             </p>

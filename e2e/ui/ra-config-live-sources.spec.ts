@@ -266,6 +266,42 @@ test('the nearby emergency places are switched on, with their radius and places 
   })
 })
 
+test('the night read of every city\'s places has its settings, status and Read now', async ({ page }) => {
+  await mockLiveSources(page)
+  const puts: unknown[] = []
+  let reads = 0
+  const status = {
+    enabled: true, radius_km: 5, per_kind: 3, daily_limit: 1000, calls_today: 4, source: 'Geoapify', key_set: true,
+    emergency: {
+      night_enabled: true, night_credits: 1000, urgent_credits: 300, refresh_days: 30, daily_credits: 2700, credits_today: 120,
+      areas: 514, areas_read: 12, places: 340, read_at: '2026-12-09T20:30:00Z', tried_at: null, waiting_until: null, error: 'Geoapify refused the key (401).',
+    },
+    sites_places: { configured: true, read_at: null, tried_at: null, error: null },
+  }
+  await page.route(/\/api\/admin\/ra-config\/nearby-emergency/, (route) => {
+    const request = route.request()
+    if (request.url().endsWith('/read-now')) {
+      reads += 1
+      return route.fulfill({ json: status })
+    }
+    if (request.method() === 'PUT') puts.push(request.postDataJSON())
+    return route.fulfill({ json: status })
+  })
+  await page.goto('/admin/ra-config?tab=emergency-places')
+  const card = page.getByTestId('nearby-emergency-source')
+  await expect(card.getByTestId('emergency-places-status')).toContainText('12 of 514 cities read, 340 places kept. 120 of 2.700 Geoapify credits used today.', { timeout: 60_000 })
+  await expect(card.getByTestId('emergency-places-status')).toContainText('Sites corrections not read yet.')
+  await expect(card.getByTestId('emergency-places-error')).toContainText('Geoapify refused the key (401).')
+  await card.getByRole('spinbutton', { name: 'Night credits' }).fill('800')
+  await card.getByRole('switch', { name: 'Read every city\'s places at night' }).click()
+  await card.getByRole('button', { name: 'Save nearby places' }).click()
+  await expect(page.getByText('Nearby emergency places saved').first()).toBeVisible()
+  expect(puts.at(-1)).toEqual({ enabled: true, radius_km: 5, per_kind: 3, night_enabled: false, night_credits: 800, urgent_credits: 300, refresh_days: 30 })
+  await card.getByRole('button', { name: 'Read now' }).click()
+  await expect(page.getByText('Every city is due for a new read').first()).toBeVisible()
+  expect(reads).toBe(1)
+})
+
 test('without a Geoapify key the nearby places say they use the public server', async ({ page }) => {
   await mockLiveSources(page)
   await page.route(/\/api\/admin\/ra-config\/nearby-emergency/, (route) => route.fulfill({ json: {
