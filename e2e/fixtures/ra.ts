@@ -152,6 +152,8 @@ export const EMPTY_LOCATION = {
   occupant_summary: { units: 0, employees: 0, disabled: 0, pregnant: 0, with_bcp: 0, with_alternate_site: 0 },
   recovery_team: [],
   call_tree: [],
+  onsite_capacity: 0,
+  evacuee_allowance: null as number | null,
   created_by: 'Test User',
   updated_by: 'Test User',
 }

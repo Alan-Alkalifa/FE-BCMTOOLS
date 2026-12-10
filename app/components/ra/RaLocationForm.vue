@@ -84,6 +84,8 @@ const schema = computed(() => z.object({
   district: z.string().trim().min(1, 'Enter the district.'),
   zip_code: z.string().trim().min(1, 'Enter the zip code.').max(10, 'At most 10 characters.').regex(/^[0-9A-Za-z -]*$/, 'Use digits and letters only.'),
   onsite_capacity: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
+  // Evacuees from other buildings it can receive: empty is not set (it receives nobody).
+  evacuee_allowance: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
   hyspace_available: z.boolean(),
   // The floor after the fixed "Lantai" (its length is checked below, with the stored text).
   hyspace_floor: z.string().trim(),
@@ -100,6 +102,10 @@ const schema = computed(() => z.object({
   regency_code: z.string().nullable(),
   district_code: z.string().nullable(),
 }).superRefine((value, context) => {
+  // Never more than the on-site capacity, once that is set (above 0), as the API checks.
+  if (value.evacuee_allowance != null && value.onsite_capacity && value.evacuee_allowance > value.onsite_capacity) {
+    context.addIssue({ code: 'custom', path: ['evacuee_allowance'], message: `Can't be more than the on-site capacity (${formatNumber(value.onsite_capacity, 0)}).` })
+  }
   if (value.hyspace_available) {
     const floor = raHyspaceFloorStored(value.hyspace_floor)
     if (!floor) context.addIssue({ code: 'custom', path: ['hyspace_floor'], message: 'Enter the Hyspace floor.' })
@@ -144,6 +150,7 @@ function fromLocation(location?: RaLocationDetail): State {
     district_code: location?.district_code ?? null,
     // 0 until someone says: a new building starts at 0.
     onsite_capacity: location?.onsite_capacity ?? 0,
+    evacuee_allowance: location?.evacuee_allowance ?? null,
     hyspace_available: location?.hyspace_available ?? false,
     // Shown after the fixed "Lantai": "Lantai 12" is 12.
     hyspace_floor: raHyspaceFloorShown(location?.hyspace_floor),
@@ -346,6 +353,8 @@ function payload() {
     name: state.name.trim(),
     // Never empty: cleared, the capacity is 0.
     onsite_capacity: state.onsite_capacity ?? 0,
+    // Cleared, it is not set (null).
+    evacuee_allowance: state.evacuee_allowance ?? null,
     // Without a Hyspace its floor and capacity are cleared; the floor is saved as "Lantai 12".
     hyspace_floor: state.hyspace_available ? raHyspaceFloorStored(state.hyspace_floor) : null,
     hyspace_capacity: state.hyspace_available ? state.hyspace_capacity ?? null : null,
@@ -575,6 +584,18 @@ async function onSubmit() {
                   :max="100000"
                   :step="1"
                   placeholder="0"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Evacuees it can receive"
+                name="evacuee_allowance"
+              >
+                <UInputNumber
+                  v-model="state.evacuee_allowance"
+                  :min="0"
+                  :max="100000"
+                  :step="1"
                   class="w-full"
                 />
               </UFormField>

@@ -672,6 +672,8 @@ export interface RaLocation extends RaLocationRef {
   district_code?: string | null
   /** How many people the building can hold on site. */
   onsite_capacity?: number | null
+  /** How many evacuees from other buildings it can receive; null is not set (receives nobody). */
+  evacuee_allowance?: number | null
   /** The building has a Hyspace, then on which floor and for how many people. */
   hyspace_available?: boolean
   hyspace_floor?: string | null
@@ -877,6 +879,7 @@ export interface RaLocationInput {
   regency_code?: string | null
   district_code?: string | null
   onsite_capacity?: number | null
+  evacuee_allowance?: number | null
   /** With true, the Hyspace floor and capacity are required; with false they are cleared. */
   hyspace_available?: boolean
   hyspace_floor?: string | null
