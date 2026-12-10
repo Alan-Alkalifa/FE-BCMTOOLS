@@ -8,9 +8,11 @@ import type { RaCheckTab } from '~/utils/ra-checks'
 /**
  * The RA's Approval card, as SCCA's (SccaApprovalPanel): the status and the step it waits for,
  * what still blocks Submit, the actions (the assessor submits; the waiting step's signer approves
- * or returns it; BCM approves on the signer's behalf, changes the signer or returns it; BCM
- * reopens a final RA) and the history, newest first, with its Excel download. The buttons follow
- * the API's can_* flags. `actions: false` (Monitoring) shows the status and history only.
+ * or rejects it; BCM approves on the signer's behalf, changes the signer or returns it; BCM
+ * reopens a final RA) and the history, newest first. The buttons follow the API's can_* flags.
+ * `actions: false` (Monitoring) shows the status and history, and BCM's Reopen of a final RA. In Approval it sits above the
+ * tabs (as SCCA's), so the signer decides from any tab; the history's Excel is on the report
+ * page, as SCCA's downloads.
  */
 const props = withDefaults(
   defineProps<{ assessment: RaAssessment, formula: RaFormula, actions?: boolean }>(),
@@ -108,14 +110,14 @@ async function run(action: () => Promise<RaAssessment>, success: (saved: RaAsses
 
 async function submit() {
   const ok = await confirm({
-    title: 'Submit for sign-off?',
+    title: 'Submit for approval?',
     description: 'The RA is locked while the signers approve it in order. To change it, a signer or BCM must return it to draft.',
-    confirmLabel: 'Submit for sign-off',
+    confirmLabel: 'Submit for approval',
   })
   if (!ok) return
   await run(
     () => raApi.submit(props.assessment.id),
-    () => 'Submitted for sign-off',
+    () => 'Submitted for approval',
     () => $posthog?.capture('ra_assessment_submitted', { kind: ra.value.kind }),
   )
 }
@@ -129,29 +131,29 @@ async function approve() {
   )
 }
 
-function returned(comment: string) {
+function returned(comment: string, title = 'Returned to draft') {
   return run(
     () => raApi.returnToDraft(props.assessment.id, comment),
-    () => 'Returned to draft',
+    () => title,
     () => $posthog?.capture('ra_assessment_returned', { kind: ra.value.kind }),
   )
 }
 
-/** The waiting step's signer returns it with the note. */
-async function returnWithNote() {
+/** The waiting step's signer rejects it with the note: it goes back to draft (as SCCA's). */
+async function reject() {
   if (!note.value.trim()) {
-    noteError.value = 'Say what needs to change.'
+    noteError.value = 'Give a reason for the rejection.'
     noteInput.value?.textareaRef?.focus()
     return
   }
   noteError.value = null
   const ok = await confirm({
-    title: 'Return this RA for changes?',
+    title: 'Reject this RA?',
     description: 'It goes back to draft so it can be changed. Approvals given so far are cleared. The signers stay assigned.',
-    confirmLabel: 'Return to draft',
+    confirmLabel: 'Reject',
     destructive: true,
   })
-  if (ok) await returned(note.value.trim())
+  if (ok) await returned(note.value.trim(), 'Rejected and returned to draft')
 }
 
 /** BCM returns it, or reopens a final RA: the comment is asked in a dialog. */
@@ -217,24 +219,10 @@ const history = computed<TimelineEvent[]>(() => {
         <h2 class="text-lg font-semibold">
           Approval
         </h2>
-        <div class="flex flex-wrap items-center gap-2">
-          <StatusBadge
-            :scale="raStatus"
-            :value="raStatusKey(assessment)"
-          />
-          <!-- The history as an Excel sheet, oldest first (for anyone who can open the RA). -->
-          <UButton
-            v-if="assessment.signoff_history.length"
-            :to="raSignoffHistoryUrl(assessment.id)"
-            external
-            download
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-file-spreadsheet"
-            label="Download (Excel)"
-          />
-        </div>
+        <StatusBadge
+          :scale="raStatus"
+          :value="raStatusKey(assessment)"
+        />
       </div>
     </template>
 
@@ -349,7 +337,7 @@ const history = computed<TimelineEvent[]>(() => {
         </ul>
         <UButton
           icon="i-lucide-send"
-          label="Submit for sign-off"
+          label="Submit for approval"
           :disabled="submitBlockers.length > 0"
           :loading="busy"
           @click="submit"
@@ -361,11 +349,11 @@ const history = computed<TimelineEvent[]>(() => {
         class="space-y-3"
       >
         <p class="text-sm text-muted">
-          By approving you agree to the sign-off statement below for this assessment.
+          By approving you agree to the sign-off statement on the Sign-off tab for this assessment.
         </p>
         <UFormField
           label="Note"
-          help="Optional when you approve; required when you return."
+          help="Optional when you approve; required when you reject."
           :error="noteError ?? undefined"
         >
           <template #hint>
@@ -395,10 +383,10 @@ const history = computed<TimelineEvent[]>(() => {
           <UButton
             color="error"
             variant="soft"
-            icon="i-lucide-undo-2"
-            label="Return for changes"
+            icon="i-lucide-circle-x"
+            label="Reject"
             :loading="busy"
-            @click="returnWithNote"
+            @click="reject"
           />
         </div>
       </div>
@@ -437,7 +425,8 @@ const history = computed<TimelineEvent[]>(() => {
         </div>
       </div>
 
-      <div v-if="actions && assessment.status === 'approved' && assessment.can_return">
+      <!-- BCM reopens a final RA, also from Monitoring (where a final RA lives). -->
+      <div v-if="assessment.status === 'approved' && assessment.can_return">
         <UButton
           color="neutral"
           variant="outline"

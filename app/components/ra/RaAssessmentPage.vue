@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import RaApprovalPanel from '~/components/ra/RaApprovalPanel.vue'
+
 const TABS = ['details', 'hazards', 'summary', 'signoff'] as const
 type Tab = (typeof TABS)[number]
 
 /**
  * One RA cycle, opened from a section: Manage edits a draft, Monitoring reads any assessment,
- * Approval opens on the Sign-off tab for the signer. Locking and permissions still come from the
+ * Approval opens on the Sign-off tab for the signer, with the decision panel above the tabs (as
+ * SCCA's) so they can approve or reject from any tab. Locking and permissions still come from the
  * assessment itself (`can_edit`, `can_approve`, ...); Monitoring is read-only on top of that.
+ *
+ * Opened in the wrong section (a submitted RA in Manage, one no longer in approval in Approval),
+ * it moves to the right one and keeps the tab (utils/ra.ts > raSectionMove).
  *
  * As SCCA's record: the status, completion, highest residual risk and hazards rated are in the
  * top bar, and Manage has Upload Excel (the workbook
@@ -33,10 +39,24 @@ watch(() => assessment.value?.kind, (kind) => {
     router.replace({ path: raPath(kind, props.section, id.value), query: route.query })
   }
 }, { immediate: true })
-const ready = computed(() => assessment.value && formula.value && assessment.value.kind === formula.value.kind)
+// Opened in the wrong section: move to the right one, keeping the tab.
+const moveTo = computed(() => (assessment.value ? raSectionMove(assessment.value, props.section) : null))
+watch(moveTo, (section) => {
+  if (section && assessment.value && assessment.value.kind === ra.value.kind) {
+    void navigateTo({ path: raPath(ra.value.kind, section, assessment.value.id), query: route.query }, { replace: true })
+  }
+}, { immediate: true })
+const ready = computed(() => assessment.value && formula.value && assessment.value.kind === formula.value.kind && !moveTo.value)
+/** Approval: the decision sits above the tabs. Elsewhere it is on the Sign-off tab. */
+const panelOnTop = computed(() => props.section === 'approval')
+const panelError = ref<string | null>(null)
+function onPanelFailed(failure: unknown) {
+  panelError.value = failure ? apiErrorMessage(failure) : null
+}
 
 const showSkeleton = useDelayedLoading(() =>
-  (status.value === 'pending' && !assessment.value)
+  !!moveTo.value
+  || (status.value === 'pending' && !assessment.value)
   || (formulaStatus.value === 'pending' && !formula.value),
 )
 
@@ -52,11 +72,20 @@ const tab = computed<Tab>(() => {
   return props.section === 'approval' ? 'signoff' : 'details'
 })
 
-/** What this section may do with the assessment: Monitoring only reads it. */
+/** What this section may do with the assessment: Monitoring only reads it, except BCM's Reopen
+ *  of a final RA (a final RA opened in Manage or Approval moves here). */
 const view = computed(() => {
   const value = assessment.value
   if (!value || props.section !== 'monitoring') return value
-  return { ...value, can_edit: false, can_submit: false, can_approve: false, can_return: false, can_delete: false }
+  return {
+    ...value,
+    can_edit: false,
+    can_submit: false,
+    can_approve: false,
+    can_return: value.status === 'approved' && value.can_return,
+    can_act_for_signer: false,
+    can_delete: false,
+  }
 })
 
 /** A draft started in an assessment window or under an exception: its last day to change and
@@ -137,7 +166,7 @@ const missing = computed(() =>
 const TAB_ITEMS = [
   { label: 'Details', value: 'details', icon: 'i-lucide-file-text', slot: 'details' },
   { label: 'Hazards', value: 'hazards', icon: 'i-lucide-list-checks', slot: 'hazards' },
-  { label: 'Risk Summary', value: 'summary', icon: 'i-lucide-grid-3x3', slot: 'summary' },
+  { label: 'Risk summary', value: 'summary', icon: 'i-lucide-grid-3x3', slot: 'summary' },
   { label: 'Sign-off', value: 'signoff', icon: 'i-lucide-badge-check', slot: 'signoff' },
 ] as const
 const tabItems = computed(() => TAB_ITEMS.map((item) => {
@@ -377,7 +406,7 @@ async function moveVersion() {
           : assessment.status === 'in_signoff' ? 'Signers approve it in Approval.' : undefined"
       />
       <UAlert
-        v-else-if="assessment.status !== 'draft' && tab !== 'signoff'"
+        v-else-if="!panelOnTop && assessment.status !== 'draft' && tab !== 'signoff'"
         color="info"
         variant="subtle"
         :icon="assessment.status === 'approved' ? 'i-lucide-badge-check' : 'i-lucide-lock'"
@@ -449,6 +478,22 @@ async function moveVersion() {
         :assessment="assessment"
         @accepted="onAccepted"
       />
+      <template v-if="panelOnTop">
+        <UAlert
+          v-if="panelError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          title="Couldn't complete the sign-off step"
+          :description="panelError"
+        />
+        <RaApprovalPanel
+          :assessment="assessment"
+          :formula="formula"
+          @saved="onSaved"
+          @failed="onPanelFailed"
+        />
+      </template>
 
       <UTabs
         :model-value="tab"
@@ -488,6 +533,7 @@ async function moveVersion() {
             :assessment="view!"
             :formula="formula"
             :actions="props.section !== 'monitoring'"
+            :panel="!panelOnTop"
             @saved="onSaved"
           />
         </template>

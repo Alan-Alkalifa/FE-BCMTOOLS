@@ -1006,7 +1006,7 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
     if (name === 'monitoring/overview') {
       await route.fulfill({
         json: {
-          cards: { locations: 2, assessed: 1, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 0, high_residual: 0, stuck_approvals: 0 },
+          cards: { locations: 2, assessed: 1, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 0, high_residual: 0, stuck_approvals: 0, waiting_submission: 0, escalated: 0, overdue: 1, due_30: 0, due_90: 0 },
           by_level: [{ level: 'Low', locations: 0 }, { level: 'Medium', locations: 1 }, { level: 'High', locations: 0 }, { level: 'none', locations: 1 }],
           approved_per_month: Array.from({ length: 12 }, (_, index) => ({
             month: `${index < 2 ? 2025 : 2026}-${String(((index + 10) % 12) + 1).padStart(2, '0')}`,
@@ -1039,7 +1039,7 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
     } else if (name === 'monitoring/register') {
       const state = url.searchParams.get('state')
       // Griya's open RA was returned for changes and accepted: In revision.
-      const rows = state === 'none' ? [locations[1]] : ['approved', 'returned', 'in_revision'].includes(state ?? '') ? [locations[0]] : state ? [] : locations
+      const rows = state === 'none' ? [locations[1]] : ['approved', 'draft', 'returned', 'in_revision'].includes(state ?? '') ? [locations[0]] : state ? [] : locations
       await route.fulfill({ json: paged(rows) })
     } else if (name === 'monitoring/regions') {
       await route.fulfill({ json: { items: branch ? ['Jabodetabek', 'Region Jabar'] : [] } })
@@ -1052,22 +1052,33 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
       // `q=own`: an RA the signed-in BCM user made, which they may only remind (as SCCA's).
       const own = name === 'approvals/board' && url.searchParams.get('q') === 'own'
       const rows = own ? waiting.map((row) => ({ ...row, assessor: 'Test User', can_act: false })) : waiting
-      await route.fulfill({ json: paged(step && step !== roles[2] ? [] : rows) })
+      const reason = url.searchParams.get('reason')
+      await route.fulfill({ json: paged((step && step !== roles[2]) || (reason && reason !== 'new_building') ? [] : rows) })
     } else if (name === 'approvals/inbox') {
       await route.fulfill({ json: paged([waitingRow(branch, roles[1]!, 1, 2)]) })
     } else if (name === 'approvals/upcoming') {
-      await route.fulfill({ json: paged(waiting) })
+      // As SCCA's Coming up: my later step and how many steps sign before it.
+      // Waiting at the second step; mine is the third, the next one.
+      const steps = SIGNOFF_STEPS[branch ? 'branch' : 'head_office']
+      const short = (code: string) => steps.find((row) => row.code === code)
+      const row = waitingRow(branch, roles[1]!, 2, 6)
+      await route.fulfill({ json: paged([{ ...row, step_short: short(roles[1]!)?.title ?? null, my_step: roles[2], my_step_title: short(roles[2]!)?.label ?? null, my_step_short: short(roles[2]!)?.title ?? null, steps_before_mine: 1 }]) })
     } else if (name === 'approvals/history') {
+      const ref = (status: string, role: string | null) => ({ ...workflowRef(branch, status, role), reason: 'new_building', location: locations[0]!.location })
       const rows = [
-        { action: 'approved', role: roles[0], comment: 'Checked with the floor wardens.', at: '2026-10-14T03:00:00Z', assessment: { ...workflowRef(branch, 'in_signoff', roles[1]!), location: locations[0]!.location } },
-        { action: 'submitted', role: null, comment: null, at: '2026-10-08T03:00:00Z', assessment: { ...workflowRef(branch, 'in_signoff', roles[1]!), location: locations[0]!.location } },
+        { action: 'approved', kind: 'approved', decision: 'Approved', by: null, note: 'Checked with the floor wardens.', role: roles[0], comment: 'Checked with the floor wardens.', at: '2026-10-14T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
+        { action: 'submitted', kind: 'submitted', decision: 'Submitted', by: null, note: null, role: null, comment: null, at: '2026-10-08T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
         // BCM approved a step for me (on my behalf).
-        { action: 'approved', on_behalf: true, for_user: 'Test User', user: 'Dewi Lestari', role: roles[0], comment: 'Approved by email on 12 Oct.', at: '2026-10-06T03:00:00Z', assessment: { ...workflowRef(branch, 'approved', null), location: locations[0]!.location } },
+        { action: 'approved', kind: 'approved_on_behalf', decision: 'Approved on my behalf', by: 'Dewi Lestari', note: 'Approved by email on 12 Oct.', on_behalf: true, for_user: 'Test User', user: 'Dewi Lestari', role: roles[0], comment: 'Approved by email on 12 Oct.', at: '2026-10-06T03:00:00Z', assessment: ref('approved', null) },
       ]
-      const action = url.searchParams.get('action')
-      const filtered = action === 'on_behalf'
-        ? rows.filter((row) => row.on_behalf)
-        : rows.filter((row) => !action || (row.action === action && !row.on_behalf))
+      const decision = url.searchParams.get('decision')
+      const historyStep = url.searchParams.get('step')
+      const level = url.searchParams.get('level')
+      const reason = url.searchParams.get('reason')
+      const filtered = rows.filter((row) => (!decision || row.kind === decision)
+        && (!historyStep || row.role === historyStep)
+        && (!level || row.assessment.highest_residual_level === level)
+        && (!reason || row.assessment.reason === reason))
       await route.fulfill({ json: paged(filtered) })
     } else {
       await route.fulfill({ status: 404, json: { error: 'not_found' } })

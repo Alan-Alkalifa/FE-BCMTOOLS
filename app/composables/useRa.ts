@@ -1963,7 +1963,16 @@ export interface RaSignoffWaiting extends RaAssessmentRef {
   reminders_sent: number
   escalated_at: string | null
   level: 'ok' | 'reminder' | 'escalated'
+  /** Coming up only, as SCCA's: my first later step and how many steps sign before it (the
+   *  waiting one included; 1 when mine is next). */
+  my_step?: string
+  my_step_title?: string | null
+  my_step_short?: string | null
+  steps_before_mine?: number
 }
+
+/** My history's Decision, in SCCA's words: the user's view of each event. */
+export type RaHistoryKind = 'approved' | 'rejected' | 'approved_on_behalf' | 'reassigned' | 'submitted' | 'signer_changed' | 'accepted'
 
 export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role'> {
   role: string | null
@@ -1971,6 +1980,12 @@ export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role'> {
   role_title?: string | null
   /** Its short name ("LIC"), as the tables show the step. */
   role_short?: string | null
+  /** The user's view of the event, and in words ("Approved on my behalf"). */
+  kind?: RaHistoryKind
+  decision?: string
+  /** Who acted, when it wasn't the user (BCM). */
+  by?: string | null
+  note?: string | null
   assessment: RaAssessmentRef & { location: RaLocationRef }
 }
 
@@ -1982,7 +1997,7 @@ export interface RaMonitoringFilters {
   q?: string
   region?: string
   level?: RaLevel | 'none'
-  state?: 'approved' | 'draft' | 'need_revision' | 'in_revision' | 'returned' | 'in_signoff' | 'none'
+  state?: 'approved' | 'draft' | 'waiting_submission' | 'need_revision' | 'in_revision' | 'returned' | 'in_signoff' | 'escalated' | 'none'
   /** The reason of the building's current RA or the one being worked on. */
   reason?: RaReason
   // Date range filters (assessment date)
@@ -2013,6 +2028,13 @@ export interface RaOverview {
     due_in_90_days: number
     high_residual: number
     stuck_approvals: number
+    /** SCCA's grouped cards: drafts never returned, stuck approvals, and the renewal buckets.
+     *  Missing from an older API. */
+    waiting_submission?: number
+    escalated?: number
+    overdue?: number
+    due_30?: number
+    due_90?: number
   }
   by_level: { level: RaLevel | 'none', locations: number }[]
   approved_per_month: { month: string, assessments: number }[]
@@ -2146,13 +2168,29 @@ export function useRaUpcoming(query: Paged<{ kind: RaKind }>) {
   return useRaList<RaSignoffWaiting>('/api/ra/approvals/upcoming', query)
 }
 
-export function useRaHistory(query: Paged<{ kind: RaKind, action?: RaHistoryAction, q?: string }>) {
+export interface RaHistoryQuery {
+  kind: RaKind
+  /** The older filter. */
+  action?: RaHistoryAction
+  decision?: Exclude<RaHistoryKind, 'signer_changed' | 'accepted'>
+  step?: string
+  /** The RA's highest residual; `none` when not rated. */
+  level?: string
+  reason?: string
+  q?: string
+  from?: string
+  to?: string
+}
+
+export function useRaHistory(query: Paged<RaHistoryQuery>) {
   return useRaList<RaHistoryRow>('/api/ra/approvals/history', query)
 }
 
 export interface RaBoardQuery {
   kind: RaKind
   step?: string
+  /** The RA's reason for assessment. */
+  reason?: string
   /** Waiting time: ok, reminder or escalated. */
   wait?: string
   /** The RA's highest residual. */
