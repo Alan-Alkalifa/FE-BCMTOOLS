@@ -204,12 +204,6 @@ function openHazard(code: string) {
 // Asks before leaving with unsaved edits; an in-app tab switch keeps them (docs/tabs.md).
 useUnsavedChanges(dirty, { confirm: confirmLeave })
 
-/** The assessor accepted the return: the RA can be changed again (In revision). */
-function onAccepted(saved: RaAssessment) {
-  onSaved(saved)
-  formKey.value += 1
-}
-
 function onSaved(saved: RaAssessment) {
   assessment.value = saved
   dirty.value = false
@@ -474,10 +468,7 @@ async function moveVersion() {
           />
         </template>
       </UAlert>
-      <RaRevisionBanner
-        :assessment="assessment"
-        @accepted="onAccepted"
-      />
+      <RaRevisionBanner :assessment="assessment" />
       <template v-if="panelOnTop">
         <UAlert
           v-if="panelError"
