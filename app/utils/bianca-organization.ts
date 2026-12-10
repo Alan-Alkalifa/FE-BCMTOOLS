@@ -17,6 +17,8 @@ export interface OrganizationOwner {
 }
 export interface OrganizationRow extends OrganizationPath {
   id: number | null
+  /** The unit one level up (10 Dec 2026); optional while an older backend may answer. */
+  parent_id?: number | null
   level: UnitLevel
   code: string | null
   description: string | null
@@ -63,6 +65,9 @@ export interface OrganizationDetected extends OrganizationChangePaths {
   import_file: string | null
   detected_at: string | null
   status: 'pending' | 'confirmed' | 'dismissed'
+  /** The directory upload that proposed it (10 Dec 2026); null for the Users import's. Optional
+   * while an older backend may answer. */
+  upload_id?: number | null
 }
 
 export const organizationChangeKinds = defineStatusScale<OrganizationChangeKind>({
@@ -75,11 +80,12 @@ export const organizationChangeKinds = defineStatusScale<OrganizationChangeKind>
 export const organizationChangeSources: Record<OrganizationChangeSource, string> = {
   manual: 'Manual',
   hr_import: 'HR import',
-  ldap_import: 'LDAP import',
+  // The LDAP data is called "directory" on screen (D96, D97, 10 Dec 2026).
+  ldap_import: 'Directory import',
 }
 
 /** A change's previous and current path as six columns, level by level: Previous directorate,
- * Current directorate, Previous sub directorate, … The same in Change history, Detected changes
+ * Current directorate, Previous sub directorate, … The same in Change history, Changes to review
  * and View history; each cell is an <OrganizationPathCell>. */
 export const organizationPathColumns = organizationLevels.flatMap((level) =>
   (['previous', 'current'] as const).map((side) => ({
@@ -123,7 +129,7 @@ export interface OrganizationImpact {
 
 // --- Import from HR (and later LDAP): a unit list, previewed, then confirmed ------------------
 
-export const organizationOrigins = { ldap: 'LDAP', hr: 'HR', manual: 'Manual', bia: 'BIA' } as const
+export const organizationOrigins = { ldap: 'Directory', hr: 'HR', manual: 'Manual', bia: 'BIA' } as const
 export type OrganizationOrigin = keyof typeof organizationOrigins
 
 export type OrganizationImportStatus = 'preview' | 'confirmed' | 'discarded'
@@ -133,7 +139,7 @@ export const organizationImportStatuses = defineStatusScale<OrganizationImportSt
   discarded: { label: 'Discarded', color: 'neutral', icon: 'i-lucide-circle-x' },
 })
 
-export const organizationImportSources = { hr: 'HR', ldap: 'LDAP' } as const
+export const organizationImportSources = { hr: 'HR', ldap: 'Directory' } as const
 
 export interface OrganizationImport {
   id: number
