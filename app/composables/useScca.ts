@@ -236,7 +236,16 @@ export interface SccaWindowException {
   revoked_by: string | null
   revoked_at: string | null
   active: boolean
+  /** Since the BCM Control Center (10 Dec 2026); optional until that backend is in PROD. */
+  state?: SccaExceptionState
+  days_left?: number
+  /** The SCCAs started under it, oldest first. */
+  sccas?: { id: number, ref_no: string | null, status: string }[]
 }
+
+/** active, expiring (active, ends within 7 days), used (ended after an SCCA was started under
+ *  it), unused (ended with none started) or revoked. */
+export type SccaExceptionState = 'active' | 'expiring' | 'used' | 'unused' | 'revoked'
 
 export interface SccaReasonWindow {
   code: string
@@ -517,7 +526,9 @@ export const sccaWindowExceptionApi = {
   grant: (body: SccaExceptionInput) => $fetch<SccaWindowException>(EXCEPTIONS, { method: 'POST', body }),
   update: (id: number, body: { ends_on?: string, note?: string }) =>
     $fetch<SccaWindowException>(`${EXCEPTIONS}/${id}`, { method: 'PUT', body }),
-  revoke: (id: number) => $fetch<SccaWindowException>(`${EXCEPTIONS}/${id}`, { method: 'DELETE' }),
+  /** `note`: why it ends now (kept in the audit log). */
+  revoke: (id: number, note?: string) =>
+    $fetch<SccaWindowException>(`${EXCEPTIONS}/${id}`, { method: 'DELETE', ...(note ? { body: { note } } : {}) }),
 }
 
 const BASE = '/api/scca/assessments'
