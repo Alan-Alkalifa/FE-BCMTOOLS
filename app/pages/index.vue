@@ -2,7 +2,7 @@
 import type { MenuNode } from '~/composables/useAuth'
 import { canSeeModuleAdminTasks, type TaskCardFilter, type TaskModule } from '~/composables/useTasks'
 
-const { user, menu, hasRole } = useAuth()
+const { user, menu, hasRole, can } = useAuth()
 
 const subtitle = computed(() =>
   [user.value?.job_title, user.value?.department].filter(Boolean).join(' · '),
@@ -210,6 +210,13 @@ const greeting = computed(() => {
           <span class="text-sm font-normal text-muted">{{
             TASK_MODULES[glance.module]
           }}</span>
+          <ULink
+            v-if="glance.module === 'scca' && can('scca.control_center.view')"
+            :to="SCCA_CONTROL_CENTER_PATH"
+            class="ms-auto text-sm font-normal text-primary hover:underline"
+          >
+            Open BCM Control Center
+          </ULink>
         </h3>
         <div
           class="grid gap-4 sm:grid-cols-2"

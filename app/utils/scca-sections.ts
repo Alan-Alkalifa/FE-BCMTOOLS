@@ -34,6 +34,9 @@ export function sccaSectionFor(assessment: SectionInput, board = false): SccaSec
   return 'monitoring'
 }
 
+/** SCCA > BCM Control Center (BCM Admin): Overview, BCM board and Window exceptions tabs. */
+export const SCCA_CONTROL_CENTER_PATH = '/scca/control-center'
+
 /** `/scca/{section}/{id}`, or its report. */
 export function sccaPath(section: SccaSection, id: number, page: 'record' | 'report' = 'record') {
   return `${SCCA_SECTIONS[section].to}/${id}${page === 'report' ? '/report' : ''}`
