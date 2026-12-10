@@ -1,34 +1,21 @@
 <script setup lang="ts">
-import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import type { TableColumn } from '@nuxt/ui'
 import type {
-  SccaBottleneckRow,
   SccaHistoryKind,
   SccaHistoryRow,
   SccaInboxRow,
 } from '~/composables/useSccaWorkflow'
 import { parseDate, type CalendarDate } from '@internationalized/date'
-import SccaOnBehalfDialog from '~/components/scca/SccaOnBehalfDialog.vue'
-import SccaReassignDialog from '~/components/scca/SccaReassignDialog.vue'
 
+// The BCM board moved to SCCA > BCM Control Center (10 Dec 2026): `?tab=board` links are sent
+// there by middleware/01.moved-pages.global.ts.
 definePageMeta({ permission: 'scca.access' })
 
 const route = useRoute()
 const router = useRouter()
-const toast = useToast()
-const confirm = useConfirm()
-const { can } = useAuth()
-const reassignDialog = useOverlay().create(SccaReassignDialog)
-const onBehalfDialog = useOverlay().create(SccaOnBehalfDialog)
-
-const bcm = computed(() => can('scca.approval.manage'))
-type ApprovalTab = 'inbox' | 'history' | 'board'
+type ApprovalTab = 'inbox' | 'history'
 const tab = computed<ApprovalTab>({
-  get: () => {
-    const value = route.query.tab
-    if (value === 'history') return 'history'
-    if (value === 'board' && bcm.value) return 'board'
-    return 'inbox'
-  },
+  get: () => (route.query.tab === 'history' ? 'history' : 'inbox'),
   // Each tab starts with its own filters.
   set: (value) => router.replace({ query: { tab: value === 'inbox' ? undefined : value } }),
 })
@@ -49,7 +36,7 @@ function text(name: string) {
   return typeof value === 'string' && value ? value : undefined
 }
 
-// --- filters shared by My history and the BCM board, kept in the URL ------------------------
+// --- My history filters, kept in the URL ---------------------------------------------------
 
 const { data: activeConfig } = useSccaConfig()
 const search = ref(text('q') ?? '')
@@ -96,7 +83,7 @@ const stepItems = computed(() => [
   { label: 'Every step', value: 'all' as const },
   ...stepCodes.value.map((code) => ({ label: signoffRoleLabel(code, true), value: code })),
 ])
-const FILTER_KEYS = ['q', 'decision', 'step', 'level', 'category', 'reason', 'approver', 'from', 'to'] as const
+const FILTER_KEYS = ['q', 'decision', 'step', 'category', 'reason', 'from', 'to'] as const
 const filtered = computed(() => FILTER_KEYS.some((key) => !!route.query[key]))
 function clearFilters() {
   search.value = ''
@@ -188,150 +175,9 @@ const historyColumns = computed<TableColumn<SccaHistoryRow>[]>(() => [
   { accessorKey: 'status_now', header: 'Status now' },
 ])
 
-// --- BCM board ------------------------------------------------------------------------------
-
-const boardStep = computed<SccaSignoffRole | 'all'>({
-  get: () => (stepCodes.value.includes(String(route.query.step)) ? route.query.step as SccaSignoffRole : 'all'),
-  set: (value) => setQuery({ step: value === 'all' ? undefined : value, page: undefined }),
-})
-const boardPage = pageOf('board')
-const LEVELS: SccaWaitLevel[] = ['ok', 'reminder', 'escalated']
-const boardLevel = computed<SccaWaitLevel | 'all'>({
-  get: () => (LEVELS.includes(route.query.level as SccaWaitLevel) ? route.query.level as SccaWaitLevel : 'all'),
-  set: (value) => setQuery({ level: value === 'all' ? undefined : value, page: undefined }),
-})
-const levelItems = [
-  { label: 'Any waiting time', value: 'all' as const },
-  ...LEVELS.map((level) => ({ label: sccaWaitLevel[level].label, value: level })),
-]
-const boardApprover = computed<number | null>({
-  get: () => Number(route.query.approver) || null,
-  set: (value) => setQuery({ approver: value || undefined, page: undefined }),
-})
-const board = bcm.value
-  ? useSccaBoard(computed(() => ({
-      step: boardStep.value === 'all' ? undefined : boardStep.value,
-      level: boardLevel.value === 'all' ? undefined : boardLevel.value,
-      approver_id: boardApprover.value ?? undefined,
-      category: tab.value === 'board' ? text('category') : undefined,
-      reason: tab.value === 'board' ? text('reason') : undefined,
-      q: tab.value === 'board' ? text('q') : undefined,
-      from: tab.value === 'board' ? text('from') : undefined,
-      to: tab.value === 'board' ? text('to') : undefined,
-      page: boardPage.value,
-      per_page: perPage.value,
-      ...(tab.value === 'board' ? sortQuery.value : {}),
-    })))
-  : null
-// A computed list: the sorted column is the one marked `enableSorting`, so only its header gets `aria-sort`.
-const boardColumns = computed<TableColumn<SccaBottleneckRow>[]>(() => [
-  { id: 'select', header: '' },
-  column('application_name', 'Application name', 'min-w-40'),
-  column('ref_no', 'SCCA ref. no.', 'min-w-32'),
-  column('category', 'Category', 'min-w-24'),
-  column('step_title', 'Current approval step', 'min-w-32'),
-  column('approver', 'Approver', 'min-w-32'),
-  column('level', 'Status', 'min-w-32'),
-  column('waiting_since', 'Assess since', 'min-w-28'),
-  column('working_days_waiting', 'Assess days', 'min-w-28', true),
-  column('reminders_sent', 'Reminders sent', 'min-w-24', true),
-  column('escalated_at', 'Escalated on', 'min-w-28'),
-  { id: 'actions', header: '' },
-])
-
-// Send reminder (n): the board's selected rows, with the same rules as one reminder.
-const boardRows = computed(() => board?.data.value?.items ?? [])
-const picked = ref<Set<number>>(new Set())
-watch(boardRows, () => (picked.value = new Set()))
-const pickedRows = computed(() => boardRows.value.filter((row) => picked.value.has(row.id)))
-const allPicked = computed<boolean | 'indeterminate'>({
-  get: () => {
-    if (!boardRows.value.length || !pickedRows.value.length) return false
-    return pickedRows.value.length === boardRows.value.length ? true : 'indeterminate'
-  },
-  set: (value) => (picked.value = new Set(value ? boardRows.value.map((row) => row.id) : [])),
-})
-function pick(row: SccaBottleneckRow, value: boolean | 'indeterminate') {
-  const next = new Set(picked.value)
-  if (value === true) next.add(row.id)
-  else next.delete(row.id)
-  picked.value = next
-}
-
-async function nudgeMany() {
-  const rows = pickedRows.value
-  if (!rows.length) return
-  const ok = await confirm({
-    title: `Send a reminder to ${rows.length} approver${rows.length === 1 ? '' : 's'}?`,
-    description: 'Each current approver gets an email asking them to review the SCCA. Approvers already reminded today are skipped. Each counts as a reminder.',
-    confirmLabel: `Send reminder (${rows.length})`,
-  })
-  if (!ok) return
-  try {
-    const result = await sccaNudgeMany(rows.map((row) => row.id))
-    const sent = result.sent.length
-    const skipped = result.skipped.length
-    const failed = result.failed.length
-    toast.add({
-      title: `Sent ${sent} · skipped ${skipped} · failed ${failed}`,
-      description: [
-        ...result.skipped.map((row) => `${row.ref_no ?? `#${row.id}`}: ${row.reason}`),
-        ...(failed ? ['Failed emails are in Audit log > Email outbox.'] : []),
-      ].slice(0, 4).join(' · ') || undefined,
-      color: failed ? 'warning' : sent ? 'success' : 'neutral',
-      icon: failed ? 'i-lucide-mail-x' : 'i-lucide-mail-check',
-    })
-    picked.value = new Set()
-    await refreshAll()
-  } catch (failure) {
-    toast.add({ title: apiErrorMessage(failure), color: 'error', icon: 'i-lucide-circle-alert' })
-  }
-}
-
-async function refreshAll() {
-  await Promise.all([inbox.refresh(), upcoming.refresh(), board?.refresh()])
-}
-
-async function nudge(row: SccaBottleneckRow) {
-  const ok = await confirm({
-    title: `Remind ${row.approver ?? 'the approver'} now?`,
-    description: `They get an email asking them to review ${row.ref_no} (${signoffRoleLabel(row.step, true)}). It counts as a reminder.`,
-    confirmLabel: 'Send reminder',
-  })
-  if (!ok) return
-  try {
-    const result = await sccaApi.nudge(row.id)
-    toast.add(result.email_sent
-      ? { title: 'Reminder sent', color: 'success', icon: 'i-lucide-mail-check' }
-      : { title: 'The reminder email could not be sent', description: 'See Audit log > Email outbox.', color: 'warning', icon: 'i-lucide-mail-x' })
-    await refreshAll()
-  } catch (failure) {
-    const message = (failure as { data?: { message?: string } }).data?.message
-    toast.add({ title: message ?? apiErrorMessage(failure), color: 'error', icon: 'i-lucide-circle-alert' })
-  }
-}
-
-async function reassign(row: SccaBottleneckRow) {
-  if (await reassignDialog.open({ row }).result) await refreshAll()
-}
-
-async function onBehalf(row: SccaBottleneckRow) {
-  if (await onBehalfDialog.open({ row }).result) await refreshAll()
-}
-
-function boardActions(row: SccaBottleneckRow): DropdownMenuItem[] {
-  return [
-    { label: 'Open', icon: 'i-lucide-folder-open', to: { path: sccaPath('approval', row.id), query: { tab: 'result' } } },
-    { label: 'Send a reminder now', icon: 'i-lucide-bell-ring', onSelect: () => nudge(row) },
-    { label: 'Reassign the step', icon: 'i-lucide-user-round-cog', disabled: !row.can_act, onSelect: () => reassign(row) },
-    { label: 'Approve on behalf', icon: 'i-lucide-badge-check', disabled: !row.can_act, onSelect: () => onBehalf(row) },
-  ]
-}
-
 const tabs = computed(() => [
   { label: 'My inbox', value: 'inbox', icon: 'i-lucide-inbox', slot: 'inbox' as const, badge: inbox.data.value?.total || undefined },
   { label: 'My history', value: 'history', icon: 'i-lucide-history', slot: 'history' as const },
-  ...(bcm.value ? [{ label: 'BCM board', value: 'board', icon: 'i-lucide-kanban', slot: 'board' as const }] : []),
 ])
 </script>
 
@@ -339,7 +185,7 @@ const tabs = computed(() => [
   <AppPage
     title="SCCA approval"
     icon="i-lucide-badge-check"
-    description="SCCAs waiting for your sign-off, what you decided before, and for BCM, every approval in progress."
+    description="SCCAs waiting for your sign-off and what you decided before."
     :crumbs="[{ label: 'SCCA' }, { label: 'Approval' }]"
   >
     <UTabs
@@ -658,219 +504,6 @@ const tabs = computed(() => [
             :total="history.data.value?.total ?? 0"
             :to="pageTo"
             label="My history"
-          />
-        </UCard>
-      </template>
-
-      <template
-        v-if="board"
-        #board
-      >
-        <UCard
-          class="mt-4"
-          :ui="{ body: 'p-0 sm:p-0' }"
-        >
-          <ListFilterBar
-            :filtered="filtered"
-            @clear="clearFilters"
-          >
-            <template #search>
-              <UInput
-                v-model="search"
-                icon="i-lucide-search"
-                placeholder="Application, code or ref. no."
-                aria-label="Search the board"
-                class="w-full"
-              />
-            </template>
-            <USelectMenu
-              v-model="boardStep"
-              value-key="value"
-              :items="stepItems"
-              :search-input="false"
-              aria-label="Step"
-              class="w-48"
-            />
-            <USelectMenu
-              v-model="boardLevel"
-              value-key="value"
-              :items="levelItems"
-              :search-input="false"
-              aria-label="Waiting time"
-              class="w-44"
-            />
-            <USelectMenu
-              v-model="categoryFilter"
-              value-key="value"
-              :items="categoryItems"
-              :search-input="false"
-              aria-label="Category"
-              class="w-44"
-            />
-            <USelectMenu
-              v-model="reasonFilter"
-              value-key="value"
-              :items="reasonItems"
-              :search-input="false"
-              aria-label="Reason for assessment"
-              class="w-44"
-            />
-            <UserPicker
-              v-model="boardApprover"
-              placeholder="Any approver"
-              aria-label="Approver"
-              permission="scca.access"
-              class="w-56"
-            />
-          </ListFilterBar>
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-4 py-2">
-            <p class="text-sm text-muted">
-              Reminders and escalation follow
-              <NuxtLink
-                v-if="can('scca.settings.manage') && can('scca.config.view')"
-                to="/admin/scca-config?tab=reminders"
-                class="text-primary hover:underline"
-              >SCCA configuration > Reminders and escalation</NuxtLink><span v-else>the SCCA reminder rules</span>.
-            </p>
-            <div class="flex flex-wrap gap-2">
-              <UButton
-                :to="sccaApprovalExportUrl('board', {
-                  step: boardStep === 'all' ? undefined : boardStep,
-                  level: boardLevel === 'all' ? undefined : boardLevel,
-                  approver_id: boardApprover ?? undefined,
-                  category: text('category'),
-                  reason: text('reason'),
-                  q: text('q'),
-                  from: text('from'),
-                  to: text('to'),
-                  ...sortQuery,
-                })"
-                external
-                download
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-file-spreadsheet"
-                label="Export to Excel"
-              />
-              <UButton
-                icon="i-lucide-bell-ring"
-                :label="`Send reminder (${pickedRows.length})`"
-                :disabled="!pickedRows.length"
-                @click="nudgeMany"
-              />
-            </div>
-          </div>
-          <UTable
-            :data="boardRows"
-            :columns="boardColumns"
-            :sorting="sorting"
-            :sorting-options="SERVER_SORTING"
-            caption="Approval board"
-            role="region"
-            aria-label="Approval board"
-            tabindex="0"
-            :loading="board.status.value === 'pending'"
-            :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
-          >
-            <template #select-header>
-              <UCheckbox
-                v-if="boardRows.length"
-                v-model="allPicked"
-                aria-label="Select every SCCA on this page"
-              />
-            </template>
-            <template #select-cell="{ row }">
-              <UCheckbox
-                :model-value="picked.has(row.original.id)"
-                :aria-label="`Select ${row.original.ref_no}`"
-                @update:model-value="pick(row.original, $event)"
-              />
-            </template>
-            <template #application_name-cell="{ row }">
-              <NuxtLink
-                :to="{ path: sccaPath('approval', row.original.id), query: { tab: 'result' } }"
-                class="font-medium text-primary hover:underline"
-              >
-                {{ row.original.application_name }}
-              </NuxtLink>
-            </template>
-            <template #ref_no-cell="{ row }">
-              <span class="font-mono text-xs">{{ row.original.ref_no || '—' }}</span>
-            </template>
-            <template #category-cell="{ row }">
-              <StatusBadge
-                v-if="row.original.category"
-                :scale="sccaCategory"
-                :value="row.original.category"
-                size="sm"
-              />
-            </template>
-            <template #step_title-cell="{ row }">
-              {{ signoffRoleLabel(row.original.step, true) }}
-            </template>
-            <template #approver-cell="{ row }">
-              {{ row.original.approver || '—' }}
-              <p
-                v-if="!row.original.can_act"
-                class="text-xs text-muted"
-              >
-                Your own SCCA: reminders only
-              </p>
-            </template>
-            <template #level-cell="{ row }">
-              <StatusBadge
-                :scale="sccaWaitLevel"
-                :value="row.original.level"
-                size="sm"
-              />
-            </template>
-            <template #waiting_since-cell="{ row }">
-              {{ formatDate(row.original.waiting_since) || '—' }}
-            </template>
-            <template #working_days_waiting-cell="{ row }">
-              <span class="block text-right tabular-nums">{{ workingDays(row.original.working_days_waiting) }}</span>
-            </template>
-            <template #reminders_sent-cell="{ row }">
-              <span class="block text-right tabular-nums">{{ row.original.reminders_sent }}</span>
-            </template>
-            <template #escalated_at-cell="{ row }">
-              <span
-                v-if="row.original.escalated_at"
-                class="text-error"
-              >{{ formatDate(row.original.escalated_at) }}</span>
-              <span
-                v-else
-                class="text-muted"
-              >—</span>
-            </template>
-            <template #actions-cell="{ row }">
-              <UDropdownMenu
-                :items="boardActions(row.original)"
-                :content="{ align: 'end' }"
-              >
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  trailing-icon="i-lucide-chevron-down"
-                  label="Act"
-                  :aria-label="`Act on ${row.original.ref_no}`"
-                />
-              </UDropdownMenu>
-            </template>
-            <template #empty>
-              <p class="py-6 text-center text-sm text-muted">
-                {{ filtered ? 'Nothing in approval matches these filters.' : 'Nothing is in approval.' }}
-              </p>
-            </template>
-          </UTable>
-          <TablePagination
-            v-model:per-page="perPage"
-            :page="boardPage"
-            page-sizes
-            :total="board.data.value?.total ?? 0"
-            :to="pageTo"
-            label="BCM board"
           />
         </UCard>
       </template>

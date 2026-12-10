@@ -993,7 +993,7 @@ function pageTo(next: number) {
                 </template>
                 <template v-if="can('scca.approval.manage') && bottlenecks.data.value?.total">
                   <NuxtLink
-                    to="/scca/approval?tab=board"
+                    :to="{ path: SCCA_CONTROL_CENTER_PATH, query: { tab: 'board' } }"
                     class="text-primary hover:underline"
                   >Act on them in the BCM board</NuxtLink>.
                 </template>
