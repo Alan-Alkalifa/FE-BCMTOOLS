@@ -629,7 +629,6 @@ const appendixColumns: TableColumn<BiaFunctionItem>[] = [
   { accessorKey: 'name', header: 'Business function' },
   { accessorKey: 'category', header: 'Business function category' },
   { accessorKey: 'expected_mtd', header: 'Expected MTD' },
-  { id: 'actions', header: '', meta: { class: { th: 'w-28 text-right', td: 'w-28 text-right' } } },
 ]
 
 function formatFileSize(bytes: number) {
@@ -3645,29 +3644,6 @@ const highestCategoryTooltip = computed(() => {
                   :value="row.original.category"
                   size="sm"
                 />
-              </template>
-              <template #actions-cell="{ row }">
-                <div class="flex justify-end gap-1">
-                  <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-file-spreadsheet"
-                    label="Excel"
-                    :aria-label="`Export ${row.original.name} to Excel`"
-                    :disabled="reporter.busy.value"
-                    @click="exportAppendixFunctions([row.original.seq_no])"
-                  />
-                  <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    label="Legacy"
-                    :aria-label="`Export ${row.original.name} to Excel legacy`"
-                    :disabled="exporter.busy.value"
-                    @click="exportAppendixFunctions([row.original.seq_no], true)"
-                  />
-                </div>
               </template>
             </UTable>
             <TablePagination
