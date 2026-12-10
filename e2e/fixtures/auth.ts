@@ -13,6 +13,7 @@ export const ALL_PERMISSIONS = [
   'scca.config.publish',
   'scca.migrate',
   'scca.window.exception',
+  'scca.control_center.view',
   'sites.access',
   'ra.access',
   'ra.edit',
@@ -125,6 +126,8 @@ const MENUS = [
   { code: 'masterdata.bcp_scenario', label: 'BCP scenario and procedure', icon: 'i-lucide-route', route: '/masterdata/bcp-scenarios', parent: 'admin.masterdata', permission: 'masterdata.bcp_scenario.view' },
   { code: 'bcp', label: 'BCP', icon: 'i-lucide-life-buoy', route: null, parent: null, permission: null },
   { code: 'bcp.manage', label: 'Manage', icon: 'i-lucide-list-checks', route: '/bcp/manage', parent: 'bcp', permission: 'bcp.access' },
+  // Added last so the ids of the menus above stay as the menu tests expect.
+  { code: 'scca.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/scca/control-center', parent: 'scca', permission: 'scca.control_center.view' },
 ] as const
 
 /** GET /api/me/menu for these permissions, built the way the backend builds it. */

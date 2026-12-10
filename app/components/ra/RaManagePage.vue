@@ -128,7 +128,7 @@ function openRow(_event: Event, row: { original: RaAssessmentSummary }) {
   <AppPage
     :title="`Manage ${ra.title}`"
     icon="i-lucide-list-checks"
-    description="The drafts being worked on, including those returned for changes. Submitted RAs are in Approval and Monitoring."
+    description="The drafts being worked on, including those rejected by an approver. Submitted RAs are in Approval and Monitoring."
     :crumbs="[{ label: ra.title, to: raPath(ra.kind, 'monitoring') }, { label: 'Manage' }]"
   >
     <template #actions>

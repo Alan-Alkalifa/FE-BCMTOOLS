@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { RaAssessment, RaFormula, RaRatingInputs, RaRatingUpdate } from '~/composables/useRa'
-import type { RaRatingValue } from '~/utils/ra'
 
 /**
  * The Hazards tab. A table of every Type of hazard with its ratings (the computed ratings are
@@ -234,7 +233,8 @@ const hazardMessages = computed(() => {
   ]
 })
 
-const probabilityFields = RA_BRANCH_PROBABILITY_FIELDS
+const historicalField = RA_GROSS_FIELDS[0]
+const probabilityField = RA_GROSS_FIELDS[1]
 const grossImpactFields = RA_GROSS_FIELDS.slice(2)
 const residualProbabilityField = RA_RESIDUAL_FIELDS[0]
 const residualImpactFields = RA_RESIDUAL_FIELDS.slice(1)
@@ -268,11 +268,6 @@ function markNotApplicable() {
   for (const key of inputs.value) hazard[key] = 'N/A'
 }
 
-function applyHistoricalSuggestion(value: RaRatingValue) {
-  const hazard = active.value
-  if (!locked.value && hazard && hazard.historical == null) hazard.historical = value
-}
-
 function payload(code: string): RaRatingUpdate {
   const hazard = state.value[code]!
   return {
@@ -286,8 +281,6 @@ function payload(code: string): RaRatingUpdate {
 
 // The years each hazard's past occurrences are reviewed over (DIBI, WHO, OpenAQ), saved with its
 // rating. Empty: the last 10 years.
-const yearItems = raYearItems()
-const defaultYears = raDefaultReviewYears()
 const reviewYears = computed(() => ({
   from: active.value?.review_from_year ?? null,
   to: active.value?.review_to_year ?? null,
@@ -529,86 +522,51 @@ async function save() {
       </template>
 
       <div class="space-y-6">
-        <section class="space-y-4">
-          <h3 class="font-semibold">
-            Probability
-          </h3>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <RaRatingSelect
-              v-for="(field, index) in probabilityFields"
-              :key="field.key"
-              v-model="active[field.key]"
-              :label="`${index + 1} - ${index === 0 ? 'Historical of occurrence' : 'Probability of occurrence'}`"
-              :guides="formula.guides[field.scale]"
-              :issue="fieldIssue(field.key)"
+        <UCard data-testid="past-card">
+          <div class="space-y-6">
+            <RaHistoricalCard
+              v-model:historical="active[historicalField.key]"
+              v-model:from="reviewFrom"
+              v-model:to="reviewTo"
+              :location-id="assessment.location.id"
+              :code="activeHazard.code"
+              :guides="formula.guides[historicalField.scale]"
+              :issue="fieldIssue(historicalField.key)"
+              :years-issue="reviewYearsError"
               :disabled="locked"
             />
-          </div>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <UFormField
-              label="Review past occurrences from"
-              name="review_from_year"
+            <USeparator />
+            <section
+              class="space-y-4"
+              data-testid="probability-card"
             >
-              <USelectMenu
-                v-model="reviewFrom"
-                value-key="value"
-                :items="yearItems"
-                :placeholder="String(defaultYears.from)"
-                :disabled="locked"
-                :search-input="false"
-                :clear="!locked"
-                class="w-full sm:w-40"
-                aria-label="Review past occurrences from"
-              />
-            </UFormField>
-            <UFormField
-              label="to"
-              name="review_to_year"
-              :error="reviewYearsError"
-            >
-              <USelectMenu
-                v-model="reviewTo"
-                value-key="value"
-                :items="yearItems"
-                :placeholder="String(defaultYears.to)"
-                :disabled="locked"
-                :search-input="false"
-                :clear="!locked"
-                class="w-full sm:w-40"
-                aria-label="Review past occurrences to"
-              />
-            </UFormField>
+              <h3 class="font-semibold">
+                Probability
+              </h3>
+              <div class="grid gap-4 sm:grid-cols-2">
+                <RaRatingSelect
+                  v-model="active[probabilityField.key]"
+                  label="Probability of occurrence"
+                  :guides="formula.guides[probabilityField.scale]"
+                  :issue="fieldIssue(probabilityField.key)"
+                  :disabled="locked"
+                />
+                <UFormField
+                  label="Probability rating"
+                  help="Highest value of the between Historical and Probability"
+                >
+                  <UInput
+                    :model-value="rating(singleRisk ? activeEvaluation.result.residual_probability : activeEvaluation.result.gross_probability)"
+                    disabled
+                    aria-label="Probability rating"
+                    class="w-full sm:w-40"
+                    :ui="{ base: 'text-right tabular-nums' }"
+                  />
+                </UFormField>
+              </div>
+            </section>
           </div>
-          <RaPastDisasterHint
-            :location-id="assessment.location.id"
-            :code="activeHazard.code"
-            :hazard-name="activeHazard.name"
-            :from-year="reviewYears.from"
-            :to-year="reviewYears.to"
-            @suggested="applyHistoricalSuggestion"
-          />
-          <RaSitesEventsCard
-            :location-id="assessment.location.id"
-            :code="activeHazard.code"
-            :from-year="reviewYears.from"
-            :to-year="reviewYears.to"
-            @suggested="applyHistoricalSuggestion"
-          />
-          <div class="grid gap-4 sm:grid-cols-2">
-            <UFormField
-              label="Probability rating"
-              help="Filled in: the higher of the two."
-            >
-              <UInput
-                :model-value="rating(singleRisk ? activeEvaluation.result.residual_probability : activeEvaluation.result.gross_probability)"
-                disabled
-                aria-label="Probability rating"
-                class="w-full sm:w-40"
-                :ui="{ base: 'text-right tabular-nums' }"
-              />
-            </UFormField>
-          </div>
-        </section>
+        </UCard>
 
         <USeparator />
 
@@ -637,10 +595,10 @@ async function save() {
           </p>
           <div class="grid gap-4 sm:grid-cols-2">
             <RaRatingSelect
-              v-for="(field, index) in (singleRisk ? residualImpactFields : grossImpactFields)"
+              v-for="field in (singleRisk ? residualImpactFields : grossImpactFields)"
               :key="field.key"
               v-model="active[field.key]"
-              :label="`${index + 1} - ${field.label}`"
+              :label="field.label"
               :guides="formula.guides[field.scale]"
               :issue="fieldIssue(field.key)"
               :disabled="locked"

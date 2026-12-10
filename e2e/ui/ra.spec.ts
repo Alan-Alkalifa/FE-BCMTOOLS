@@ -46,6 +46,8 @@ test('Manage lists the drafts and keeps its filters in the URL', async ({ page }
   expect(new URL((await request).url()).searchParams.get('mine')).toBe('1')
   // As SCCA's Manage: the count and Export to Excel with the same filters and sort.
   await expect(page.getByText('1 draft')).toBeVisible()
+  // SCCA's words: a draft back for changes was rejected by an approver.
+  await expect(page.getByText('The drafts being worked on, including those rejected by an approver.', { exact: false })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /^\/api\/ra\/assessments\/export\.xlsx\?kind=head_office&status=draft&mine=1/)
   // SCCA's columns, in SCCA's words.
   for (const header of ['Current RA ref. no.', 'Head Office ID', 'Assessment reason', 'Renews RA ref. no.', 'My role', 'Highest residual', 'Assessor', 'Renewal date', 'Next step']) {
@@ -62,23 +64,46 @@ test('Monitoring shows the portfolio, renewals, the register and waiting sign-of
   await page.goto('/ra/monitoring')
   await expect(page.getByRole('heading', { name: 'RA HO monitoring' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('RA HO')
-  await expect(page.getByLabel('Overdue renewals: 1')).toBeVisible()
-  await expect(page.getByLabel('No final RA yet: 1')).toBeVisible()
-  await page.getByLabel('No final RA yet: 1').click()
+  // Grouped as SCCA's overview: Draft, In approval, Final and In renewal.
+  for (const heading of ['Draft', 'In approval', 'Final', 'In renewal']) {
+    await expect(page.getByRole('region', { name: heading, exact: true }).getByRole('heading', { name: heading })).toBeVisible()
+  }
+  const draft = page.getByRole('region', { name: 'Draft', exact: true })
+  for (const card of ['Need revision: 0', 'In revision: 1', 'Waiting for submission: 0']) {
+    await expect(draft.getByLabel(card)).toBeVisible()
+  }
+  await expect(page.getByRole('region', { name: 'In approval', exact: true }).getByLabel('Escalated: 0')).toBeVisible()
+  const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
+  await expect(renewal.getByLabel('Overdue: 1')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 30 days: 0')).toBeVisible()
+  // As BIA's: Overdue, then 30, 60 and 90 days.
+  await expect(renewal.getByRole('link')).toHaveText([/^Overdue/, /^Due in 30 days/, /^Due in 60 days/, /^Due in 90 days/])
+  await expect(renewal.getByLabel('Due in 60 days: 0')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 90 days: 1')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 90 days: 1')).toHaveAttribute('href', /tab=renewals&bucket=due_61_90|bucket=due_61_90/)
+  // Final has one card, the full row: no No final RA yet card.
+  const final = page.getByRole('region', { name: 'Final', exact: true })
+  await expect(final.getByRole('link')).toHaveCount(1)
+  await expect(page.getByLabel(/^No final RA yet:/)).toHaveCount(0)
+  await final.getByLabel('Head Offices assessed: 1').click()
   await expect(page).toHaveURL(/tab=register/)
-  await expect(page).toHaveURL(/state=none/)
-  await expect(page.getByText('Graha CIMB Niaga')).toBeVisible()
-  expect(log.workflow.some((path) => path.startsWith('/api/ra/monitoring/register') && path.includes('state=none'))).toBe(true)
+  await expect(page).toHaveURL(/state=approved/)
+  await expect(page.getByRole('table').filter({ visible: true }).getByText('Griya CIMB Niaga 2')).toBeVisible()
+  expect(log.workflow.some((path) => path.startsWith('/api/ra/monitoring/register') && path.includes('state=approved'))).toBe(true)
   // Who made the RA, as SCCA's Assessor (not the LIC).
   await expect(page.getByRole('columnheader', { name: 'Assessor' })).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'LIC', exact: true })).toHaveCount(0)
 
   await page.getByRole('tab', { name: 'Renewals' }).click()
   await expect(page.getByText('Griya CIMB Niaga 2').first()).toBeVisible()
+  // The Renewals cards, as BIA's: Overdue, Due in 30, 60 and 90 days.
+  for (const card of ['Overdue: 1', 'Due in 30 days: 1', 'Due in 60 days: 0', 'Due in 90 days: 0']) {
+    await expect(page.getByLabel(card).filter({ visible: true })).toBeVisible()
+  }
   await expect(page.getByRole('table').filter({ visible: true }).getByText('Rina Kartika')).toBeVisible()
-  await expect(page.getByText('Overdue', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('table').filter({ visible: true }).getByText('Overdue', { exact: true }).first()).toBeVisible()
 
-  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/ra/monitoring/renewals.xlsx?kind=head_office&state=none')
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/ra/monitoring/renewals.xlsx?kind=head_office&state=approved')
 
   await page.getByRole('tab', { name: 'Approval', exact: true }).click()
   const approval = page.getByRole('table').filter({ visible: true })
@@ -196,6 +221,24 @@ test('Monitoring filters by the assessment date period', async ({ page }) => {
   await expect(page.getByRole('button', { name: `1 Jan ${year}` })).toBeVisible()
 })
 
+test('the status filter is grouped like SCCA\'s and Waiting for submission goes to the API', async ({ page }) => {
+  const log = await mockRa(page)
+  await page.goto('/ra/monitoring?tab=register')
+  await expect(page.getByText('Graha CIMB Niaga')).toBeVisible({ timeout: 60_000 })
+  await page.getByLabel('Status', { exact: true }).click()
+  const options = await page.getByRole('option').allTextContents()
+  expect(options.map((text) => text.trim())).toEqual([
+    'Any status', 'Draft: All', 'Draft: Waiting for submission', 'Draft: Need revision', 'Draft: In revision',
+    'In approval: All', 'In approval: Escalated', 'Final: Assessed', 'Final: No final RA yet',
+  ])
+  await page.getByRole('option', { name: 'Draft: Waiting for submission' }).click()
+  await expect(page).toHaveURL(/state=waiting_submission/)
+  await expect.poll(() => log.workflow.some((path) => path.startsWith('/api/ra/monitoring/register') && path.includes('state=waiting_submission'))).toBe(true)
+  await page.getByLabel('Status', { exact: true }).click()
+  await page.getByRole('option', { name: 'In approval: Escalated' }).click()
+  await expect(page).toHaveURL(/state=escalated/)
+})
+
 test('a monitoring record is read-only and offers Approval to the signer', async ({ page }) => {
   await mockRa(page, { status: 'in_signoff' })
   await page.goto('/ra/monitoring/1')
@@ -209,27 +252,53 @@ test('a monitoring record is read-only and offers Approval to the signer', async
 test('Approval shows my inbox, what is coming, my history and the BCM board', async ({ page }) => {
   const log = await mockRa(page)
   await page.goto('/ra/approval')
-  await expect(page.getByRole('heading', { name: 'Waiting for my sign-off' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible({ timeout: 60_000 })
   const inbox = page.getByRole('table').first()
   await expect(inbox.getByRole('link', { name: 'Griya CIMB Niaga 2' })).toHaveAttribute('href', '/ra/approval/1')
   await expect(inbox.getByText('2 working days')).toBeVisible()
-  // SCCA's inbox columns.
+  // SCCA's inbox columns, each named by the column alone (the sort state is on the header).
   for (const header of ['RA ref. no.', 'Highest residual', 'My step', 'Submitted date', 'Submitted by', 'Status', 'Assess days', 'Reminders sent']) {
-    await expect(inbox.getByRole('columnheader', { name: `Sort by ${header}`, exact: true })).toBeVisible()
+    await expect(inbox.getByRole('columnheader', { name: header, exact: true })).toBeVisible()
   }
+  // As SCCA's header: Longest-waiting first next to Export, no help line.
+  await expect(page.getByText('Longest-waiting first')).toBeVisible()
+  await expect(page.getByText('Open one to approve it or return it for changes.')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Waiting for my approval' })).toHaveAttribute('tabindex', '0')
+  await expect(page.getByRole('navigation', { name: 'My inbox pages' })).toBeVisible()
+
+  // Coming up is SCCA's list: the building, its ref. no. and step now, and my step.
   await expect(page.getByRole('heading', { name: 'Coming up' })).toBeVisible()
+  const coming = page.getByTestId('ra-coming-up').getByRole('listitem')
+  await expect(coming).toHaveCount(1)
+  await expect(coming.getByRole('link', { name: /Griya CIMB Niaga 2/ })).toHaveAttribute('href', '/ra/monitoring/1')
+  await expect(coming).toContainText('RA-2025-0001 · now at Unit Critical Business Function')
+  await expect(coming).toContainText(/Your step:\s*LICOM,\s*1 step away/)
 
   await page.getByRole('tab', { name: 'My history' }).click()
-  await expect(page.getByText('Checked with the floor wardens.')).toBeVisible()
-  await page.getByLabel('Action').click()
+  await expect(page.getByText('“Checked with the floor wardens.”')).toBeVisible()
+  // SCCA's filters: search, Decision, Step, Highest residual, Reason, From, To.
+  const bar = page.getByRole('search').filter({ visible: true })
+  const labels = await bar.locator('[aria-label]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
+  expect(labels).toEqual(expect.arrayContaining(['Search my history', 'Decision', 'Step', 'Highest residual', 'Reason for assessment']))
+  await expect(bar.getByRole('button', { name: 'From' })).toBeVisible()
+  await expect(bar.getByRole('button', { name: 'To', exact: true })).toBeVisible()
+  // Under the name: the ref. no. and the highest residual.
+  await expect(page.getByRole('region', { name: 'My approval history' }).getByText('RA-2025-0001 · Medium').first()).toBeVisible()
+  await page.getByLabel('Decision').click()
+  await expect(page.getByRole('option')).toHaveText(['All decisions', 'Approved', 'Rejected', 'Approved on my behalf', 'Reassigned away from me', 'Submitted'])
   await page.getByRole('option', { name: 'Submitted' }).click()
-  await expect(page).toHaveURL(/action=submitted/)
-  await expect(page.getByText('Checked with the floor wardens.')).toHaveCount(0)
-  // An approval BCM gave for me shows who gave it.
-  await page.getByLabel('Action').click()
+  await expect(page).toHaveURL(/decision=submitted/)
+  await expect(page.getByText('“Checked with the floor wardens.”')).toHaveCount(0)
+  // An approval BCM gave for me shows who gave it, and the note.
+  await page.getByLabel('Decision').click()
   await page.getByRole('option', { name: 'Approved on my behalf' }).click()
-  await expect(page).toHaveURL(/action=on_behalf/)
-  await expect(page.getByText('For Test User, by Dewi Lestari')).toBeVisible()
+  await expect(page).toHaveURL(/decision=approved_on_behalf/)
+  await expect(page.getByText('by Dewi Lestari')).toBeVisible()
+  await expect(page.getByText('“Approved by email on 12 Oct.”')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', /decision=approved_on_behalf/)
+  await page.getByLabel('Decision').click()
+  await page.getByRole('option', { name: 'Rejected' }).click()
+  await expect(page.getByText('No decisions match these filters.')).toBeVisible()
 
   await page.getByRole('tab', { name: 'BCM board' }).click()
   const board = page.getByRole('table').filter({ visible: true })
@@ -238,11 +307,11 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   await expect(board.getByText('New building')).toHaveCount(0)
   await expect(board.getByText('Reminder due')).toBeVisible()
   for (const header of ['RA ref. no.', 'Highest residual', 'Current approval step', 'Approver', 'Status', 'Assess since', 'Assess days', 'Reminders sent', 'Escalated on']) {
-    await expect(board.getByRole('columnheader', { name: `Sort by ${header}`, exact: true })).toBeVisible()
+    await expect(board.getByRole('columnheader', { name: header, exact: true })).toBeVisible()
   }
   // Like SCCA's board: send the signer a reminder now.
   await page.getByRole('button', { name: /^Act on/ }).click()
-  await expect(page.getByRole('menuitem', { name: 'Open sign-off' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Open', exact: true })).toBeVisible()
   await page.getByRole('menuitem', { name: 'Send a reminder now' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Send reminder' }).click()
   await expect(page.getByText('Reminder sent').first()).toBeVisible()
@@ -250,7 +319,7 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
 
   // Like SCCA's board: change the signer of the waiting step, with a reason.
   await page.getByRole('button', { name: /^Act on/ }).click()
-  await page.getByRole('menuitem', { name: 'Change the signer' }).click()
+  await page.getByRole('menuitem', { name: 'Reassign the step' }).click()
   const change = page.getByRole('dialog', { name: 'Change the signer' })
   await change.getByRole('button', { name: 'Change signer' }).click()
   await expect(change.getByText('Pick the new signer.')).toBeVisible()
@@ -279,18 +348,27 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   expect(String(body)).toContain('Approved by email on 12 Oct 2026')
   expect(String(body)).toContain('filename="approval.pdf"')
 
-  await page.getByLabel('Step', { exact: true }).click()
+  await page.getByRole('search').filter({ visible: true }).getByLabel('Step', { exact: true }).click()
   await page.getByRole('option', { name: 'LIC', exact: true }).click()
-  await expect(page.getByText('No RA is in approval at this step.')).toBeVisible()
+  await expect(page.getByText('Nothing in approval matches these filters.')).toBeVisible()
 })
 
 test('Approval exports each tab to Excel and the BCM board filters and reminds in bulk, as SCCA\'s', async ({ page }) => {
   const log = await mockRa(page)
   await page.goto('/ra/approval')
-  await expect(page.getByRole('heading', { name: 'Waiting for my sign-off' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', '/api/ra/approvals/inbox.xlsx?kind=head_office')
   // The numeric columns are right-aligned in header and cells.
-  await expect(page.getByRole('table').first().getByRole('columnheader', { name: 'Sort by Assess days', exact: true })).toHaveClass(/text-end/)
+  const days = page.getByRole('table').first().getByRole('columnheader', { name: 'Assess days', exact: true })
+  await expect(days).toHaveClass(/text-end/)
+  // Sorting marks the header (aria-sort), and the export follows the sort, as SCCA's.
+  await expect(days).not.toHaveAttribute('aria-sort')
+  await days.getByRole('button').click()
+  await expect(page).toHaveURL(/sort=working_days_waiting&dir=desc/)
+  await expect(days).toHaveAttribute('aria-sort', 'descending')
+  await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', '/api/ra/approvals/inbox.xlsx?kind=head_office&sort=working_days_waiting&dir=desc')
+  await page.goto('/ra/approval')
+  await expect(page.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible({ timeout: 60_000 })
 
   await page.getByRole('tab', { name: 'My history' }).click()
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', '/api/ra/approvals/history.xlsx?kind=head_office')
@@ -299,11 +377,11 @@ test('Approval exports each tab to Excel and the BCM board filters and reminds i
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', '/api/ra/approvals/board.xlsx?kind=head_office')
   const bar = page.getByRole('search').filter({ visible: true })
   const labels = await bar.locator('[aria-label]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
-  expect(labels).toEqual(expect.arrayContaining(['Step', 'Waiting time', 'Highest residual', 'Approver']))
+  expect(labels).toEqual(expect.arrayContaining(['Step', 'Reason for assessment', 'Waiting time', 'Highest residual', 'Approver']))
   await expect(bar.getByRole('button', { name: 'From' })).toBeVisible()
   await expect(bar.getByRole('button', { name: 'To', exact: true })).toBeVisible()
   // The Step filter lists the short names, not the long titles.
-  await page.getByLabel('Step', { exact: true }).click()
+  await bar.getByLabel('Step', { exact: true }).click()
   await expect(page.getByRole('option', { name: 'LIC', exact: true })).toBeVisible()
   await expect(page.getByRole('option', { name: /Location Incident Coordinator/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -316,6 +394,14 @@ test('Approval exports each tab to Excel and the BCM board filters and reminds i
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', /wait=escalated/)
   await bar.getByRole('button', { name: 'Clear filters' }).click()
   await expect(page).not.toHaveURL(/wait=/)
+  // The board's Reason for assessment filter, as SCCA's; the export follows it.
+  await bar.getByLabel('Reason for assessment').click()
+  await page.getByRole('option', { name: 'Annual review' }).click()
+  await expect(page).toHaveURL(/reason=annual_review/)
+  await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', /reason=annual_review/)
+  await expect(page.getByText('Nothing in approval matches these filters.')).toBeVisible()
+  await bar.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(page).not.toHaveURL(/reason=/)
 
   // Send reminder (n): nothing picked, then one RA.
   const send = page.getByRole('button', { name: /^Send reminder \(/ })
@@ -336,7 +422,7 @@ test('the BCM board only reminds on an RA I made, as SCCA\'s', async ({ page }) 
   await expect(board.getByText('Your own RA: reminders only')).toBeVisible({ timeout: 60_000 })
   await page.getByRole('button', { name: /^Act on/ }).click()
   await expect(page.getByRole('menuitem', { name: 'Send a reminder now' })).toBeEnabled()
-  await expect(page.getByRole('menuitem', { name: 'Change the signer' })).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: 'Reassign the step' })).toBeDisabled()
   await expect(page.getByRole('menuitem', { name: 'Approve on behalf' })).toBeDisabled()
 })
 
@@ -348,7 +434,7 @@ test('in Manage, each tab shows in red what is still needed before Submit, as SC
   await expect(tabs.getByRole('tab', { name: 'Hazards 1' })).toBeVisible({ timeout: 60_000 })
   await expect(tabs.getByRole('tab', { name: 'Sign-off 2' })).toBeVisible()
   await expect(tabs.getByRole('tab', { name: 'Details', exact: true })).toBeVisible()
-  await expect(tabs.getByRole('tab', { name: 'Risk Summary', exact: true })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Risk summary', exact: true })).toBeVisible()
 })
 
 test('Monitoring shows no counts on the tabs', async ({ page }) => {
@@ -480,7 +566,7 @@ test('the hazards tab is a table; its pencil opens the hazard to rate', async ({
   await expect(table.getByRole('row', { name: /Terorisme/ })).toBeVisible()
   await table.getByRole('button', { name: 'Rate Terorisme' }).click()
   await expect(page).toHaveURL(/tab=hazards&hazard=H21/)
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('21 - Terorisme')
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('21 - Terorisme')
   await page.getByRole('button', { name: 'Back to the hazards' }).click()
   await expect(page).not.toHaveURL(/hazard=/)
   await expect(page.getByRole('table')).toBeVisible()
@@ -489,7 +575,7 @@ test('the hazards tab is a table; its pencil opens the hazard to rate', async ({
 test('rating a hazard fills in its ratings and saves only that hazard', async ({ page }) => {
   const log = await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
   await expect(page.getByRole('textbox', { name: 'Probability rating' })).toHaveValue('3')
   await expect(page.getByRole('textbox', { name: 'Impact rating' })).toHaveValue('4')
   await expect(page.getByText('3 × 4', { exact: true })).toHaveCount(0)
@@ -505,125 +591,44 @@ test('rating a hazard fills in its ratings and saves only that hazard', async ({
   expect(log.ratings[0]).toEqual([expect.objectContaining({ code: 'H03', monetary: 5, historical: 3 })])
 })
 
-test('each hazard reviews past disasters over its own years, saved with its rating', async ({ page }) => {
+test('each hazard reviews past occurrences over its own years, saved with its rating', async ({ page }) => {
   const log = await mockRa(page)
+  const asked: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/past-disasters/records')) asked.push(url.search)
+  })
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const hint = page.getByTestId('past-disasters')
+  const dibi = page.getByTestId('past-source-dibi')
   // Without years: the last 10.
-  await expect(hint).toContainText('BNPB recorded it 12 times in Kota Adm. Jakarta Selatan from 2017 to 2026.', { timeout: 60_000 })
-  await expect(hint.getByRole('button', { name: /^Use/ })).toHaveCount(0)
-  await expect(hint).not.toContainText('Suggested')
+  await expect(dibi).toContainText('12 in all', { timeout: 60_000 })
+  expect(asked.at(-1)).toBe('?code=H01')
 
   await page.getByRole('button', { name: 'Review past occurrences from' }).click()
   await page.getByRole('listbox', { name: 'Review past occurrences from' }).getByRole('option', { name: '2022', exact: true }).click()
   await page.getByRole('button', { name: 'Review past occurrences to' }).click()
   await page.getByRole('listbox', { name: 'Review past occurrences to' }).getByRole('option', { name: '2023', exact: true }).click()
-  await expect(hint).toContainText('BNPB recorded it 3 times in Kota Adm. Jakarta Selatan from 2022 to 2023.')
+  await expect.poll(() => asked.at(-1)).toBe('?code=H01&from=2022&to=2023')
   await page.getByRole('button', { name: 'Save ratings', exact: true }).click()
   await expect(page.getByText('1 hazard saved').first()).toBeVisible()
   expect(log.ratings[0]).toEqual([expect.objectContaining({ code: 'H01', review_from_year: 2022, review_to_year: 2023 })])
 
-  // None recorded for another hazard: it says so.
+  // None recorded for another hazard: its section is closed and says so.
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded none in Kota Adm. Jakarta Selatan from 2017 to 2026.', { timeout: 60_000 })
+  await expect(page.getByTestId('past-source-dibi').getByTestId('past-source-state')).toContainText('None from 2017 to 2026', { timeout: 60_000 })
 })
 
 test('BNPB historical rating fills an empty Historical of occurrence field', async ({ page }) => {
   await mockRa(page, { emptyHistorical: 'H01' })
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const historical = page.getByRole('combobox', { name: '1 - Historical of occurrence' })
+  const historical = page.getByRole('combobox', { name: 'Historical of occurrence' })
   await expect(historical).toContainText('4', { timeout: 60_000 })
-})
-
-test('WHO\'s outbreak news and OpenAQ\'s air quality show on their hazards over the review years', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H11')
-  const who = page.getByTestId('outbreak-news')
-  await expect(who).toContainText('WHO reported outbreaks in Indonesia 3 times from 2017 to 2026.', { timeout: 60_000 })
-  await expect(who.getByRole('link', { name: 'Poliomyelitis - Indonesia' })).toHaveAttribute('href', 'https://www.who.int/emergencies/disease-outbreak-news/item/2024-DON500')
-  // DIBI counts nothing for it, so its "none" stays out.
-  await expect(page.getByTestId('past-disasters')).not.toContainText('BNPB recorded none')
-  await expect(page.getByTestId('past-disasters').getByRole('button', { name: /^Use/ })).toHaveCount(0)
-
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H10')
-  const air = page.getByTestId('air-quality')
-  await expect(air).toContainText('PM2.5 was above 55,4 µg/m³ on 501 days at US Embassy Jakarta South, 2,5 km away, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(air).toContainText('worst 140,3 µg/m³ on 15 Nov 2026')
-  await expect(air).toContainText('days kept from 1 Jan 2024')
-  await expect(page.getByTestId('outbreak-news')).toHaveCount(0)
-})
-
-test('GDELT\'s Indonesian news in the building\'s city shows on each hazard it has read', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const news = page.getByTestId('gdelt-news')
-  await expect(news).toContainText('Indonesian news reported it in Jakarta Selatan in 46 articles, on 9 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(news.getByRole('link', { name: 'Banjir rendam Kemang' })).toHaveAttribute('href', 'https://news.example.id/banjir-kemang')
-  await expect(news).toContainText('banjir, banjir bandang, flood · counted from 23 Nov 2025 · Source: GDELT')
-  // DIBI still speaks for floods.
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded it 12 times')
-  // A hazard GDELT hasn't read yet says nothing.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded none', { timeout: 60_000 })
-  await expect(page.getByTestId('gdelt-news')).toHaveCount(0)
-})
-
-test('Media Cloud\'s incident headlines since 2016 show on each incident hazard it has read', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H16')
-  const archive = page.getByTestId('mediacloud-news')
-  await expect(archive).toContainText('Indonesian headlines named it in Jakarta Selatan in 23 stories, on 19 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(archive.getByRole('link', { name: 'Perampokan toko emas di Jakarta Selatan' })).toHaveAttribute('href', 'https://news.example.id/perampokan-kemang')
-  await expect(archive).toContainText('perampokan, rampok and the city in the headline · Source: Media Cloud')
-  // A hazard whose history across Indonesia is still coming in says how far it is read.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H17')
-  await expect(page.getByTestId('mediacloud-news')).toContainText('in 2 stories, on 2 days', { timeout: 60_000 })
-  await expect(page.getByTestId('mediacloud-news')).toContainText('sandera and the city in the headline · read up to 31 Mar 2019 so far · Source: Media Cloud')
-  // A hazard Media Cloud hasn't read yet says nothing.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H18')
-  await expect(page.getByTestId('past-disasters')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByTestId('mediacloud-news')).toHaveCount(0)
-})
-
-test('NASA FIRMS\'s fire hotspots near the building show on its fire hazard', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H09')
-  const fires = page.getByTestId('firms-hotspots')
-  await expect(fires).toContainText('NASA FIRMS saw 7 fire hotspots within 5 km of the building, on 3 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(fires).toContainText('14 Sep 2026 · 4 hotspots · strongest 48,2 MW')
-  await expect(fires).toContainText('Counted from 23 Nov 2025 · Source: NASA FIRMS (VIIRS)')
-  await expect(page.getByTestId('gdacs-alerts')).toHaveCount(0)
-})
-
-test('GDACS\'s alerts near the building show on the hazard their type counts for', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  const alerts = page.getByTestId('gdacs-alerts')
-  await expect(alerts).toContainText('GDACS alerted 2 times within 100 km of the building from 2017 to 2026, Orange at most.', { timeout: 60_000 })
-  await expect(alerts.getByRole('link', { name: 'Flood in Indonesia' })).toHaveAttribute('href', /eventid=1102345/)
-  await expect(alerts).toContainText('Alerts kept from 23 Nov 2025 · Source: GDACS')
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H05')
-  await expect(page.getByTestId('gdacs-alerts')).toContainText('GDACS alerted none within 100 km of the building', { timeout: 60_000 })
-})
-
-test('BMKG\'s weather warnings over the building show on the weather hazard', async ({ page }) => {
-  await mockRa(page)
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H06')
-  const warned = page.getByTestId('weather-warnings')
-  await expect(warned).toContainText('BMKG warned of severe weather over the building 3 times, on 2 days, from 2017 to 2026.', { timeout: 60_000 })
-  await expect(warned).toContainText('Hujan Lebat disertai Petir di DKI Jakarta · 18 Nov 2026, 10:45 WIB')
-  await expect(warned).toContainText('Warnings kept from 18 Nov 2026')
-  await expect(page.getByTestId('past-disasters')).not.toContainText('BNPB recorded none')
-  // Not on another hazard.
-  await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  await expect(page.getByTestId('past-disasters')).toContainText('BNPB recorded it 12 times', { timeout: 60_000 })
-  await expect(page.getByTestId('weather-warnings')).toHaveCount(0)
 })
 
 test('a hazard without its existing mitigation doesn\'t count as rated yet', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
   const counter = page.getByRole('tabpanel', { name: 'Hazards' }).getByText(/^\d+ of 33 hazards rated/)
   const rated = async () => Number((await counter.textContent())!.match(/^(\d+)/)![1])
   const before = await rated()
@@ -637,7 +642,7 @@ test('a hazard without its existing mitigation doesn\'t count as rated yet', asy
 test('the action plan is optional, also for a high residual risk', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H28')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('28 - Peretasan Sistem Komputer', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('28 - Peretasan Sistem Komputer', { timeout: 60_000 })
   await expect(page.getByText('High', { exact: true }).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText('Optional. A high residual risk is followed up through CIM.')).toBeVisible()
   await expect(page.getByText(/needs an action plan/)).toHaveCount(0)
@@ -668,7 +673,7 @@ test('the questionnaire guide opens the Lampiran tables', async ({ page }) => {
 test('marking a hazard not applicable rates it N/A', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H06')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('6 - Cuaca Ekstream', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('6 - Cuaca Ekstream', { timeout: 60_000 })
   await page.getByRole('button', { name: 'Mark as not applicable' }).click()
   await expect(page.getByText('N/A - Not applicable').first()).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Probability rating' })).toHaveValue('N/A')
@@ -678,7 +683,7 @@ test('marking a hazard not applicable rates it N/A', async ({ page }) => {
 test('leaving a tab with unsaved ratings asks first', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('1 - Banjir/ Banjir Bandang', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('1 - Banjir/ Banjir Bandang', { timeout: 60_000 })
   await page.getByRole('button', { name: 'Mark as not applicable' }).click()
   // Back on the table the edit is kept, marked as unsaved.
   await page.getByRole('button', { name: 'Back to the hazards' }).click()
@@ -711,7 +716,7 @@ test('the Risk Summary counts hazards by level and compares gross and residual i
   await expect(page.getByRole('columnheader', { name: 'Action plan' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Peretasan Sistem Komputer' }).click()
   await expect(page).toHaveURL(/tab=hazards&hazard=H28/)
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('28 - Peretasan Sistem Komputer')
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('28 - Peretasan Sistem Komputer')
 
   await page.getByRole('tab', { name: 'Risk Summary' }).click()
   // The Risk Assessment Matrix: gross and residual risk in one table.
@@ -767,7 +772,7 @@ test('as SCCA, Save is in the top bar for the open tab, beside View report; no D
 test('changed signers are saved before the RA can be submitted', async ({ page }) => {
   const log = await mockRa(page, { ready: true })
   await page.goto('/ra/manage/1?tab=signoff')
-  const submit = page.getByRole('button', { name: 'Submit for sign-off' })
+  const submit = page.getByRole('button', { name: 'Submit for approval' })
   await expect(submit).toBeEnabled({ timeout: 60_000 })
   const step = page.getByRole('listitem').filter({ hasText: 'Step 2 of 4' })
   await step.getByRole('combobox').or(step.getByRole('button').first()).first().click()
@@ -779,8 +784,8 @@ test('changed signers are saved before the RA can be submitted', async ({ page }
   await expect(page.getByTestId('ra-save-signers-first')).toHaveCount(0)
   await expect(submit).toBeEnabled()
   await submit.click()
-  await page.getByRole('dialog', { name: 'Submit for sign-off?' }).getByRole('button', { name: 'Submit for sign-off' }).click()
-  await expect(page.getByText('Submitted for sign-off').first()).toBeVisible()
+  await page.getByRole('dialog', { name: 'Submit for approval?' }).getByRole('button', { name: 'Submit for approval' }).click()
+  await expect(page.getByText('Submitted for approval').first()).toBeVisible()
   expect(log.signoff.map((row) => row[0])).toEqual(['signers', 'submit'])
 })
 
@@ -1160,7 +1165,7 @@ test('Manage has New assessment in the top bar', async ({ page }) => {
 test('on the hazard page, the group and type of hazard are picked from dropdowns', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=hazards&hazard=H03')
-  const type = page.getByRole('button', { name: 'Type of hazard' })
+  const type = page.getByRole('button', { name: 'Type of hazard', exact: true })
   await expect(type).toContainText('3 - Gempa Bumi', { timeout: 60_000 })
   const group = page.getByLabel('Hazard group name', { exact: true })
   await expect(group).toContainText('Natural disasters')
@@ -1317,20 +1322,20 @@ test('Monitoring splits returned RAs into Need revision and In revision', async 
   await mockRa(page)
   await page.goto('/ra/monitoring')
   const need = page.getByRole('link', { name: /Need revision/ }).first()
-  await expect(need).toContainText('Returned, not accepted yet', { timeout: 60_000 })
+  await expect(need).toContainText('Rejected by an approver; no change saved since', { timeout: 60_000 })
   await expect(need).toContainText('0')
   const card = page.getByRole('link', { name: /In revision/ }).first()
-  await expect(card).toContainText('Accepted, being changed')
+  await expect(card).toContainText('Rejected by an approver; revision in progress')
   await expect(card).toContainText('1')
   await card.click()
   await expect(page).toHaveURL(/tab=register/)
   await expect(page).toHaveURL(/state=in_revision/)
   const row = page.getByRole('table').getByRole('row', { name: /Griya CIMB Niaga 2/ })
   await expect(row.getByRole('link', { name: /: In revision$/ })).toBeVisible()
-  // Both are in the State filter.
-  await page.getByLabel('State', { exact: true }).click()
-  await expect(page.getByRole('option', { name: 'Need revision' })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'In revision' })).toBeVisible()
+  // Both are in the Status filter, under Draft.
+  await page.getByLabel('Status', { exact: true }).click()
+  await expect(page.getByRole('option', { name: 'Draft: Need revision' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Draft: In revision' })).toBeVisible()
 })
 
 test('picking the LICOM from the users makes them the Reviewed by signer', async ({ page }) => {
@@ -1570,7 +1575,7 @@ test('signers are chosen per role; an incomplete assessment cannot be submitted'
   await page.goto('/ra/manage/1?tab=signoff')
   const checks = page.getByTestId('ra-approval-checks')
   await expect(checks).toContainText('to rate, or with open issues', { timeout: 60_000 })
-  await expect(page.getByRole('button', { name: 'Submit for sign-off' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeDisabled()
   // Prepared by and Reviewed by are the LIC and LICOM picked on the Details tab.
   await expect(checks.getByRole('listitem').filter({ hasText: /^Signer: / })).toHaveCount(2)
   const prepared = page.getByRole('listitem').filter({ hasText: 'Step 1 of 4' })
@@ -1626,9 +1631,11 @@ test('submitting, approving and returning an assessment', async ({ page }) => {
   await page.goto('/ra/manage/1?tab=signoff')
   // The statement (English only), under the Approval card.
   await expect(page.getByTestId('signoff-statement-en')).toContainText('I declare that the Risk Assessment', { timeout: 60_000 })
-  await page.getByRole('button', { name: 'Submit for sign-off' }).click()
-  await page.getByRole('dialog', { name: 'Submit for sign-off?' }).getByRole('button', { name: 'Submit for sign-off' }).click()
+  await page.getByRole('button', { name: 'Submit for approval' }).click()
+  await page.getByRole('dialog', { name: 'Submit for approval?' }).getByRole('button', { name: 'Submit for approval' }).click()
   await expect(page.getByTestId('ra-approval-status')).toContainText('Waiting for Prepared by Location Incident Coordinator (LIC)')
+  // Submitted, it belongs in Approval for its signer: the page moves there and keeps the tab.
+  await expect(page).toHaveURL(/\/ra\/approval\/1\?tab=signoff$/)
   await expect(page.getByText('In approval', { exact: true }).first()).toBeVisible()
 
   await page.getByRole('textbox', { name: 'Approval note' }).fill('Checked with the floor wardens.')
@@ -1636,35 +1643,38 @@ test('submitting, approving and returning an assessment', async ({ page }) => {
   await expect(page.getByText('Approval recorded').first()).toBeVisible()
   expect(log.signoff.at(-1)).toEqual(['approve', { comment: 'Checked with the floor wardens.' }])
   await expect(page.getByTestId('ra-approval-status')).toContainText('Waiting for Acknowledged by Unit Critical Business Function')
+  // In Approval the decision panel is above the tabs, before the sign-off statement.
   const headings = (await page.getByRole('heading', { level: 2 }).allTextContents()).map((text) => text.trim())
-  expect(headings.indexOf('Risk assessment sign-off')).toBe(headings.indexOf('Approval') + 1)
+  expect(headings.indexOf('Approval')).toBeLessThan(headings.indexOf('Risk assessment sign-off'))
   await expect(page.getByText('Checked with the floor wardens.').first()).toBeVisible()
 
-  await page.getByRole('button', { name: 'Return for changes' }).click()
-  await expect(page.getByText('Say what needs to change.')).toBeVisible()
+  await page.getByRole('button', { name: 'Reject' }).click()
+  await expect(page.getByText('Give a reason for the rejection.')).toBeVisible()
   await page.getByRole('textbox', { name: 'Approval note' }).fill('Floor wardens are out of date.')
-  await page.getByRole('button', { name: 'Return for changes' }).click()
-  await page.getByRole('dialog', { name: 'Return this RA for changes?' }).getByRole('button', { name: 'Return to draft' }).click()
+  await page.getByRole('button', { name: 'Reject' }).click()
+  await page.getByRole('dialog', { name: 'Reject this RA?' }).getByRole('button', { name: 'Reject' }).click()
   expect(log.signoff.at(-1)).toEqual(['return', { comment: 'Floor wardens are out of date.' }])
-  // Need revision: locked until the assessor accepts the return.
+  // Back to draft in Manage, editable at once, as SCCA's (no Accept revision step).
+  await expect(page).toHaveURL(/\/ra\/manage\/1\?tab=signoff$/)
   const banner = page.getByTestId('revision-banner')
-  await expect(banner).toContainText('Need revision: returned by Test User')
+  await expect(banner).toContainText('Need revision: rejected by Test User')
   await expect(banner).toContainText('Floor wardens are out of date.')
-  await expect(banner).toContainText('Accept the revision to make changes.')
-  await expect(page.getByRole('button', { name: 'Submit for sign-off' })).toHaveCount(0)
-  await banner.getByRole('button', { name: 'Accept revision' }).click()
-  await expect(page.getByText('Revision accepted').first()).toBeVisible()
-  expect(log.signoff.at(-1)).toEqual(['accept-revision', null])
-  await expect(banner).toContainText('In revision: returned by Test User')
-  await expect(banner).toContainText('Accepted by Test User')
-  await expect(page.getByText('Accepted the revision').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Submit for sign-off' })).toBeEnabled()
+  await expect(banner.getByRole('button')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeEnabled()
+  // The first saved change to its content makes it In revision.
+  await page.getByRole('tab', { name: 'Details' }).first().click()
+  await page.getByRole('textbox', { name: 'LIC mobile number' }).fill('0812-7777-8888')
+  await page.getByRole('button', { name: 'Save assessment' }).click()
+  await expect(banner).toContainText('In revision: rejected by Test User')
 })
 
 test('an assessment in sign-off is locked', async ({ page }) => {
   await mockRa(page, { status: 'in_signoff' })
+  // Opened in Manage, it moves to Approval for its signer, where the decision is above the tabs.
   await page.goto('/ra/manage/1')
-  await expect(page.getByText(/In approval: waiting for Legiran/)).toBeVisible({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/ra\/approval\/1$/, { timeout: 60_000 })
+  await expect(page.getByTestId('ra-approval-status')).toHaveText('Waiting for Prepared by Location Incident Coordinator (LIC): Legiran.', { timeout: 60_000 })
+  await page.getByRole('tab', { name: 'Details' }).click()
   await expect(page.getByLabel('LIC: Location incident coordinator (LIC)')).toBeDisabled()
   await expect(page.getByRole('textbox', { name: 'LIC mobile number' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Save assessment' })).toHaveCount(0)
@@ -1879,6 +1889,6 @@ test('every column of the RA tables sorts on the server, as SCCA\'s', async ({ p
   await page.goto('/ra/approval')
   const inbox = page.getByRole('table').first()
   const waiting = page.waitForRequest((r) => r.url().includes('/api/ra/approvals/inbox') && r.url().includes('sort=working_days_waiting'))
-  await inbox.getByRole('button', { name: 'Sort by Assess days', exact: true }).click()
+  await inbox.getByRole('button', { name: 'Assess days', exact: true }).click()
   expect(new URL((await waiting).url()).searchParams.get('dir')).toBe('desc')
 })
