@@ -60,6 +60,8 @@ export const MENU_ICONS = [
   'i-lucide-bell-ring',
   'i-lucide-git-compare',
   'i-lucide-timer',
+  // Master data > Business functions (master business function).
+  'i-lucide-briefcase-business',
   // BCP configuration submenus.
   'i-lucide-target',
   'i-lucide-route',

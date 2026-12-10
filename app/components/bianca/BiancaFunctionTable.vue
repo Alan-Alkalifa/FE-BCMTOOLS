@@ -11,7 +11,7 @@
  * As in the form, a function's cells open once it has a name, and its Part 2a to 4 once its
  * Part 1 is filled in.
  */
-import type { BiancaApplication, BiancaFunction, BiancaLookups, BiancaPreview } from '~/composables/useBianca'
+import type { BiancaApplication, BiancaFunction, BiancaFunctionMasterRow, BiancaLookups, BiancaPreview } from '~/composables/useBianca'
 import type { EditorMove } from '~/components/bianca/BiancaGridCellEditor.vue'
 import {
   GRID_PARTS, PART_FIELDS, cellLock, cloneFunction, copyCell, displayCell, gridColumns, hasCell, isBlank, itMode,
@@ -27,6 +27,8 @@ const props = defineProps<{
   disabled?: boolean
   /** The Group's personnel on the RA questionnaire: no function has more staff than that. */
   personnelTotal?: number | null
+  /** The saved BIA: its own functions aren't offered by the master lookup. */
+  assessmentId?: number
 }>()
 const emit = defineEmits<{ open: [index: number, part: BiancaPart] }>()
 defineSlots<{
@@ -769,6 +771,29 @@ function addFunction() {
   })
 }
 
+// A function looked up from Master business function (MoM 10 Dec), added at the end.
+const lookupOpen = ref(false)
+const lookingUp = ref(false)
+async function addFromMaster(row: BiancaFunctionMasterRow) {
+  if (functions.value.length >= props.lookups.max_functions) return
+  lookingUp.value = true
+  try {
+    const { function: content, master } = await biancaApi.functionMasterContent(row.id, props.assessmentId)
+    remember()
+    functions.value.push(biancaFunctionFromMaster(content, master, periods.value))
+    part.value = 'p1'
+    toast.add({ title: `${master.name} added from ${master.org_group}`, description: 'Check every part: it is your Group\'s now.', color: 'success', icon: 'i-lucide-check' })
+    nextTick(() => {
+      moveTo({ r: (functions.value.length - 1) * rowsPerFunction('p1', props.lookups), c: 1 })
+      scroller.value?.focus({ preventScroll: true })
+    })
+  } catch (error) {
+    toast.add({ title: 'The business function couldn\'t be looked up', description: apiErrorMessage(error), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    lookingUp.value = false
+  }
+}
+
 function duplicate() {
   const picked = checkedList.value
   if (!picked.length) return
@@ -966,6 +991,22 @@ defineExpose({ undo, redo })
           label="Add function"
           :disabled="functions.length >= lookups.max_functions"
           @click="addFunction"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-search"
+          label="Look up function"
+          title="Add a business function from Master business function"
+          :loading="lookingUp"
+          :disabled="functions.length >= lookups.max_functions"
+          @click="lookupOpen = true"
+        />
+        <BiancaFunctionLookupDialog
+          v-model:open="lookupOpen"
+          :assessment-id="assessmentId"
+          @pick="addFromMaster"
         />
         <USeparator
           orientation="vertical"

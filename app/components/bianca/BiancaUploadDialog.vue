@@ -79,8 +79,8 @@ async function save() {
   failure.value = null
   try {
     const saved = draft.value
-      ? await biancaApi.importReplace(draft.value.id, file.value)
-      : await biancaApi.importCreate(file.value)
+      ? await biancaApi.importReplace(draft.value.id, file.value, useMaster.value)
+      : await biancaApi.importCreate(file.value, useMaster.value)
     toast.add({
       title: draft.value ? 'Draft replaced from the workbook' : `Draft ${saved.ref_no ?? ''} created from the workbook`,
       color: 'success',
@@ -96,6 +96,26 @@ async function save() {
     saving.value = false
   }
 }
+
+// The file's functions already in Master business function (MoM 10 Dec): each keeps what the
+// file has unless its master row is picked here.
+const KEEP = 0
+const choices = ref<Record<number, number>>({})
+const matches = computed(() => result.value?.master_matches ?? [])
+watch(matches, (list) => {
+  choices.value = Object.fromEntries(list.map((match) => [match.seq, KEEP]))
+})
+function matchItems(match: NonNullable<BiancaImportResult['master_matches']>[number]) {
+  return [
+    { label: 'Keep what the file has', value: KEEP },
+    ...match.matches.map((row) => ({
+      label: `Use the master: ${row.org_group}`,
+      value: row.id,
+      description: [row.directorate, row.latest?.ref_no, row.latest?.period].filter(Boolean).join(' · ') || undefined,
+    })),
+  ]
+}
+const useMaster = computed(() => Object.fromEntries(Object.entries(choices.value).filter(([, id]) => id !== KEEP)))
 
 const errors = computed(() => result.value?.problems.filter((p) => p.level === 'error') ?? [])
 const warnings = computed(() => result.value?.problems.filter((p) => p.level === 'warning') ?? [])
@@ -231,6 +251,40 @@ function where(problem: { sheet: string | null, cell: string | null }) {
               </span>
             </li>
           </ul>
+          <!-- Functions of the file already in Master business function -->
+          <div
+            v-if="matches.length"
+            class="space-y-3 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm"
+          >
+            <p class="flex items-start gap-2 font-medium text-warning">
+              <UIcon
+                name="i-lucide-library-big"
+                class="mt-0.5 size-4 shrink-0"
+              />
+              {{ matches.length }} {{ matches.length === 1 ? 'function is' : 'functions are' }} in Master business function already
+            </p>
+            <p class="text-xs text-muted">
+              Keep what the file has, or use the master's content instead (Part 1 to Part 4; the name stays the master's). Either can be changed on the web afterwards.
+            </p>
+            <ul class="space-y-2">
+              <li
+                v-for="match in matches"
+                :key="match.seq"
+                class="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
+              >
+                <span class="min-w-0 truncate">
+                  <span class="text-muted">Function {{ match.seq }}:</span> {{ match.name }}
+                </span>
+                <USelect
+                  v-model="choices[match.seq]"
+                  :items="matchItems(match)"
+                  value-key="value"
+                  :aria-label="`Function ${match.seq} (${match.name}): keep the file or use the master`"
+                  class="w-full"
+                />
+              </li>
+            </ul>
+          </div>
           <details
             v-if="warnings.length"
             class="rounded-md border border-default p-3 text-sm"

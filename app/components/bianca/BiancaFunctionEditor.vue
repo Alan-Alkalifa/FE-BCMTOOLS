@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BiancaItDependency, BiancaLookups, BiancaPreview, BiancaFunction } from '~/composables/useBianca'
+import type { BiancaItDependency, BiancaLookups, BiancaPreview, BiancaFunction, BiancaFunctionMasterRow } from '~/composables/useBianca'
 import type { BiancaListKey } from '~/composables/useBiancaConfigAdmin'
 import { BIANCA_PARTS, type BiancaPart } from '~/utils/biancaParts'
 
@@ -17,6 +17,8 @@ const props = defineProps<{
   referenceOpen?: boolean
   /** The Group's personnel on the RA questionnaire: no function has more staff than that. */
   personnelTotal?: number | null
+  /** The saved BIA: its own functions aren't offered by the master lookup. */
+  assessmentId?: number
 }>()
 const emit = defineEmits<{ 'toggle-reference': [], 'quiet-hint': [] }>()
 /** The hint at Show Guidance ("You can see the details here"), shown by the form. */
@@ -36,6 +38,40 @@ defineSlots<{
   /** The notes of the BIA (for every function together) that go with this part. */
   notes?: (props: { part: BiancaPart }) => unknown
 }>()
+
+// --- the name: typed, or looked up from Master business function (MoM 10 Dec) -----------------
+const lookupOpen = ref(false)
+const lookingUp = ref(false)
+/** Anything in the function besides its name: looking one up would replace it. */
+function hasContent(value: BiancaFunction) {
+  const filled = (item: unknown): boolean => Array.isArray(item)
+    ? item.some(filled)
+    : item && typeof item === 'object' ? Object.values(item).some(filled) : !blankValue(item) && item !== false
+  return Object.entries(value).some(([key, item]) => !['name', 'lookup', 'lookup_master_id', 'category', 'within_suggested_mtd', 'id', 'seq'].includes(key) && filled(item))
+}
+async function lookUp(row: BiancaFunctionMasterRow) {
+  if (hasContent(fn.value) && !await confirm({
+    title: `Fill this function from ${row.name}?`,
+    description: `What this function has now is replaced by ${row.org_group}'s ${row.name}, Part 1 to Part 4. You can change all of it but the name.`,
+    confirmLabel: 'Fill it',
+  })) return
+  lookingUp.value = true
+  try {
+    const { function: content, master } = await biancaApi.functionMasterContent(row.id, props.assessmentId)
+    fn.value = biancaFunctionFromMaster(content, master, periods.value.length)
+    toast.add({ title: `${master.name} filled in from ${master.org_group}`, description: 'Check every part: it is your Group\'s now.', color: 'success', icon: 'i-lucide-check' })
+  } catch (error) {
+    toast.add({ title: 'The business function couldn\'t be looked up', description: apiErrorMessage(error), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    lookingUp.value = false
+  }
+}
+/** Back to typing the name: the content stays, the link to the master goes. */
+function typeName() {
+  if (!fn.value.lookup_master_id) return
+  fn.value.lookup_master_id = null
+  fn.value.lookup = null
+}
 
 /** On to the next part, once the user confirms (nothing is locked: they can come back). */
 // Part 1 is all required: the other parts open once it is filled in.
@@ -301,15 +337,61 @@ const carried = computed(() => {
       v-if="part === 'p1'"
       label="Name of business function"
       required
-      :help="t('fn_name_help')"
+      :help="fn.lookup ? undefined : t('fn_name_help')"
       class="max-w-2xl"
     >
-      <UInput
-        v-model="fn.name"
-        class="w-full"
-        :maxlength="TEXT_LIMITS.name"
-        :disabled="disabled"
-        placeholder="Name of the business function"
+      <!-- Typed, or looked up from Master business function: then the name is the master's -->
+      <div class="flex flex-wrap items-center gap-2">
+        <UInput
+          v-model="fn.name"
+          class="min-w-0 flex-1"
+          :maxlength="TEXT_LIMITS.name"
+          :disabled="disabled || !!fn.lookup_master_id"
+          :icon="fn.lookup_master_id ? 'i-lucide-lock' : undefined"
+          placeholder="Name of the business function"
+          aria-label="Name of business function"
+        />
+        <UFieldGroup
+          v-if="!disabled"
+          size="md"
+        >
+          <UButton
+            :color="fn.lookup_master_id ? 'neutral' : 'primary'"
+            :variant="fn.lookup_master_id ? 'outline' : 'subtle'"
+            icon="i-lucide-keyboard"
+            label="Type it"
+            :aria-pressed="!fn.lookup_master_id"
+            @click="typeName"
+          />
+          <UButton
+            :color="fn.lookup_master_id ? 'primary' : 'neutral'"
+            :variant="fn.lookup_master_id ? 'subtle' : 'outline'"
+            icon="i-lucide-search"
+            label="Look up"
+            :loading="lookingUp"
+            :aria-pressed="!!fn.lookup_master_id"
+            @click="lookupOpen = true"
+          />
+        </UFieldGroup>
+      </div>
+      <p
+        v-if="fn.lookup"
+        class="mt-1.5 flex items-start gap-1.5 text-xs text-muted"
+      >
+        <UIcon
+          name="i-lucide-library-big"
+          class="mt-px size-3.5 shrink-0"
+        />
+        <span>
+          Looked up from {{ fn.lookup.org_group }}<template v-if="fn.lookup.directorate"> ({{ fn.lookup.directorate }})</template>.
+          The name is the master's; everything else is yours to change.
+        </span>
+      </p>
+      <BiancaFunctionLookupDialog
+        v-if="!disabled"
+        v-model:open="lookupOpen"
+        :assessment-id="assessmentId"
+        @pick="lookUp"
       />
     </UFormField>
     <div
