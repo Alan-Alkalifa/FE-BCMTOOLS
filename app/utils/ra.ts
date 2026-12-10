@@ -763,6 +763,26 @@ export function raPath(kind: RaKind, section: RaSection, id?: number | 'new') {
   return `${RA_MODULES[kind].base}/${section}${id === undefined ? '' : `/${id}`}`
 }
 
+/**
+ * The section an RA opened in `section` belongs in, or null when it may stay (as SCCA's
+ * misplaced check): a submitted or final RA opened in Manage, or one no longer in approval
+ * opened in Approval, moves to Approval for its signer (and BCM, who acts for the signer), else
+ * to Monitoring (Manage for a draft the user may change, or a returned one they accept first).
+ * Monitoring is read-only for everyone: an approver may stay there.
+ */
+export function raSectionMove(
+  assessment: { status: RaStatus, can_edit?: boolean, can_accept_revision?: boolean, can_approve?: boolean, can_act_for_signer?: boolean },
+  section: RaSection,
+): RaSection | null {
+  if (section === 'monitoring') return null
+  const home: RaSection = assessment.status === 'in_signoff'
+    ? (assessment.can_approve || assessment.can_act_for_signer ? 'approval' : 'monitoring')
+    : assessment.status === 'draft' && (assessment.can_edit || assessment.can_accept_revision) ? 'manage' : 'monitoring'
+  if (section === 'manage' && assessment.status !== 'draft') return home
+  if (section === 'approval' && home !== 'approval') return home
+  return null
+}
+
 /** The print-friendly report of an assessment, inside its section (as SCCA's View report). */
 export function raReportPath(kind: RaKind, section: RaSection, id: number) {
   return `${raPath(kind, section, id)}/report`
@@ -887,10 +907,13 @@ export function raWaiting(days: number) {
   return `${days} working ${days === 1 ? 'day' : 'days'}`
 }
 
-export const raRenewalBucket = defineStatusScale<'overdue' | 'due_30' | 'due_90' | 'later'>({
+export const raRenewalBucket = defineStatusScale<'overdue' | 'due_30' | 'due_90' | 'due_31_60' | 'due_61_90' | 'later'>({
   overdue: { label: 'Overdue', color: 'error', icon: 'i-lucide-circle-alert' },
   due_30: { label: 'Due in 30 days', color: 'warning', icon: 'i-lucide-calendar-clock' },
   due_90: { label: 'Due in 31–90 days', color: 'info', icon: 'i-lucide-calendar' },
+  // BIA's split of 31–90 days.
+  due_31_60: { label: 'Due in 60 days', color: 'info', icon: 'i-lucide-calendar' },
+  due_61_90: { label: 'Due in 90 days', color: 'info', icon: 'i-lucide-calendar' },
   later: { label: 'Not due yet', color: 'neutral', icon: 'i-lucide-calendar-check' },
 })
 

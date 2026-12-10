@@ -37,7 +37,7 @@ async function accept() {
     color="error"
     variant="subtle"
     icon="i-lucide-undo-2"
-    :title="`Need revision: returned by ${returnedBy}${returnedOn ? ` on ${returnedOn}` : ''}`"
+    :title="`Need revision: rejected by ${returnedBy}${returnedOn ? ` on ${returnedOn}` : ''}`"
     :ui="{ description: 'whitespace-pre-line' }"
     data-testid="revision-banner"
   >
@@ -66,7 +66,7 @@ async function accept() {
     color="warning"
     variant="subtle"
     icon="i-lucide-pencil-line"
-    :title="`In revision: returned by ${returnedBy}${returnedOn ? ` on ${returnedOn}` : ''}`"
+    :title="`In revision: rejected by ${returnedBy}${returnedOn ? ` on ${returnedOn}` : ''}`"
     :ui="{ description: 'whitespace-pre-line' }"
     data-testid="revision-banner"
   >

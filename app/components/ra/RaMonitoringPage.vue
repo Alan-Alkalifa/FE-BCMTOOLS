@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { parseDate, today as todayIn, type CalendarDate } from '@internationalized/date'
-import type { RaGenerateResult, RaMonitorLocation, RaMonitoringFilters, RaRenewalBucket, RaSignoffWaiting, RaStepAverage } from '~/composables/useRa'
+import type { RaGenerateResult, RaMonitorLocation, RaMonitoringFilters, RaRenewalBand, RaSignoffWaiting, RaStepAverage } from '~/composables/useRa'
 import RaHistoryDialog from '~/components/ra/RaHistoryDialog.vue'
 import RaGenerateDialog from '~/components/ra/RaGenerateDialog.vue'
 /**
@@ -97,7 +97,7 @@ const toDate = computed<CalendarDate | undefined>({
 })
 
 const LEVEL_FILTERS = [...RA_LEVELS, 'none'] as const
-const STATES = ['approved', 'draft', 'need_revision', 'in_revision', 'returned', 'in_signoff', 'none'] as const
+const STATES = ['approved', 'draft', 'waiting_submission', 'need_revision', 'in_revision', 'returned', 'in_signoff', 'escalated', 'none'] as const
 
 const level = computed<string>({
   get: () => filters.value.level ?? 'any',
@@ -120,14 +120,23 @@ const reasonItems = [
   { label: 'Any reason', value: 'any' },
   ...RA_REASONS.map((reason) => ({ label: reason.label, value: reason.value as string })),
 ]
+// Grouped like the overview, as SCCA's: Draft, In approval, then the final states.
 const stateItems = [
-  { label: 'Any status', value: 'any' },
-  { label: 'Has a final RA', value: 'approved' },
-  { label: 'Draft open', value: 'draft' },
-  { label: 'Need revision', value: 'need_revision' },
-  { label: 'In revision', value: 'in_revision' },
-  { label: 'In approval', value: 'in_signoff' },
-  { label: 'No final RA yet', value: 'none' },
+  [{ label: 'Any status', value: 'any' }],
+  [
+    { label: 'Draft: All', value: 'draft' },
+    { label: 'Draft: Waiting for submission', value: 'waiting_submission' },
+    { label: 'Draft: Need revision', value: 'need_revision' },
+    { label: 'Draft: In revision', value: 'in_revision' },
+  ],
+  [
+    { label: 'In approval: All', value: 'in_signoff' },
+    { label: 'In approval: Escalated', value: 'escalated' },
+  ],
+  [
+    { label: 'Final: Assessed', value: 'approved' },
+    { label: 'Final: No final RA yet', value: 'none' },
+  ],
 ]
 const { data: regionData } = useRaRegions(() => ra.value.kind)
 const region = computed<string>({
@@ -185,10 +194,12 @@ function clearFilters() {
 // --- data ------------------------------------------------------------------------------------
 
 const overview = useRaOverview(filters)
-/** The renewal KPI card picked: the list shows only that bucket. */
-const bucket = computed<Exclude<RaRenewalBucket, 'later'> | undefined>(() => {
+/** The renewal KPI card picked: the list shows only that bucket (an older link's due_90 too). */
+type RenewalCard = Exclude<RaRenewalBand, 'later'> | 'due_90'
+const RENEWAL_CARDS: RenewalCard[] = ['overdue', 'due_30', 'due_31_60', 'due_61_90', 'due_90']
+const bucket = computed<RenewalCard | undefined>(() => {
   const value = text('bucket')
-  return value === 'overdue' || value === 'due_30' || value === 'due_90' ? value : undefined
+  return RENEWAL_CARDS.includes(value as RenewalCard) ? value as RenewalCard : undefined
 })
 const renewals = useRaRenewals(computed(() => ({
   ...filters.value,
@@ -200,7 +211,8 @@ const renewals = useRaRenewals(computed(() => ({
 const renewalCards = [
   { bucket: 'overdue' as const, label: 'Overdue', hint: 'Past the renewal date', icon: 'i-lucide-circle-alert', tone: 'error' as const },
   { bucket: 'due_30' as const, label: 'Due in 30 days', hint: 'Renewal date within 30 days', icon: 'i-lucide-calendar-clock', tone: 'warning' as const },
-  { bucket: 'due_90' as const, label: 'Due in 31–90 days', hint: 'Renewal date in 31 to 90 days', icon: 'i-lucide-calendar', tone: 'info' as const },
+  { bucket: 'due_31_60' as const, label: 'Due in 60 days', hint: 'Renewal date in 31 to 60 days', icon: 'i-lucide-calendar', tone: 'info' as const },
+  { bucket: 'due_61_90' as const, label: 'Due in 90 days', hint: 'Renewal date in 61 to 90 days', icon: 'i-lucide-calendar', tone: 'info' as const },
 ]
 const register = useRaRegister(computed(() => ({
   ...filters.value,
@@ -230,24 +242,63 @@ const bottlenecks = useRaBottlenecks(computed(() => ({
 })))
 const stepAverages = useRaBottlenecksStepAverages(filters)
 
-const places = computed(() => ra.value.location.lowerPlural)
-const cards = computed(() => {
+type Tone = 'neutral' | 'warning' | 'error' | 'info'
+interface OverviewCard { key: string, label: string, hint: string, icon: string, value?: number, to: Record<string, string | undefined>, tone: Tone }
+interface OverviewSection { key: string, title: string, cols: string, cards: OverviewCard[] }
+
+// Grouped like SCCA's overview: Draft, In approval, Final and In renewal, each a row of cards.
+// Each card is the row count of the list it opens. An older API sends only the older names:
+// read those where they give the same number.
+const sections = computed<OverviewSection[]>(() => {
   const value = overview.data.value?.cards
+  const register = (state: string) => ({ tab: 'register', state, bucket: undefined })
+  const renewal = (key: RenewalCard) => ({ tab: 'renewals', bucket: key, state: undefined })
   return [
-    { key: 'stuck_approvals', label: 'Stuck approvals', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.stuck_approvals ?? 0, to: { tab: 'bottlenecks' }, tone: 'error' },
-    { key: 'overdue_renewals', label: 'Overdue renewals', hint: 'RA past its renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue_renewals, to: { tab: 'renewals' }, tone: 'error' },
-    { key: 'due_in_90_days', label: 'Due in 90 days', hint: 'Renewals coming up', icon: 'i-lucide-calendar-clock', value: value?.due_in_90_days, to: { tab: 'renewals' }, tone: 'warning' },
-    { key: 'assessed', label: `${ra.value.location.plural} assessed`, hint: 'With a final RA', icon: 'i-lucide-shield-check', value: value?.assessed, to: { tab: 'register', state: 'approved' }, tone: 'neutral' },
-    { key: 'not_assessed', label: 'No final RA yet', hint: `Active ${places.value} without a final RA`, icon: 'i-lucide-circle-dashed', value: value?.not_assessed, to: { tab: 'register', state: 'none' }, tone: 'warning' },
-    { key: 'in_signoff', label: 'In approval', hint: 'RAs waiting for their signers', icon: 'i-lucide-hourglass', value: value?.in_signoff, to: { tab: 'bottlenecks' }, tone: 'neutral' },
-    { key: 'drafts', label: 'Drafts', hint: 'RAs being worked on', icon: 'i-lucide-file-pen', value: value?.drafts, to: { tab: 'register', state: 'draft' }, tone: 'neutral' },
-    { key: 'need_revision', label: 'Need revision', hint: 'Returned, not accepted yet', icon: 'i-lucide-undo-2', value: value?.need_revision, to: { tab: 'register', state: 'need_revision' }, tone: 'error' },
-    { key: 'in_revision', label: 'In revision', hint: 'Accepted, being changed', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: { tab: 'register', state: 'in_revision' }, tone: 'warning' },
-  ] as const
+    {
+      key: 'draft',
+      title: 'Draft',
+      cols: 'sm:grid-cols-3',
+      cards: [
+        { key: 'need_revision', label: 'Need revision', hint: 'Rejected by an approver; not accepted yet', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
+        { key: 'in_revision', label: 'In revision', hint: 'Rejected by an approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: register('in_revision'), tone: 'warning' },
+        { key: 'waiting_submission', label: 'Waiting for submission', hint: 'Draft RAs not submitted yet', icon: 'i-lucide-file-pen', value: value?.waiting_submission ?? value?.drafts, to: register('waiting_submission'), tone: 'neutral' },
+      ],
+    },
+    {
+      key: 'in_approval',
+      title: 'In approval',
+      cols: 'sm:grid-cols-2',
+      cards: [
+        { key: 'in_signoff', label: 'In approval', hint: 'All RAs waiting for their signers (incl. escalated)', icon: 'i-lucide-hourglass', value: value?.in_signoff, to: register('in_signoff'), tone: 'warning' },
+        { key: 'escalated', label: 'Escalated', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.escalated ?? value?.stuck_approvals, to: register('escalated'), tone: 'error' },
+      ],
+    },
+    {
+      key: 'final',
+      title: 'Final',
+      // One card: the full width of the row (the status filter still has No final RA yet).
+      cols: '',
+      cards: [
+        { key: 'assessed', label: `${ra.value.location.plural} assessed`, hint: 'With a final RA', icon: 'i-lucide-shield-check', value: value?.assessed, to: register('approved'), tone: 'neutral' },
+      ],
+    },
+    {
+      key: 'renewal',
+      title: 'In renewal',
+      // As BIA's: Overdue, then 30, 60 and 90 days.
+      cols: 'sm:grid-cols-2 xl:grid-cols-4',
+      cards: [
+        { key: 'overdue', label: 'Overdue', hint: 'Final RA past its renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue ?? value?.overdue_renewals, to: renewal('overdue'), tone: 'error' },
+        { key: 'due_30', label: 'Due in 30 days', hint: 'Renewal date within 0–30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30, to: renewal('due_30'), tone: 'warning' },
+        { key: 'due_31_60', label: 'Due in 60 days', hint: 'Renewal date in 31–60 days', icon: 'i-lucide-calendar', value: value?.due_31_60, to: renewal('due_31_60'), tone: 'neutral' },
+        { key: 'due_61_90', label: 'Due in 90 days', hint: 'Renewal date in 61–90 days', icon: 'i-lucide-calendar', value: value?.due_61_90, to: renewal('due_61_90'), tone: 'neutral' },
+      ],
+    },
+  ]
 })
 
-function cardLink(target: Record<string, string>) {
-  return { query: { ...route.query, ...target, page: undefined } }
+function cardLink(target: Record<string, string | undefined>) {
+  return { query: { ...route.query, ...target, page: undefined, sort: undefined, dir: undefined } }
 }
 
 const levelBars = computed(() =>
@@ -547,8 +598,8 @@ function record(id: number) {
           value-key="value"
           :items="stateItems"
           :search-input="false"
-          class="w-48"
-          aria-label="State"
+          class="w-60"
+          aria-label="Status"
         />
         <USelectMenu
           v-model="level"
@@ -652,18 +703,31 @@ function record(id: number) {
               />
             </template>
           </UAlert>
-          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <KpiCard
-              v-for="card in cards"
-              :key="card.key"
-              :to="cardLink(card.to)"
-              :label="card.label"
-              :value="card.value"
-              :hint="card.hint"
-              :icon="card.icon"
-              :tone="card.tone"
-            />
-          </div>
+          <section
+            v-for="section in sections"
+            :key="section.key"
+            class="space-y-2.5"
+            :aria-label="section.title"
+          >
+            <h2 class="text-xs font-semibold uppercase tracking-wide text-muted">
+              {{ section.title }}
+            </h2>
+            <div
+              class="grid gap-4"
+              :class="section.cols"
+            >
+              <KpiCard
+                v-for="card in section.cards"
+                :key="card.key"
+                :to="cardLink(card.to)"
+                :label="card.label"
+                :value="card.value"
+                :hint="card.hint"
+                :icon="card.icon"
+                :tone="card.tone"
+              />
+            </div>
+          </section>
           <div class="grid gap-4 lg:grid-cols-2">
             <SccaBarChart
               :title="`${ra.location.plural} by highest residual risk`"
@@ -687,7 +751,7 @@ function record(id: number) {
       </template>
 
       <template #renewals>
-        <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
             v-for="card in renewalCards"
             :key="card.bucket"
@@ -826,9 +890,9 @@ function record(id: number) {
             </template>
             <template #days_left-cell="{ row }">
               <StatusBadge
-                v-if="row.original.bucket"
+                v-if="row.original.renewal_band ?? row.original.bucket"
                 :scale="raRenewalBucket"
-                :value="row.original.bucket"
+                :value="row.original.renewal_band ?? row.original.bucket"
                 size="sm"
               />
               <p class="mt-1 text-xs text-muted">

@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { mockRa } from '../fixtures/ra'
 
 /**
- * The RA's Approval card on the Sign-off tab, as SCCA's: status, checks, actions and the
- * history timeline, for RA and RA Branch.
+ * The RA's Approval card, as SCCA's: status, checks, actions and the history timeline, for RA
+ * and RA Branch. On the Sign-off tab in Manage and Monitoring; above the tabs in Approval. An RA
+ * opened in the wrong section moves to the right one.
  */
 test.setTimeout(90_000)
 
@@ -26,23 +27,23 @@ test('a draft shows its status, what still blocks Submit, and Submit disabled', 
   await expect(checks.getByRole('link', { name: 'Hazards' })).toHaveAttribute('href', /tab=hazards/)
   await expect(checks).toContainText('Signer: Acknowledged by')
   await expect(card(page).getByText('Fill in what is listed above first.')).toBeVisible()
-  await expect(card(page).getByRole('button', { name: 'Submit for sign-off' })).toBeDisabled()
+  await expect(card(page).getByRole('button', { name: 'Submit for approval' })).toBeDisabled()
   // Nothing has happened yet.
   await expect(card(page).getByRole('heading', { name: 'History' })).toHaveCount(0)
-  await expect(card(page).getByRole('link', { name: 'Download (Excel)' })).toHaveCount(0)
 })
 
 test('a complete draft is submitted after a confirmation', async ({ page }) => {
   const log = await mockRa(page, { ready: true })
   await open(page)
   await expect(card(page).getByTestId('ra-approval-checks')).toHaveText('Checks: nothing is missing')
-  await card(page).getByRole('button', { name: 'Submit for sign-off' }).click()
-  const confirm = page.getByRole('dialog', { name: 'Submit for sign-off?' })
+  await card(page).getByRole('button', { name: 'Submit for approval' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Submit for approval?' })
+  await expect(confirm).toContainText('To change it, an approver or BCM must reject it back to draft.')
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   expect(log.signoff).toEqual([])
-  await card(page).getByRole('button', { name: 'Submit for sign-off' }).click()
-  await confirm.getByRole('button', { name: 'Submit for sign-off' }).click()
-  await expect(page.getByText('Submitted for sign-off').first()).toBeVisible()
+  await card(page).getByRole('button', { name: 'Submit for approval' }).click()
+  await confirm.getByRole('button', { name: 'Submit for approval' }).click()
+  await expect(page.getByText('Submitted for approval').first()).toBeVisible()
   await expect(card(page).getByTestId('ra-approval-status')).toHaveText(
     'Waiting for Prepared by Location Incident Coordinator (LIC): Legiran.')
   await expect(card(page).getByText('In approval', { exact: true })).toBeVisible()
@@ -58,19 +59,20 @@ test('the waiting signer approves with an optional note', async ({ page }) => {
   expect(log.signoff.at(-1)).toEqual(['approve', { comment: null }])
 })
 
-test('Return for changes needs the note, and asks first', async ({ page }) => {
+test('Reject needs the note, and asks first, as SCCA\'s', async ({ page }) => {
   const log = await mockRa(page, { status: 'in_signoff' })
   await open(page, '/ra/approval/1')
-  await expect(card(page).getByText('Optional when you approve; required when you return.')).toBeVisible()
-  await card(page).getByRole('button', { name: 'Return for changes' }).click()
-  await expect(card(page).getByText('Say what needs to change.')).toBeVisible()
+  await expect(card(page).getByText('Optional when you approve; required when you reject.')).toBeVisible()
+  await expect(card(page).getByRole('button', { name: 'Return for changes' })).toHaveCount(0)
+  await card(page).getByRole('button', { name: 'Reject' }).click()
+  await expect(card(page).getByText('Give a reason for the rejection.')).toBeVisible()
   await expect(card(page).getByRole('textbox', { name: 'Approval note' })).toBeFocused()
   expect(log.signoff).toEqual([])
   await card(page).getByRole('textbox', { name: 'Approval note' }).fill('Floor wardens are out of date.')
-  await expect(card(page).getByText('Say what needs to change.')).toHaveCount(0)
-  await card(page).getByRole('button', { name: 'Return for changes' }).click()
-  await page.getByRole('dialog', { name: 'Return this RA for changes?' }).getByRole('button', { name: 'Return to draft' }).click()
-  await expect(page.getByText('Returned to draft').first()).toBeVisible()
+  await expect(card(page).getByText('Give a reason for the rejection.')).toHaveCount(0)
+  await card(page).getByRole('button', { name: 'Reject' }).click()
+  await page.getByRole('dialog', { name: 'Reject this RA?' }).getByRole('button', { name: 'Reject' }).click()
+  await expect(page.getByText('Rejected and returned to draft').first()).toBeVisible()
   expect(log.signoff.at(-1)).toEqual(['return', { comment: 'Floor wardens are out of date.' }])
 })
 
@@ -93,7 +95,7 @@ test('BCM acts for the signer, and the history shows it newest first', async ({ 
   await expect(events.nth(0)).toContainText(/Legiran\s*to\s*Rina Kartika/)
   await expect(events.nth(0)).toContainText('LIC')
   await expect(events.nth(0).locator('blockquote')).toHaveText('Legiran is on leave.')
-  await expect(events.nth(1)).toContainText('Returned for changes')
+  await expect(events.nth(1)).toContainText('Rejected')
   await expect(events.nth(1)).toContainText('Rina')
   await expect(events.nth(2)).toContainText('Submitted for approval')
 
@@ -105,12 +107,15 @@ test('BCM acts for the signer, and the history shows it newest first', async ({ 
   await expect(events.nth(0)).toContainText('Approved on behalf')
   await expect(events.nth(0)).toContainText('For Rina Kartika')
   await expect(events.nth(0).getByRole('link', { name: 'approval.pdf' })).toHaveAttribute('href', '/api/ra/assessments/1/attachments/1')
-  await expect(panel.getByRole('link', { name: 'Download (Excel)' })).toHaveAttribute('href', '/api/ra/assessments/1/signoff-history.xlsx')
+  // As SCCA's, downloads are on the report page, not the card.
+  await expect(panel.getByRole('link', { name: 'Download (Excel)' })).toHaveCount(0)
 })
 
-test('a final RA says when, leads its history with Final, and can be reopened', async ({ page }) => {
+test('a final RA says when, leads its history with Final, and BCM reopens it from Monitoring', async ({ page }) => {
   await mockRa(page, { status: 'approved', history: true })
+  // Opened in Manage, a final RA moves to Monitoring and keeps the tab.
   await open(page)
+  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=signoff$/)
   await expect(card(page).getByText('Final', { exact: true })).toBeVisible()
   await expect(card(page).getByTestId('ra-approval-status')).toHaveText(/All sign-off steps approved on .*WIB\. The RA is final\./)
   const events = card(page).getByRole('list', { name: 'Sign-off history' }).getByRole('listitem')
@@ -124,8 +129,61 @@ test('Monitoring shows the card with its history and no actions', async ({ page 
   await open(page, '/ra/monitoring/1?tab=signoff')
   await expect(card(page).getByTestId('ra-approval-status')).toContainText('Waiting for')
   await expect(card(page).getByRole('list', { name: 'Sign-off history' })).toBeVisible()
-  await expect(card(page).getByRole('link', { name: 'Download (Excel)' })).toBeVisible()
   await expect(card(page).getByRole('button')).toHaveCount(0)
+})
+
+test('the sign-off history downloads from the report page', async ({ page }) => {
+  await mockRa(page, { status: 'in_signoff', history: true })
+  await page.goto('/ra/monitoring/1/report')
+  await expect(page.getByRole('link', { name: 'Sign-off history (Excel)' })).toHaveAttribute('href', '/api/ra/assessments/1/signoff-history.xlsx', { timeout: 60_000 })
+})
+
+test('in Approval the decision is above the tabs, so the signer decides from any tab', async ({ page }) => {
+  const log = await mockRa(page, { status: 'in_signoff' })
+  await page.goto('/ra/approval/1?tab=details')
+  await expect(card(page).getByRole('button', { name: 'Approve as LIC' })).toBeVisible({ timeout: 60_000 })
+  const tabs = page.getByRole('main').getByRole('tablist').first()
+  await expect(tabs.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+  // The card comes before the tabs, and only once.
+  await expect(card(page)).toHaveCount(1)
+  const above = await card(page).evaluate((node) => {
+    const tabs = document.querySelector('main [role="tablist"]')
+    return !!tabs && !!(node.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+  expect(above).toBe(true)
+  await tabs.getByRole('tab', { name: 'Hazards' }).click()
+  await expect(card(page).getByRole('button', { name: 'Approve as LIC' })).toBeVisible()
+  await card(page).getByRole('button', { name: 'Approve as LIC' }).click()
+  await expect(page.getByText('Approval recorded').first()).toBeVisible()
+  expect(log.signoff.at(-1)).toEqual(['approve', { comment: null }])
+})
+
+test('an RA opened in the wrong section moves to the right one and keeps the tab', async ({ page }) => {
+  // Submitted, opened in Manage by its signer: Approval.
+  await mockRa(page, { status: 'in_signoff' })
+  await page.goto('/ra/manage/1?tab=hazards')
+  await expect(page).toHaveURL(/\/ra\/approval\/1\?tab=hazards$/, { timeout: 60_000 })
+  await expect(page.getByRole('main').getByRole('tablist').first().getByRole('tab', { name: 'Hazards' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a submitted RA opened in Manage by someone who doesn\'t sign it goes to Monitoring', async ({ page }) => {
+  await mockRa(page, { status: 'in_signoff', record: { can_approve: false, can_act_for_signer: false } })
+  await page.goto('/ra/manage/1?tab=summary')
+  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=summary$/, { timeout: 60_000 })
+})
+
+test('a final RA opened in Approval goes to Monitoring', async ({ page }) => {
+  await mockRa(page, { status: 'approved' })
+  await page.goto('/ra/approval/1')
+  await expect(page).toHaveURL(/\/ra\/monitoring\/1$/, { timeout: 60_000 })
+})
+
+test('an approver may stay in Monitoring', async ({ page }) => {
+  await mockRa(page, { status: 'in_signoff' })
+  await page.goto('/ra/monitoring/1?tab=signoff')
+  await expect(card(page).getByTestId('ra-approval-status')).toContainText('Waiting for', { timeout: 60_000 })
+  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=signoff$/)
+  await expect(page.getByRole('link', { name: 'Open in Approval' })).toBeVisible()
 })
 
 test('RA Branch has the same card', async ({ page }) => {
@@ -133,5 +191,4 @@ test('RA Branch has the same card', async ({ page }) => {
   await open(page, '/ra-branch/manage/12?tab=signoff')
   await expect(card(page).getByTestId('ra-approval-status')).toBeVisible()
   await expect(card(page).getByRole('list', { name: 'Sign-off history' }).getByRole('listitem')).toHaveCount(2)
-  await expect(card(page).getByRole('link', { name: 'Download (Excel)' })).toHaveAttribute('href', '/api/ra/assessments/12/signoff-history.xlsx')
 })
