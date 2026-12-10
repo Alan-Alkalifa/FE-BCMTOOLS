@@ -101,6 +101,9 @@ export const sccaConfigApi = {
   requestPublish: (code: string) => $fetch<SccaConfigVersion>(`${BASE}/${code}/request-publish`, { method: 'POST' }),
   withdrawRequest: (code: string) => $fetch<SccaConfigVersion>(`${BASE}/${code}/withdraw-request`, { method: 'POST' }),
   publish: (code: string) => $fetch<SccaConfigVersion>(`${BASE}/${code}/publish`, { method: 'POST' }),
+  /** The version's Excel template, built from its configuration (a draft's is marked DRAFT). */
+  downloadTemplate: (code: string) =>
+    downloadNamed(`${BASE}/${encodeURIComponent(code)}/template.xlsx`, `SCCA_Template_${code}.xlsx`),
   signers: () => $fetch<{ items: SccaSignerStep[] }>('/api/admin/settings/scca/signers'),
   /** Live: does the signer at each step comment on every tab (every SCCA in approval)? */
   stepComments: () => $fetch<{ items: SccaStepComments[] }>('/api/admin/settings/scca/step-comments'),
