@@ -1,4 +1,5 @@
 import type { BiancaOrgStructureVersion } from '~/composables/useBianca'
+import type { OrganizationChange } from '~/utils/bianca-organization'
 import type { AuditEvent, Page } from '~/composables/useAdmin'
 import type {
   BiaCategory,
@@ -21,6 +22,7 @@ export interface BiaAssessmentRef {
   assessment_date: string | null
   reason: BiaReason
   status: BiaStatus
+  invalid_reason?: string | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -313,6 +315,7 @@ export interface BiaAssessmentDetail {
   renewal_date: string | null
   reason: BiaReason
   status: BiaStatus
+  invalid_reason?: string | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -448,6 +451,18 @@ export interface BiaAssessmentDetail {
     url: string
   } | null
   org_structure_versions?: BiancaOrgStructureVersion[]
+  organization_unit?: {
+    directorate: string | null
+    sub_directorate: string | null
+    org_group: string | null
+    code: string | null
+    origin: string | null
+    description: string | null
+    is_active: boolean
+    exists: boolean
+    path_changed: boolean
+  } | null
+  org_changes?: OrganizationChange[]
 }
 
 export interface BiaMonitoringFilters {
@@ -496,6 +511,7 @@ export interface BiaGroupHistoryRow {
   ref_no: string | null
   reason: BiaReason
   status: BiaStatus
+  invalid_reason?: string | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup

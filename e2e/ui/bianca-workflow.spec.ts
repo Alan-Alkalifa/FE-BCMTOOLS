@@ -1170,6 +1170,7 @@ test('Monitoring Overview, Renewals, List (By directorate / All groups / All BIA
     /Sign off page/,
     /RA questionnaire/,
     /Business functions/,
+    /Organization/,
     /Appendix/,
     /Approval template/,
   ])
@@ -1827,6 +1828,180 @@ test('Monitoring detail scales cleanly to 35 business functions with pagination,
   await expect(appendixPanel.getByLabel('Appendix functions pages').getByText('Showing 11–20 of 35')).toBeVisible()
   await expect(appendixPanel.getByRole('button', { name: 'Excel (1 selected)' })).toBeEnabled()
   await expect(appendixPanel.getByRole('button', { name: 'Excel legacy (1 selected)' })).toBeEnabled()
+
+  expect(pageErrors).toEqual([])
+})
+
+test('Monitoring detail Organization tab displays unit status, change timeline, and attachment history', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await signIn(page, { permissions: ['bianca.access', 'bianca.monitor'] })
+  await setupBiancaMocks(page)
+
+  await page.route('/api/bianca/monitoring/assessments/4', async (route) => {
+    return route.fulfill({
+      json: {
+        id: 4,
+        ref_no: 'BIA-2026-0002',
+        config_version_id: 1,
+        config_version: 'V1',
+        period_year: 2026,
+        assessment_date: '2026-11-01',
+        reason: 'annual_review',
+        status: 'invalid',
+        invalid_reason: 'Unit renamed in Master Data before approval completed (SK-ORG-12).',
+        is_returned: false,
+        revision_state: null,
+        status_group: 'invalid',
+        status_group_label: 'Invalid',
+        status_detail: 'invalid',
+        status_detail_label: 'Invalid',
+        raw_status: 'invalid',
+        can_edit: false,
+        current_step_title: null,
+        current_signoff_role: null,
+        created_by: 'Test User',
+        approved_at: null,
+        renewal_date: null,
+        days_left: null,
+        bucket: null,
+        assessor: 'Test User',
+        periods: ['4 hours', 'Day 1'],
+        group: {
+          id: 10,
+          name: 'Enterprise Risk',
+          code: 'ERM',
+          directorate: 'Risk Management',
+          sub_directorate: 'Enterprise Risk Management',
+          main_building: 'Menara Sudirman',
+          alt_building: 'Work From Home',
+          description: 'Risk governance unit',
+          main_address: 'Jl. Sudirman',
+          alt_address: 'Work From Home',
+          recovery_strategy: 'Alternate site',
+        },
+        coordinator: { id: 1, name: 'Test User', nik: 'NIK001', email: 'test@example.com', phone: '081111111', phone_2: null },
+        alt_coordinator: { id: null, name: '—', nik: '—', email: '—', phone: '—', phone_2: null },
+        ra_questionnaire: {
+          considered_bc: 'Yes',
+          considered_bc_flag: true,
+          tools_used: 'ORMS',
+          controls_included: 'Yes',
+          controls_included_flag: true,
+          ra_justification_required: false,
+          location_ra_completed: 'Yes',
+          location_ra_completed_flag: true,
+          senior_mgmt: 1,
+          middle_mgmt: 2,
+          executive_mgr: 3,
+          staff: 4,
+          others: 0,
+          others_note: null,
+          personnel_breakdown: [],
+          total_staff: 10,
+        },
+        impact_reference: {
+          loss_alert_idr: 4_000_000_000,
+          score_alert: 3,
+          scores: [1, 2, 3],
+          financial_bands: [],
+          impact_matrix: [],
+          expected_mtd: [{ value: '4 hours', category: 'Business Critical' }],
+          alternate_site_by_category: { 'Business Critical': ['Work From Home'] },
+        },
+        guides: { attestation: 'I confirm this BIA.' },
+        loss_totals: { fin_loss_4h: 0, fin_loss_d1: 0, peak_loss: 0, peak_period: 'Day 1' },
+        notes: {},
+        highest_category: 'Business Critical',
+        shortest_mtd: '4 hours',
+        function_count: 0,
+        gaps: { details: [], impact: [], dependencies: [], recovery: [] },
+        functions: [],
+        signoffs: [],
+        events: [],
+        comments: [],
+        group_users: [],
+        directorate_users: [],
+        org_structure: {
+          filename: 'erm-org-chart.pdf',
+          size: 2048,
+          mime_type: 'application/pdf',
+          uploaded_by: 'Test User',
+          uploaded_at: '2026-10-01T08:00:00Z',
+          url: '/api/bianca/assessments/4/org-structure',
+        },
+        org_structure_versions: [
+          {
+            id: 1,
+            version: 1,
+            filename: 'erm-org-chart.pdf',
+            size: 2048,
+            mime_type: 'application/pdf',
+            uploaded_by: 'Test User',
+            uploaded_at: '2026-10-01T08:00:00Z',
+            url: '/api/bianca/assessments/4/org-structure?version=1',
+            is_current: true,
+          },
+        ],
+        organization_unit: {
+          directorate: 'Risk Management',
+          sub_directorate: 'Enterprise Risk & Resilience',
+          org_group: 'Enterprise Risk',
+          code: 'ERM',
+          origin: 'hr',
+          description: null,
+          is_active: true,
+          exists: true,
+          path_changed: true,
+        },
+        org_changes: [
+          {
+            id: 12,
+            kind: 'rename',
+            level: 'sub_directorate',
+            previous: {
+              directorate: 'Risk Management',
+              sub_directorate: 'Enterprise Risk Management',
+              org_group: '',
+            },
+            current: {
+              directorate: 'Risk Management',
+              sub_directorate: 'Enterprise Risk & Resilience',
+              org_group: '',
+            },
+            effective_date: '2026-11-10',
+            reference: 'SK-ORG-12',
+            note: 'Renamed Sub Directorate for resilience alignment',
+            source: 'hr_import',
+            recorded_by: { id: 1, name: 'HR Sync' },
+            recorded_at: '2026-11-10T09:30:00Z',
+          },
+        ],
+        renewal_of: null,
+      },
+    })
+  })
+
+  await page.goto('/bianca/monitoring/4?tab=organization')
+  const orgPanel = page.getByRole('tabpanel', { name: /Organization/ })
+  await expect(orgPanel).toBeVisible({ timeout: 45_000 })
+
+  await expect(orgPanel.getByText('Assessment marked Invalid due to organization structure changes')).toBeVisible()
+  await expect(orgPanel.getByText('Unit renamed in Master Data before approval completed (SK-ORG-12).').first()).toBeVisible()
+  await expect(orgPanel.getByText('Moved / Renamed')).toBeVisible()
+  await expect(orgPanel.getByText('Risk Management › Enterprise Risk & Resilience › Enterprise Risk')).toBeVisible()
+
+  await expect(orgPanel.getByText('Organization change log')).toBeVisible()
+  await expect(orgPanel.getByRole('cell', { name: 'Renamed', exact: true })).toBeVisible()
+  await expect(orgPanel.getByRole('cell', { name: 'Sub directorate', exact: true })).toBeVisible()
+  await expect(orgPanel.getByText('SK-ORG-12', { exact: true })).toBeVisible()
+  await expect(orgPanel.getByText('Renamed Sub Directorate for resilience alignment')).toBeVisible()
+  await expect(orgPanel.getByRole('cell', { name: 'HR import', exact: true })).toBeVisible()
+
+  await expect(orgPanel.getByText('Group Organisation Structure (RA Questionnaire Attachment)')).toBeVisible()
+  await expect(orgPanel.getByText('erm-org-chart.pdf').first()).toBeVisible()
+  await expect(orgPanel.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/bianca/assessments/4/org-structure')
+  await expect(orgPanel.getByRole('link', { name: 'Open Organization' })).toHaveCount(0)
 
   expect(pageErrors).toEqual([])
 })

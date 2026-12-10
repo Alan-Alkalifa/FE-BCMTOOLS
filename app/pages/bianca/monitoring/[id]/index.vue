@@ -2,6 +2,17 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { BiaDetailSection, BiaFunctionItem } from '~/composables/useBiaWorkflow'
 import type { BiancaGapTab } from '~/components/bianca/BiancaGapSummary.vue'
+import {
+  ORGANIZATION_PATH,
+  organizationChangeKinds,
+  organizationChangeSources,
+  organizationOrigins,
+  organizationPathLabel,
+  type OrganizationChange,
+  type OrganizationOrigin,
+  type OrganizationPath,
+  type UnitLevel,
+} from '~/utils/bianca-organization'
 
 definePageMeta({ permission: 'bianca.access' })
 
@@ -48,7 +59,7 @@ async function startRenewal() {
   }
 }
 
-type DetailTab = 'sign' | 'ra' | 'functions' | 'appendix' | 'approval'
+type DetailTab = 'sign' | 'ra' | 'functions' | 'organization' | 'appendix' | 'approval'
 const FUNCTION_PARTS = ['impact', 'dependencies', 'recovery', 'timings'] as const
 type FunctionPartTab = (typeof FUNCTION_PARTS)[number]
 type FunctionCategoryFilter = 'all' | 'Business Critical' | 'Important' | 'Others'
@@ -483,6 +494,7 @@ function normalizeTabParam(raw: unknown): DetailTab {
   if (val === 'details' || val === 'sign') return 'sign'
   if (val === 'ra') return 'ra'
   if (val === 'functions' || FUNCTION_PARTS.includes(val as FunctionPartTab)) return 'functions'
+  if (val === 'organization') return 'organization'
   if (val === 'appendix') return 'appendix'
   if (val === 'approval' || val === 'signoff') return 'approval'
   return 'sign'
@@ -651,6 +663,7 @@ const COMMENT_TAB_LABELS: Record<string, string> = {
   sign: 'Sign off page',
   ra: 'RA questionnaire',
   functions: 'Business functions',
+  organization: 'Organization',
   appendix: 'Appendix',
   approval: 'Approval template',
 }
@@ -749,10 +762,68 @@ const tabAlertCounts = computed(() => {
   }
 })
 
+const orgChangeColumns: TableColumn<OrganizationChange>[] = [
+  { accessorKey: 'kind', header: 'Type', meta: { class: { th: 'w-28', td: 'w-28 whitespace-nowrap' } } },
+  { accessorKey: 'level', header: 'Level', meta: { class: { th: 'w-32', td: 'w-32 whitespace-nowrap' } } },
+  { accessorKey: 'previous', header: 'Before' },
+  { accessorKey: 'current', header: 'After' },
+  { accessorKey: 'effective_date', header: 'Effective date', meta: { class: { th: 'w-32', td: 'w-32 whitespace-nowrap' } } },
+  { accessorKey: 'reference', header: 'Reference & note' },
+  { accessorKey: 'source', header: 'Source', meta: { class: { th: 'w-24', td: 'w-24 whitespace-nowrap' } } },
+  { accessorKey: 'recorded_by', header: 'Recorded by', meta: { class: { th: 'w-44', td: 'w-44 whitespace-nowrap' } } },
+]
+
+const ORG_LEVEL_LABELS: Record<UnitLevel, string> = {
+  directorate: 'Directorate',
+  sub_directorate: 'Sub directorate',
+  org_group: 'Group',
+}
+
+function orgLevelLabel(level: UnitLevel) {
+  return ORG_LEVEL_LABELS[level] ?? level
+}
+
+function orgOriginLabel(origin: string | null | undefined) {
+  if (!origin) return null
+  return organizationOrigins[origin as OrganizationOrigin] ?? origin
+}
+
+function orgPathSegments(path: Partial<OrganizationPath> | null | undefined): Array<{ level: UnitLevel, name: string }> {
+  if (!path) return []
+  const items: Array<{ level: UnitLevel, name: string }> = []
+  if (path.directorate) items.push({ level: 'directorate', name: path.directorate })
+  if (path.sub_directorate) items.push({ level: 'sub_directorate', name: path.sub_directorate })
+  if (path.org_group) items.push({ level: 'org_group', name: path.org_group })
+  return items
+}
+
+function orgUnitPathLabel(unit: { directorate?: string | null, sub_directorate?: string | null, org_group?: string | null } | null | undefined) {
+  if (!unit) return ''
+  return organizationPathLabel({
+    directorate: unit.directorate ?? undefined,
+    sub_directorate: unit.sub_directorate ?? undefined,
+    org_group: unit.org_group ?? undefined,
+  })
+}
+
+const canManageOrganization = computed(() => can('masterdata.access') || can('masterdata.organization.manage'))
+
+const orgTabBadge = computed(() => {
+  const current = detail.value
+  if (!current) return undefined
+  const count = current.org_changes?.length ?? 0
+  if (count > 0) return count
+  if (current.status === 'invalid' || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
+    return '!'
+  }
+  return undefined
+})
+
 const tabs = computed(() => [
   { label: 'Sign off page', value: 'sign', icon: 'i-lucide-signature', slot: 'sign' as const },
   { label: 'RA questionnaire', value: 'ra', icon: 'i-lucide-clipboard-list', slot: 'ra' as const, badge: tabAlertCounts.value.ra || undefined },
   { label: 'Business functions', value: 'functions', icon: 'i-lucide-workflow', slot: 'functions' as const, badge: tabAlertCounts.value.functions || undefined },
+  { label: 'Organization', value: 'organization', icon: 'i-lucide-network', slot: 'organization' as const, badge: orgTabBadge.value },
   { label: 'Appendix', value: 'appendix', icon: 'i-lucide-table-2', slot: 'appendix' as const },
   { label: 'Approval template', value: 'approval', icon: 'i-lucide-badge-check', slot: 'approval' as const },
 ])
@@ -840,7 +911,7 @@ const statusGroupTooltip = computed(() => {
     return 'Annual renewal BIA is currently in progress.'
   }
   if (group === 'invalid' || current.status === 'invalid') {
-    return 'Its unit was renamed, moved or closed before it was final; it is kept read-only for reference.'
+    return current.invalid_reason || 'Its unit was renamed, moved or closed before it was final; it is kept read-only for reference.'
   }
   if (current.is_returned || current.revision_state === 'need_revision' || current.revision_state === 'in_revision') {
     return 'Returned by an approver for revision before resubmission.'
@@ -3492,6 +3563,348 @@ const highestCategoryTooltip = computed(() => {
         </div>
       </template>
 
+      <template #organization>
+        <div class="mt-3 space-y-3.5">
+          <UAlert
+            v-if="detail.status === 'invalid'"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            title="Assessment marked Invalid due to organization structure changes"
+            :description="detail.invalid_reason || 'This Group was renamed, moved, or closed before this BIA was finalised; it is kept read-only for reference.'"
+          />
+          <UAlert
+            v-else-if="detail.organization_unit?.path_changed"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-git-compare-arrows"
+            title="Organization path updated after this BIA was recorded"
+            :description="`In Master Data, this unit is now located at ${orgUnitPathLabel(detail.organization_unit)}. The BIA retains its recorded Group path for auditability.`"
+          />
+          <UAlert
+            v-else-if="detail.organization_unit && !detail.organization_unit.is_active"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-archive-x"
+            title="Group is inactive in Organization Master Data"
+            description="This Group or one of its parent units has been closed or deactivated in Master Data."
+          />
+
+          <UCard :ui="DETAIL_CARD_UI">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold text-highlighted">
+                    Organization hierarchy &amp; Master Data status
+                  </h2>
+                  <p class="text-xs text-muted">
+                    Recorded BIA Group path compared against the active organization structure.
+                  </p>
+                </div>
+                <UButton
+                  v-if="canManageOrganization"
+                  :to="ORGANIZATION_PATH"
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-external-link"
+                  label="Open Organization"
+                />
+              </div>
+            </template>
+
+            <dl class="divide-y divide-default text-xs sm:text-[13px]">
+              <div class="grid grid-cols-3 gap-3 py-2">
+                <dt class="text-muted">
+                  Recorded in BIA
+                </dt>
+                <dd class="col-span-2 space-y-0.5">
+                  <p class="font-medium text-highlighted">
+                    {{ [detail.group.directorate, detail.group.sub_directorate, detail.group.name].filter((part) => part && part !== '—').join(' › ') || '—' }}
+                  </p>
+                  <p
+                    v-if="detail.group.code && detail.group.code !== '—'"
+                    class="text-xs text-muted"
+                  >
+                    Code: {{ detail.group.code }}
+                  </p>
+                </dd>
+              </div>
+              <div class="grid grid-cols-3 gap-3 py-2">
+                <dt class="text-muted">
+                  Current Master Data
+                </dt>
+                <dd class="col-span-2 space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UBadge
+                      v-if="!detail.organization_unit || !detail.organization_unit.exists"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      label="Not in Master Data"
+                    />
+                    <UBadge
+                      v-else-if="!detail.organization_unit.is_active"
+                      color="error"
+                      variant="subtle"
+                      size="xs"
+                      label="Closed / Inactive"
+                    />
+                    <UBadge
+                      v-else-if="detail.organization_unit.path_changed"
+                      color="warning"
+                      variant="subtle"
+                      size="xs"
+                      label="Moved / Renamed"
+                    />
+                    <UBadge
+                      v-else
+                      color="success"
+                      variant="subtle"
+                      size="xs"
+                      label="Active · Matches BIA"
+                    />
+                    <span
+                      v-if="detail.organization_unit?.exists"
+                      class="font-medium text-highlighted"
+                    >
+                      {{ orgUnitPathLabel(detail.organization_unit) }}
+                    </span>
+                  </div>
+                  <p
+                    v-if="detail.organization_unit && (detail.organization_unit.code || detail.organization_unit.origin)"
+                    class="text-xs text-muted"
+                  >
+                    <template v-if="detail.organization_unit.code">
+                      Code: {{ detail.organization_unit.code }}
+                    </template>
+                    <template v-if="detail.organization_unit.code && detail.organization_unit.origin">
+                      ·
+                    </template>
+                    <template v-if="detail.organization_unit.origin">
+                      Source: {{ orgOriginLabel(detail.organization_unit.origin) }}
+                    </template>
+                  </p>
+                </dd>
+              </div>
+              <div
+                v-if="detail.invalid_reason"
+                class="grid grid-cols-3 gap-3 py-2"
+              >
+                <dt class="text-muted">
+                  Invalidation reason
+                </dt>
+                <dd class="col-span-2 font-medium text-error">
+                  {{ detail.invalid_reason }}
+                </dd>
+              </div>
+            </dl>
+          </UCard>
+
+          <UCard :ui="TABLE_CARD_UI">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-sm font-semibold text-highlighted">
+                      Organization change log
+                    </h2>
+                    <UBadge
+                      v-if="detail.org_changes?.length"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      :label="String(detail.org_changes.length)"
+                    />
+                  </div>
+                  <p class="text-xs text-muted">
+                    Renames, moves, additions, and closures recorded for this Group and its parent Directorate / Sub Directorate.
+                  </p>
+                </div>
+              </div>
+            </template>
+
+            <div
+              v-if="!detail.org_changes?.length"
+              class="px-4 py-8 text-center text-sm text-muted"
+            >
+              No organization structure changes recorded for this unit or its parent hierarchy.
+            </div>
+            <UTable
+              v-else
+              :data="detail.org_changes"
+              :columns="orgChangeColumns"
+              :ui="COMPACT_UTABLE_UI"
+            >
+              <template #kind-cell="{ row }">
+                <StatusBadge
+                  :value="row.original.kind"
+                  :scale="organizationChangeKinds"
+                />
+              </template>
+              <template #level-cell="{ row }">
+                <span class="text-xs font-medium text-highlighted">
+                  {{ orgLevelLabel(row.original.level) }}
+                </span>
+              </template>
+              <template #previous-cell="{ row }">
+                <div
+                  v-if="orgPathSegments(row.original.previous).length"
+                  class="flex flex-wrap items-center gap-1 text-xs"
+                >
+                  <template
+                    v-for="(seg, idx) in orgPathSegments(row.original.previous)"
+                    :key="seg.level"
+                  >
+                    <span
+                      v-if="idx > 0"
+                      class="text-muted"
+                    >›</span>
+                    <span
+                      :class="seg.level === row.original.level
+                        ? 'font-medium text-highlighted underline decoration-error/60 underline-offset-2'
+                        : 'text-muted'"
+                    >
+                      {{ seg.name }}
+                    </span>
+                  </template>
+                </div>
+                <span
+                  v-else
+                  class="text-xs text-muted"
+                >—</span>
+              </template>
+              <template #current-cell="{ row }">
+                <div
+                  v-if="orgPathSegments(row.original.current).length"
+                  class="flex flex-wrap items-center gap-1 text-xs"
+                >
+                  <template
+                    v-for="(seg, idx) in orgPathSegments(row.original.current)"
+                    :key="seg.level"
+                  >
+                    <span
+                      v-if="idx > 0"
+                      class="text-muted"
+                    >›</span>
+                    <span
+                      :class="seg.level === row.original.level
+                        ? 'font-medium text-highlighted underline decoration-success/60 underline-offset-2'
+                        : 'text-muted'"
+                    >
+                      {{ seg.name }}
+                    </span>
+                  </template>
+                </div>
+                <span
+                  v-else
+                  class="text-xs text-muted"
+                >—</span>
+              </template>
+              <template #effective_date-cell="{ row }">
+                <span class="text-xs tabular-nums">
+                  {{ row.original.effective_date ? formatDate(row.original.effective_date) : '—' }}
+                </span>
+              </template>
+              <template #reference-cell="{ row }">
+                <div class="space-y-0.5 text-xs">
+                  <p
+                    v-if="row.original.reference"
+                    class="font-medium text-highlighted"
+                  >
+                    {{ row.original.reference }}
+                  </p>
+                  <p
+                    v-if="row.original.note"
+                    class="whitespace-pre-line text-muted"
+                  >
+                    {{ row.original.note }}
+                  </p>
+                  <span
+                    v-if="!row.original.reference && !row.original.note"
+                    class="text-muted"
+                  >—</span>
+                </div>
+              </template>
+              <template #source-cell="{ row }">
+                <UBadge
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  :label="organizationChangeSources[row.original.source] ?? row.original.source"
+                />
+              </template>
+              <template #recorded_by-cell="{ row }">
+                <div class="space-y-0.5 text-xs">
+                  <p class="text-highlighted">
+                    {{ row.original.recorded_by?.name || 'System' }}
+                  </p>
+                  <p
+                    v-if="row.original.recorded_at"
+                    class="text-[11px] text-muted tabular-nums"
+                  >
+                    {{ formatDateTime(row.original.recorded_at) }}
+                  </p>
+                </div>
+              </template>
+            </UTable>
+          </UCard>
+
+          <UCard :ui="DETAIL_CARD_UI">
+            <template #header>
+              <h2 class="text-sm font-semibold text-highlighted">
+                Group Organisation Structure (RA Questionnaire Attachment)
+              </h2>
+            </template>
+            <div
+              v-if="detail.org_structure"
+              class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default p-3.5 text-sm"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <UIcon
+                  name="i-lucide-paperclip"
+                  class="size-5 shrink-0 text-muted"
+                />
+                <div class="min-w-0">
+                  <p class="truncate font-medium text-highlighted">
+                    {{ detail.org_structure.filename }}
+                  </p>
+                  <p class="text-xs text-muted">
+                    {{ formatFileSize(detail.org_structure.size) }}
+                    <template v-if="detail.org_structure.uploaded_by">
+                      · Uploaded by {{ detail.org_structure.uploaded_by }}
+                    </template>
+                    <template v-if="detail.org_structure.uploaded_at">
+                      · {{ formatDateTime(detail.org_structure.uploaded_at) }}
+                    </template>
+                  </p>
+                </div>
+              </div>
+              <UButton
+                :to="detail.org_structure.url"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-download"
+                label="Download"
+              />
+            </div>
+            <p
+              v-else
+              class="text-sm text-muted"
+            >
+              No organisation structure file attached to this BIA.
+            </p>
+            <BiancaOrgStructureHistory
+              class="mt-3"
+              :versions="detail.org_structure_versions ?? []"
+            />
+          </UCard>
+        </div>
+      </template>
+
       <template #appendix>
         <div class="mt-3 space-y-3.5">
           <UCard :ui="TABLE_CARD_UI">
@@ -3653,59 +4066,6 @@ const highestCategoryTooltip = computed(() => {
               compact
               :total="filteredAppendixFunctions.length"
               label="Appendix functions"
-            />
-          </UCard>
-
-          <UCard :ui="DETAIL_CARD_UI">
-            <template #header>
-              <h2 class="text-sm font-semibold text-highlighted">
-                Group Organisation Structure (RA Questionnaire Attachment)
-              </h2>
-            </template>
-            <div
-              v-if="detail.org_structure"
-              class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default p-3.5 text-sm"
-            >
-              <div class="flex items-center gap-3 min-w-0">
-                <UIcon
-                  name="i-lucide-paperclip"
-                  class="size-5 shrink-0 text-muted"
-                />
-                <div class="min-w-0">
-                  <p class="truncate font-medium text-highlighted">
-                    {{ detail.org_structure.filename }}
-                  </p>
-                  <p class="text-xs text-muted">
-                    {{ formatFileSize(detail.org_structure.size) }}
-                    <template v-if="detail.org_structure.uploaded_by">
-                      · Uploaded by {{ detail.org_structure.uploaded_by }}
-                    </template>
-                    <template v-if="detail.org_structure.uploaded_at">
-                      · {{ formatDateTime(detail.org_structure.uploaded_at) }}
-                    </template>
-                  </p>
-                </div>
-              </div>
-              <UButton
-                :to="detail.org_structure.url"
-                external
-                download
-                color="neutral"
-                variant="outline"
-                size="sm"
-                icon="i-lucide-download"
-                label="Download"
-              />
-            </div>
-            <p
-              v-else
-              class="text-sm text-muted"
-            >
-              No organisation structure file attached to this BIA.
-            </p>
-            <BiancaOrgStructureHistory
-              class="mt-3"
-              :versions="detail.org_structure_versions ?? []"
             />
           </UCard>
         </div>
