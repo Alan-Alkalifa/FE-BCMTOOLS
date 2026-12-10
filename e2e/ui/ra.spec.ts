@@ -1322,7 +1322,7 @@ test('Monitoring splits returned RAs into Need revision and In revision', async 
   await mockRa(page)
   await page.goto('/ra/monitoring')
   const need = page.getByRole('link', { name: /Need revision/ }).first()
-  await expect(need).toContainText('Rejected by an approver; not accepted yet', { timeout: 60_000 })
+  await expect(need).toContainText('Rejected by an approver; no change saved since', { timeout: 60_000 })
   await expect(need).toContainText('0')
   const card = page.getByRole('link', { name: /In revision/ }).first()
   await expect(card).toContainText('Rejected by an approver; revision in progress')
@@ -1654,21 +1654,18 @@ test('submitting, approving and returning an assessment', async ({ page }) => {
   await page.getByRole('button', { name: 'Reject' }).click()
   await page.getByRole('dialog', { name: 'Reject this RA?' }).getByRole('button', { name: 'Reject' }).click()
   expect(log.signoff.at(-1)).toEqual(['return', { comment: 'Floor wardens are out of date.' }])
-  // Back to draft: the assessor accepts the return in Manage.
+  // Back to draft in Manage, editable at once, as SCCA's (no Accept revision step).
   await expect(page).toHaveURL(/\/ra\/manage\/1\?tab=signoff$/)
-  // Need revision: locked until the assessor accepts the return.
   const banner = page.getByTestId('revision-banner')
   await expect(banner).toContainText('Need revision: rejected by Test User')
   await expect(banner).toContainText('Floor wardens are out of date.')
-  await expect(banner).toContainText('Accept the revision to make changes.')
-  await expect(page.getByRole('button', { name: 'Submit for approval' })).toHaveCount(0)
-  await banner.getByRole('button', { name: 'Accept revision' }).click()
-  await expect(page.getByText('Revision accepted').first()).toBeVisible()
-  expect(log.signoff.at(-1)).toEqual(['accept-revision', null])
-  await expect(banner).toContainText('In revision: rejected by Test User')
-  await expect(banner).toContainText('Accepted by Test User')
-  await expect(page.getByText('Accepted the revision').first()).toBeVisible()
+  await expect(banner.getByRole('button')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeEnabled()
+  // The first saved change to its content makes it In revision.
+  await page.getByRole('tab', { name: 'Details' }).first().click()
+  await page.getByRole('textbox', { name: 'LIC mobile number' }).fill('0812-7777-8888')
+  await page.getByRole('button', { name: 'Save assessment' }).click()
+  await expect(banner).toContainText('In revision: rejected by Test User')
 })
 
 test('an assessment in sign-off is locked', async ({ page }) => {

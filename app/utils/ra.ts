@@ -32,11 +32,11 @@ export const raCompletion = defineStatusScale({
 })
 
 /** An RA's status, in SCCA's words and colours (`sccaStatus`): Draft, In approval, Final. A
- *  returned RA is a draft again (status `draft`): Need revision until its assessor accepts the
- *  return (it can't be edited before), then In revision. */
+ *  rejected RA is a draft again (status `draft`): Need revision until a change is saved, then
+ *  In revision, as SCCA's. */
 export type RaStatus = 'draft' | 'in_signoff' | 'approved'
 export const RA_STATUSES: RaStatus[] = ['draft', 'in_signoff', 'approved']
-/** A returned draft: waiting for its assessor to accept the return, or accepted. */
+/** A rejected draft: no change saved since (Need revision), or changed since (In revision). */
 export type RaRevisionState = 'need_revision' | 'in_revision'
 /** What a status badge shows: the status, or Need revision / In revision for a returned draft. */
 export type RaStatusKey = RaStatus | RaRevisionState
@@ -767,17 +767,17 @@ export function raPath(kind: RaKind, section: RaSection, id?: number | 'new') {
  * The section an RA opened in `section` belongs in, or null when it may stay (as SCCA's
  * misplaced check): a submitted or final RA opened in Manage, or one no longer in approval
  * opened in Approval, moves to Approval for its signer (and BCM, who acts for the signer), else
- * to Monitoring (Manage for a draft the user may change, or a returned one they accept first).
+ * to Monitoring (Manage for a draft the user may change).
  * Monitoring is read-only for everyone: an approver may stay there.
  */
 export function raSectionMove(
-  assessment: { status: RaStatus, can_edit?: boolean, can_accept_revision?: boolean, can_approve?: boolean, can_act_for_signer?: boolean },
+  assessment: { status: RaStatus, can_edit?: boolean, can_approve?: boolean, can_act_for_signer?: boolean },
   section: RaSection,
 ): RaSection | null {
   if (section === 'monitoring') return null
   const home: RaSection = assessment.status === 'in_signoff'
     ? (assessment.can_approve || assessment.can_act_for_signer ? 'approval' : 'monitoring')
-    : assessment.status === 'draft' && (assessment.can_edit || assessment.can_accept_revision) ? 'manage' : 'monitoring'
+    : assessment.status === 'draft' && assessment.can_edit ? 'manage' : 'monitoring'
   if (section === 'manage' && assessment.status !== 'draft') return home
   if (section === 'approval' && home !== 'approval') return home
   return null

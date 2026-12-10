@@ -845,10 +845,10 @@ export async function mockRa(
         assessment.signoff_history.push({ action: 'returned', role: assessment.current_signoff_role, user: 'Test User', comment: body?.comment ?? null, at: NOW })
         for (const row of assessment.signoffs) Object.assign(row, { approved_at: null, signed_on: null, approved_by: null, comment: null })
         setStatus(assessment, 'draft')
-        // Need revision: locked until the assessor (the signed-in Test User) accepts it.
+        // Need revision until a change is saved, as SCCA's: the assessor can edit it at once.
         Object.assign(assessment, {
           returned_comment: body?.comment ?? null, returned_by: 'Test User', returned_at: NOW,
-          revision_state: 'need_revision', can_accept_revision: true, can_edit: false, can_submit: false,
+          revision_state: 'need_revision', can_accept_revision: true, can_edit: true, can_submit: true,
         })
       }
       await route.fulfill({ json: assessment })
@@ -870,6 +870,10 @@ export async function mockRa(
         lic_user_id?: number
         licom_user_id?: number
       }
+      // A saved change to the content (not the signers alone) starts the revision, as SCCA's.
+      if (assessment.revision_state === 'need_revision' && Object.keys(body).some((key) => key !== 'signoffs')) {
+        Object.assign(assessment, { revision_state: 'in_revision', can_accept_revision: false, revision_accepted_by: 'Test User', revision_accepted_at: NOW })
+      }
       if (body.lic_user_id) setTeam(assessment, 'lic', body.lic_user_id)
       if (body.licom_user_id) setTeam(assessment, 'licom', body.licom_user_id)
       if (body.signoffs) {
@@ -888,6 +892,9 @@ export async function mockRa(
     }
     if (method === 'PUT' && url.pathname.endsWith('/ratings')) {
       log.ratings.push((route.request().postDataJSON() as { ratings: unknown[] }).ratings)
+      if (assessment.revision_state === 'need_revision') {
+        Object.assign(assessment, { revision_state: 'in_revision', can_accept_revision: false, revision_accepted_by: 'Test User', revision_accepted_at: NOW })
+      }
     }
     await route.fulfill({ json: assessment })
   })
