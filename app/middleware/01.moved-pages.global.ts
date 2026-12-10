@@ -4,6 +4,8 @@
  *   link opens the tab there, with the rest of the query.
  * - RA configuration's Disaster or incident and Earthquakes tabs (their first home, before Sites
  *   configuration) open Sites configuration.
+ * - SCCA > Approval's BCM board (`?tab=board`) is a tab of SCCA > BCM Control Center
+ *   (10 Dec 2026): the old link opens it there, with the board's filters.
  * It runs before the sign-in and permission check (auth.global.ts), so someone who holds only
  * the RA configuration permission isn't sent to Forbidden by the old page's permission. The
  * targets are fixed here: nothing in the link decides where it goes.
@@ -16,5 +18,8 @@ export default defineNuxtRouteMiddleware((to) => {
   }
   if (path === RA_CONFIG_PATH && (SITES_CONFIG_TABS as readonly string[]).includes(tab)) {
     return navigateTo({ path: SITES_CONFIG_PATH, query: { tab } }, { replace: true })
+  }
+  if (path === SCCA_SECTIONS.approval.to && tab === 'board') {
+    return navigateTo({ path: SCCA_CONTROL_CENTER_PATH, query: to.query, hash: to.hash }, { replace: true })
   }
 })

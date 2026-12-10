@@ -29,7 +29,7 @@ test('the branch drafts show their region', async ({ page }) => {
 test('a branch hazard is one risk on the branch matrix', async ({ page }) => {
   const log = await mockRa(page)
   await page.goto(`${ASSESSMENT}?tab=hazards&hazard=H14`)
-  await expect(page.getByRole('button', { name: 'Type of hazard' })).toContainText('14 - Kebakaran', { timeout: 60_000 })
+  await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('14 - Kebakaran', { timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Gross impact' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'After mitigation', exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Impact after mitigation' })).toBeVisible()
@@ -122,8 +122,25 @@ test('RA Branch has its own Monitoring, Manage and Approval', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'RA Branch monitoring' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByLabel('Region')).toBeVisible()
   expect(log.workflow.some((path) => path.startsWith('/api/ra/monitoring/overview') && path.includes('kind=branch'))).toBe(true)
+  // The same overview as RA HO, grouped as SCCA's, with BIA's renewal cards.
+  for (const heading of ['Draft', 'In approval', 'Final', 'In renewal']) {
+    await expect(page.getByRole('region', { name: heading, exact: true })).toBeVisible()
+  }
+  await expect(page.getByRole('region', { name: 'Final', exact: true }).getByLabel('Branches assessed: 1')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'In approval', exact: true }).getByLabel('Escalated: 0')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'In renewal', exact: true }).getByRole('link')).toHaveText([/^Overdue/, /^Due in 30 days/, /^Due in 60 days/, /^Due in 90 days/])
+  // The List names the branch's LICOM as NRSOH, after Assessor.
+  await page.getByRole('tab', { name: 'List' }).click()
+  const list = page.getByRole('table').filter({ visible: true })
+  await expect(list.getByRole('columnheader', { name: 'Sort by NRSOH', exact: true })).toBeVisible()
+
   await page.goto('/ra-branch/approval')
   await expect(page.getByRole('link', { name: 'KCP Bogor Pajajaran' }).first()).toHaveAttribute('href', `/ra-branch/approval/${BRANCH_ASSESSMENT_ID}`, { timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible()
+  // Coming up names the branch steps: now at the Branch Manager, mine is the NRSOH's, next.
+  const coming = page.getByTestId('ra-coming-up').getByRole('listitem')
+  await expect(coming).toContainText('now at Branch Manager')
+  await expect(coming).toContainText(/Your step:\s*NRSOH,\s*1 step away/)
 })
 
 test('adding a branch needs every field and sends the branch kind', async ({ page }) => {

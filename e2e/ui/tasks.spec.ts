@@ -132,12 +132,15 @@ test('Home shows each module in a tab: Waiting for me and In approval, and the O
   await expect(cards.getByRole('link', { name: 'Waiting for me: 1' })).toHaveAttribute('href', '/tasks?module=scca&view=mine')
   await expect(cards.getByRole('link', { name: 'In approval: 2' })).toHaveAttribute('href', '/tasks?module=scca&view=approval')
   const admin = overview.getByRole('region', { name: /Overview Administrator/ })
-  await expect(admin.getByRole('link')).toHaveCount(2)
+  await expect(admin.getByTestId('home-overview-admin-cards').getByRole('link')).toHaveCount(2)
   await expect(admin.getByRole('link', { name: 'Stuck sign-offs: 1' })).toHaveAttribute('href', '/tasks?module=scca&level=stuck')
   await expect(admin.getByRole('link', { name: 'Overdue renewals: 0' })).toHaveAttribute('href', '/tasks?module=scca&type=renewal&level=overdue')
+  // SCCA's BCM also gets a link to the BCM Control Center (scca.control_center.view).
+  await expect(admin.getByRole('link', { name: 'Open BCM Control Center' })).toHaveAttribute('href', '/scca/control-center')
 
   // RA HO adds the buildings waiting for approval; BIA has its own tab.
   await overview.getByRole('tab', { name: /RA HO/ }).click()
+  await expect(admin.getByRole('link', { name: 'Open BCM Control Center' })).toHaveCount(0)
   await expect(admin.getByRole('link', { name: 'Buildings waiting: 1' })).toHaveAttribute('href', '/tasks?module=ra&type=building')
   await overview.getByRole('tab', { name: /BIA/ }).click()
   await expect(cards.getByRole('link', { name: 'In approval: 1' })).toHaveAttribute('href', '/tasks?module=bia&view=approval')

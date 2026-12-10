@@ -11,10 +11,11 @@ import type { RaAssessment, RaFormula, RaSignoff, RaSignoffInput, RaUserRef } fr
  * In Manage the record page's Save signers (top bar) submits this form. A changed signer must be
  * saved before the RA can be submitted.
  */
-/** `actions: false` (Monitoring): the Approval card shows the status and history only. */
+/** `actions: false` (Monitoring): the Approval card shows the status and history only.
+ *  `panel: false` (Approval): the Approval card is above the tabs instead. */
 const props = withDefaults(
-  defineProps<{ assessment: RaAssessment, formula: RaFormula, actions?: boolean }>(),
-  { actions: true },
+  defineProps<{ assessment: RaAssessment, formula: RaFormula, actions?: boolean, panel?: boolean }>(),
+  { actions: true, panel: true },
 )
 const emit = defineEmits<{ saved: [assessment: RaAssessment] }>()
 
@@ -200,6 +201,7 @@ function stepKey(role: string) {
     />
 
     <RaApprovalPanel
+      v-if="panel"
       :assessment="assessment"
       :formula="formula"
       :actions="actions"

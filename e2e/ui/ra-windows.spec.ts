@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { signIn } from '../fixtures/auth'
+import { mockUserSearch } from '../fixtures/users'
 import {
   BRANCH_ASSESSMENT_ID, BRANCH_FORMULA, DIVISIONS, FORMULA, RA_VERSION_WINDOWS,
   mockRa, raWindowsCurrent, withTexts,
@@ -77,6 +78,10 @@ const SETTINGS = {
 /** RA configuration: both modules have 2025-r4 active; RA HO has the draft 2025-r5, RA Branch
  *  none (one can be started). */
 async function mockConfig(page: Page) {
+  // The Access scope tab's person search.
+  await mockUserSearch(page, [])
+  // The Past disasters tab names the hazards the Sites app's events are matched to.
+  await page.route(/\/api\/ra\/hazard-types/, (route) => route.fulfill({ json: { items: [], updated_at: null, updated_by: null, can_edit: false } }))
   await signIn(page)
   const calls: Call[] = []
   const active = version('head_office', FORMULA.code, 'active')

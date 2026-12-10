@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mockRaMap } from '../fixtures/ra'
+import { mockRa, mockRaMap } from '../fixtures/ra'
 
 test.setTimeout(90_000)
 
@@ -956,6 +956,7 @@ test('leaving the map while it zooms raises no error', async ({ page }) => {
   // "Cannot read properties of undefined (reading '_leaflet_pos')" once the map was gone.
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
+  await mockRa(page)
   await mockRaMap(page)
   // Open Master building once first, so leaving the map later is instant.
   await page.goto('/admin/buildings')
