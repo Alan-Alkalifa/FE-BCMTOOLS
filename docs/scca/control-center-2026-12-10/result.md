@@ -31,5 +31,8 @@ Needs the backend with `GET /api/scca/control-center/overview` (BE migration `b1
 - Playwright (UI project, mocked API): new `e2e/ui/scca-control-center.spec.ts` (5 tests);
   `scca-workflow`, `scca-windows`, `scca-approval`, `admin-menu-nesting`, `tabs` pass (some
   needed a second run on the loaded sandbox; they pass alone).
+- `e2e/ui/tasks.spec.ts` (Home): the Overview Administrator now counts its KPI cards only, and
+  checks the Control Center link on the SCCA tab (and that RA HO has none). Fixed after CI
+  found 3 links where it expected 2.
 - Run locally with a dummy `NUXT_PUBLIC_POSTHOG_PROJECT_TOKEN` (the PostHog plugin throws
   without one in dev).
