@@ -858,25 +858,27 @@ test('a saved Lantai 12 shows 12 once, and is saved as Lantai 5 when changed to 
 
 // --- the sign-off history as Excel ------------------------------------------------------------------
 
-test('the Sign-off history downloads as Excel, for RA and RA Branch', async ({ page }) => {
+test('the Sign-off history downloads as Excel from the report page, for RA and RA Branch', async ({ page }) => {
   await mockRa(page, { history: true })
-  await page.goto('/ra/manage/1?tab=signoff')
-  const button = page.getByRole('link', { name: 'Download (Excel)' })
+  await page.goto('/ra/manage/1/report')
+  // As SCCA's, downloads are on the report page only.
+  const button = page.getByRole('link', { name: 'Sign-off history (Excel)' })
   await expect(button).toHaveAttribute('href', '/api/ra/assessments/1/signoff-history.xlsx', { timeout: 60_000 })
   await expect(button).toHaveAttribute('download', '')
-  // In the card's header, with its title.
-  await expect(page.getByTestId('ra-approval').getByRole('heading', { name: 'History' })).toBeVisible()
 
-  await page.goto('/ra-branch/manage/12?tab=signoff')
-  await expect(page.getByRole('link', { name: 'Download (Excel)' })).toHaveAttribute('href', '/api/ra/assessments/12/signoff-history.xlsx', { timeout: 60_000 })
+  await page.goto('/ra/manage/1?tab=signoff')
+  await expect(page.getByTestId('ra-approval').getByRole('heading', { name: 'History' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('link', { name: 'Download (Excel)' })).toHaveCount(0)
+
+  await page.goto('/ra-branch/manage/12/report')
+  await expect(page.getByRole('link', { name: 'Sign-off history (Excel)' })).toHaveAttribute('href', '/api/ra/assessments/12/signoff-history.xlsx', { timeout: 60_000 })
 })
 
 test('without a sign-off history there is nothing to download', async ({ page }) => {
   await mockRa(page)
-  await page.goto('/ra/manage/1?tab=signoff')
-  await expect(page.getByRole('heading', { name: 'Signers' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByTestId('ra-approval').getByRole('heading', { name: 'History' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Download (Excel)' })).toHaveCount(0)
+  await page.goto('/ra/manage/1/report')
+  await expect(page.getByRole('button', { name: 'Print' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('link', { name: 'Sign-off history (Excel)' })).toHaveCount(0)
 })
 
 // --- the hazard search on the report page ----------------------------------------------------------

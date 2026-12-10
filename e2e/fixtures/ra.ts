@@ -290,6 +290,75 @@ function setStatus(assessment: MockAssessment, status: string, role: string | nu
   assessment.can_return = status !== 'draft'
 }
 
+const column = (key: string, label: string, type = 'text') => ({ key, label, type })
+const MONTH = column('month', 'Month year', 'month')
+const source = (key: string, name: string, columns: ReturnType<typeof column>[], rows: Record<string, unknown>[], total: number, extra: Record<string, unknown> = {}) => ({
+  key, name, read_at: '2026-11-23T03:00:00Z', error: null, total, columns, rows, ...extra,
+})
+
+/** The sections of the Historical card the API sends for a hazard (`/past-disasters/records`):
+ *  floods (H01), earthquakes (H03, nothing recorded), fire (H09), weather (H06), outbreaks (H11),
+ *  air (H10) and the incident hazards H16 (read) and H17 (not read yet). */
+function pastSources(code: string, options: { noDibi?: boolean, sites?: Record<string, unknown> }) {
+  const found: ReturnType<typeof source>[] = []
+  if (['H01', 'H03'].includes(code)) {
+    const dibi = [column('event_type', 'Type of event'), column('hazard_type', 'Type of hazard'), column('hazard', 'Name of hazard'), column('area', 'Area'), MONTH, column('times', 'Times', 'number')]
+    const area = 'Kota Adm. Jakarta Selatan, DKI Jakarta'
+    found.push(options.noDibi
+      ? source('dibi', 'BNPB DIBI', dibi, [], 0, { error: 'No DIBI regency matches this building\'s city (Atlantis).' })
+      : code === 'H01'
+        ? source('dibi', 'BNPB DIBI', dibi, [
+            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir', area, month: '2026-02', times: 9 },
+            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir bandang', area, month: '2024-11', times: 3 },
+          ], 12)
+        : source('dibi', 'BNPB DIBI', dibi, [], 0))
+  }
+  const sites = options.sites as { enabled?: boolean, read_at?: string | null, error?: string | null, hazards?: Record<string, { items: Record<string, unknown>[] }> } | undefined
+  if (sites && sites.enabled !== false && ['H01', 'H03', 'H17'].includes(code)) {
+    const items = sites.hazards?.[code]?.items ?? []
+    found.push(source('sites', 'BCM Sites',
+      [column('ref_no', 'Reference', 'link'), column('started_at', 'Started', 'datetime'), column('status', 'Status'), column('radius_km', 'Radius', 'number'), column('distance_km', 'Distance', 'number'), column('description', 'Description')],
+      items.map((item) => ({ ...item, ref_no_url: item.url ?? null, status: item.status === 'closed' ? 'Closed' : 'Open' })), items.length,
+      { read_at: sites.read_at === undefined ? '2026-12-04T02:30:00Z' : sites.read_at, error: sites.error ?? null }))
+  }
+  if (code === 'H01') {
+    found.push(source('gdacs', 'GDACS', [MONTH, column('alerts', 'Alerts', 'number'), column('highest', 'Highest alert level'), column('nearest_km', 'Nearest distance', 'number')], [
+      { month: '2026-02', alerts: 2, highest: 'Orange', nearest_km: 42.3 },
+    ], 2))
+    found.push(source('gdelt', 'GDELT', [MONTH, column('articles', 'Articles', 'number'), column('headline', 'Latest headline', 'link')], [
+      { month: '2026-11', articles: 46, headline: 'Banjir rendam Kemang', headline_url: 'https://news.example.id/banjir-kemang' },
+      { month: '2025-12', articles: 3, headline: '', headline_url: null },
+    ], 49))
+  }
+  if (code === 'H09') {
+    found.push(source('firms', 'NASA FIRMS', [MONTH, column('days', 'Days with hotspots', 'number'), column('hotspots', 'Hotspots', 'number')], [
+      { month: '2026-09', days: 2, hotspots: 6 }, { month: '2026-08', days: 1, hotspots: 1 },
+    ], 7))
+  }
+  if (code === 'H06') {
+    found.push(source('weather', 'BMKG weather warnings', [MONTH, column('warnings', 'Warnings', 'number'), column('types', 'Warning types')], [
+      { month: '2026-11', warnings: 3, types: 'Hujan Lebat dan Petir' },
+    ], 3))
+  }
+  if (code === 'H11') {
+    found.push(source('who', 'WHO outbreak news', [MONTH, column('items', 'News items', 'number')], [{ month: '2024-01', items: 3 }], 3, { read_at: '2026-11-17T03:00:00Z' }))
+  }
+  if (code === 'H10') {
+    found.push(source('openaq', 'OpenAQ', [MONTH, column('days_above', 'Days above the threshold', 'number'), column('highest', 'Highest daily PM2.5', 'number')], [
+      { month: '2026-11', days_above: 12, highest: 140.3 },
+    ], 12, { read_at: '2026-11-17T03:00:00Z' }))
+  }
+  if (code === 'H16') {
+    found.push(source('mediacloud', 'Media Cloud', [MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [
+      { month: '2026-10', stories: 23, headline: 'Perampokan toko emas di Jakarta Selatan', headline_url: 'https://news.example.id/perampokan-kemang' },
+    ], 23))
+  }
+  if (code === 'H17') {
+    found.push(source('mediacloud', 'Media Cloud', [MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [], 0, { read_at: null, error: 'Media Cloud refused the key (HTTP 401).' }))
+  }
+  return found
+}
+
 export interface RaMockLog {
   /** `mockRa`'s `renewals` option, for the Monitoring mock. */
   renewals?: { window: Record<string, unknown>, problem: string | null }
@@ -301,6 +370,8 @@ export interface RaMockLog {
   /** Bodies of PUT /api/ra/locations/{id}/contacts, /occupants, /recovery-team and /call-tree. */
   lists: Record<string, Record<string, unknown[]>[]>
   deletedLocations: number[]
+  /** Query strings of GET /api/ra/locations/{id}/past-disasters/records/export. */
+  exports: string[]
   /** Paths and queries of GET /api/ra/monitoring/* and /api/ra/approvals/*. */
   workflow: string[]
   /** Bodies of POST /api/ra/monitoring/renewals/generate. */
@@ -429,7 +500,7 @@ export async function mockRa(
     noPendingStep?: boolean
   } = {},
 ) {
-  const log: RaMockLog = { ratings: [], created: [], signoff: [], lists: {}, deletedLocations: [], workflow: [], generated: [], locationQueries: [], approvals: [] }
+  const log: RaMockLog = { ratings: [], created: [], signoff: [], lists: {}, deletedLocations: [], exports: [], workflow: [], generated: [], locationQueries: [], approvals: [] }
   // The signed-in user's profile: their mobile number fills the LIC's on New assessment.
   await page.route('**/api/me/profile', (route) => route.fulfill({ json: { id: 1, display_name: 'Test User', email: 'test@example.com', mobile_phone: '081312262739' } }))
   const current = structuredClone(ASSESSMENT) as typeof ASSESSMENT & MockAssessment
@@ -555,9 +626,27 @@ export async function mockRa(
       await route.fulfill({ json: scoped ? { all: false, ids: options.scopeIds, problems } : { all: true, ids: [], problems } })
       return
     }
+    if (url.pathname.endsWith('/past-disasters/records/export')) {
+      log.exports.push(url.search)
+      await route.fulfill({
+        body: 'PK',
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': `attachment; filename="HO-001 ${url.searchParams.get('code')} past occurrences 2017-2026.xlsx"`,
+        },
+      })
+      return
+    }
+    if (url.pathname.endsWith('/past-disasters/records')) {
+      const from = Number(url.searchParams.get('from')) || 2017
+      const to = Number(url.searchParams.get('to')) || 2026
+      await route.fulfill({ json: { from_year: from, to_year: to, sources: pastSources(url.searchParams.get('code') ?? '', options) } })
+      return
+    }
     if (url.pathname.endsWith('/past-disasters')) {
       // BNPB's DIBI, read: floods in the building's regency, 12 over the last 10 years and 3 in
-      // narrower review years. WHO's outbreak news (H11) and OpenAQ's air quality (H10), read.
+      // narrower review years. The rating of each source is all the form reads of this answer
+      // (the sections come from /records).
       const from = Number(url.searchParams.get('from')) || 2017
       const to = Number(url.searchParams.get('to')) || 2026
       const narrow = from > 2017 || to < 2026
@@ -567,62 +656,6 @@ export async function mockRa(
         regency: options.noDibi ? null : 'Kota Adm. Jakarta Selatan', province: 'DKI Jakarta',
         hazards: options.noDibi ? {} : { H01: { events: narrow ? 3 : 12, rating: narrow ? 2 : 4, last: '2026-02-03T05:00:00Z', kinds: ['Banjir'] } },
         ...(options.sites ? { sites: { from_year: from, to_year: to, ...options.sites } } : {}),
-        outbreaks: {
-          hazard_code: 'H11', enabled: true, synced_at: '2026-11-17T03:00:00Z', country: 'Indonesia', ...range,
-          events: 3, rating: 2, items: [{ title: 'Poliomyelitis - Indonesia', on: '2024-01-11', url: 'https://www.who.int/emergencies/disease-outbreak-news/item/2024-DON500' }],
-        },
-        weather: {
-          hazard_code: 'H06', enabled: true, polled_at: '2026-11-18T03:50:00Z', has_coordinates: true, from_year: from, to_year: to, held_from: '2026-11-18T03:45:00Z',
-          events: 3, days: 2, last: '2026-11-18T03:45:00Z',
-          items: [{ event: 'Hujan Lebat dan Petir', headline: 'Hujan Lebat disertai Petir di DKI Jakarta', effective_at: '2026-11-18T03:45:00Z', expires_at: '2026-11-18T06:00:00Z' }],
-        },
-        gdelt: {
-          enabled: true, city: 'Jakarta Selatan', from_year: from, to_year: to, source: 'The GDELT Project', source_url: 'https://www.gdeltproject.org/',
-          hazards: {
-            H01: {
-              keywords: ['banjir', 'banjir bandang', 'flood'], read_at: '2026-11-23T03:00:00Z', held_from: '2025-11-23', articles: 46, days: 9, last: '2026-11-20',
-              items: [{ url: 'https://news.example.id/banjir-kemang', title: 'Banjir rendam Kemang', domain: 'news.example.id', seen_at: '2026-11-20T05:30:00Z' }],
-            },
-            H03: { keywords: ['gempa'], read_at: null, held_from: null, articles: 0, days: 0, last: null, items: [] },
-          },
-        },
-        firms: {
-          enabled: true, hazard_code: 'H09', radius_km: 5, has_coordinates: true, from_year: from, to_year: to, read_at: '2026-11-23T03:30:00Z',
-          held_from: '2025-11-23', read_until: '2026-11-22', hotspots: 7, days: 3, last: '2026-09-14', max_frp: 48.2,
-          items: [{ day: '2026-09-14', count: 4, max_frp: 48.2 }, { day: '2026-08-30', count: 2, max_frp: 12.1 }],
-          source: 'NASA FIRMS (Fire Information for Resource Management System)', source_url: 'https://firms.modaps.eosdis.nasa.gov/',
-        },
-        mediacloud: {
-          enabled: true, city: 'Jakarta Selatan', from_year: from, to_year: to, source: 'Media Cloud', source_url: 'https://www.mediacloud.org/',
-          hazards: {
-            H16: {
-              keywords: ['perampokan', 'rampok'], read_at: '2026-11-24T03:30:00Z', held_from: '2016-01-01', stories: 23, days: 19, last: '2026-10-02',
-              items: [{ url: 'https://news.example.id/perampokan-kemang', title: 'Perampokan toko emas di Jakarta Selatan', media_name: 'kompas.com', published_on: '2026-10-02' }],
-            },
-            H17: { keywords: ['sandera'], read_at: null, held_from: '2016-01-01', read_until: '2019-03-31', stories: 2, days: 2, last: '2018-07-14', items: [] },
-            H18: { keywords: ['bom'], read_at: null, held_from: null, stories: 0, days: 0, last: null, items: [] },
-          },
-        },
-        gdacs: {
-          enabled: true, radius_km: 100, has_coordinates: true, from_year: from, to_year: to, polled_at: '2026-11-23T03:00:00Z', held_from: '2025-11-23',
-          source: 'GDACS (Global Disaster Alert and Coordination System)', source_url: 'https://www.gdacs.org/',
-          hazards: {
-            H01: {
-              event_types: ['FL'], events: 2, highest: 'Orange', last: '2026-02-03T00:00:00Z',
-              items: [{
-                id: 9, event_type: 'FL', type_label: 'Flood', hazard_code: 'H01', event_id: 1102345, name: 'Flood in Indonesia', description: null,
-                alert_level: 'Orange', severity: 'Magnitude 2.1', country: 'Indonesia', lat: -6.3, lon: 106.8, from_at: '2026-02-03T00:00:00Z', to_at: '2026-02-06T00:00:00Z',
-                is_current: false, report_url: 'https://www.gdacs.org/report.aspx?eventid=1102345&eventtype=FL',
-              }],
-            },
-            H05: { event_types: ['TC'], events: 0, highest: null, last: null, items: [] },
-          },
-        },
-        air: {
-          hazard_code: 'H10', enabled: true, configured: true, has_coordinates: true, read_at: '2026-11-17T03:00:00Z', station: 'US Embassy Jakarta South',
-          distance_km: 2.5, threshold: 55.4, ...range, days: 1001, unhealthy_days: 501, rating: 5, from: '2024-01-01', to: '2026-11-15', held_from: '2024-01-01',
-          worst: { value: 140.3, on: '2026-11-15' }, latest: { value: 61.2, on: '2026-11-15' }, error: null,
-        },
       } })
       return
     }
@@ -973,7 +1006,7 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
     if (name === 'monitoring/overview') {
       await route.fulfill({
         json: {
-          cards: { locations: 2, assessed: 1, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 0, high_residual: 0, stuck_approvals: 0 },
+          cards: { locations: 2, assessed: 1, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 0, high_residual: 0, stuck_approvals: 0, waiting_submission: 0, escalated: 0, overdue: 1, due_30: 0, due_90: 1, due_31_60: 0, due_61_90: 1 },
           by_level: [{ level: 'Low', locations: 0 }, { level: 'Medium', locations: 1 }, { level: 'High', locations: 0 }, { level: 'none', locations: 1 }],
           approved_per_month: Array.from({ length: 12 }, (_, index) => ({
             month: `${index < 2 ? 2025 : 2026}-${String(((index + 10) % 12) + 1).padStart(2, '0')}`,
@@ -988,7 +1021,7 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
         { ...locations[0], renewal_status: 'draft', can_generate: false },
         { ...renewable(branch), renewal_status: 'not_started', can_generate: !problem, window_problem: problem },
       ]
-      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, later: 0 }, contributor_levels: ['D-2'], window: log.renewals?.window ?? null }) })
+      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, due_31_60: 0, due_61_90: 0, later: 0 }, contributor_levels: ['D-2'], window: log.renewals?.window ?? null }) })
     } else if (name === 'renewals/contributors') {
       await route.fulfill({ json: { levels: ['D-2'], items: [{ id: 7, display_name: 'Sari Dewi', email: 'sari.dewi@example.co.id', job_title: null, division: null, directorate: 'FIN', org_level: 'D-2' }, { id: 8, display_name: 'Dede Kurnia', email: 'dede@example.co.id', job_title: null, division: null, directorate: 'OPS', org_level: 'D-2' }] } })
     } else if (name === 'renewals/generate') {
@@ -1006,7 +1039,7 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
     } else if (name === 'monitoring/register') {
       const state = url.searchParams.get('state')
       // Griya's open RA was returned for changes and accepted: In revision.
-      const rows = state === 'none' ? [locations[1]] : ['approved', 'returned', 'in_revision'].includes(state ?? '') ? [locations[0]] : state ? [] : locations
+      const rows = state === 'none' ? [locations[1]] : ['approved', 'draft', 'returned', 'in_revision'].includes(state ?? '') ? [locations[0]] : state ? [] : locations
       await route.fulfill({ json: paged(rows) })
     } else if (name === 'monitoring/regions') {
       await route.fulfill({ json: { items: branch ? ['Jabodetabek', 'Region Jabar'] : [] } })
@@ -1019,22 +1052,33 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
       // `q=own`: an RA the signed-in BCM user made, which they may only remind (as SCCA's).
       const own = name === 'approvals/board' && url.searchParams.get('q') === 'own'
       const rows = own ? waiting.map((row) => ({ ...row, assessor: 'Test User', can_act: false })) : waiting
-      await route.fulfill({ json: paged(step && step !== roles[2] ? [] : rows) })
+      const reason = url.searchParams.get('reason')
+      await route.fulfill({ json: paged((step && step !== roles[2]) || (reason && reason !== 'new_building') ? [] : rows) })
     } else if (name === 'approvals/inbox') {
       await route.fulfill({ json: paged([waitingRow(branch, roles[1]!, 1, 2)]) })
     } else if (name === 'approvals/upcoming') {
-      await route.fulfill({ json: paged(waiting) })
+      // As SCCA's Coming up: my later step and how many steps sign before it.
+      // Waiting at the second step; mine is the third, the next one.
+      const steps = SIGNOFF_STEPS[branch ? 'branch' : 'head_office']
+      const short = (code: string) => steps.find((row) => row.code === code)
+      const row = waitingRow(branch, roles[1]!, 2, 6)
+      await route.fulfill({ json: paged([{ ...row, step_short: short(roles[1]!)?.title ?? null, my_step: roles[2], my_step_title: short(roles[2]!)?.label ?? null, my_step_short: short(roles[2]!)?.title ?? null, steps_before_mine: 1 }]) })
     } else if (name === 'approvals/history') {
+      const ref = (status: string, role: string | null) => ({ ...workflowRef(branch, status, role), reason: 'new_building', location: locations[0]!.location })
       const rows = [
-        { action: 'approved', role: roles[0], comment: 'Checked with the floor wardens.', at: '2026-10-14T03:00:00Z', assessment: { ...workflowRef(branch, 'in_signoff', roles[1]!), location: locations[0]!.location } },
-        { action: 'submitted', role: null, comment: null, at: '2026-10-08T03:00:00Z', assessment: { ...workflowRef(branch, 'in_signoff', roles[1]!), location: locations[0]!.location } },
+        { action: 'approved', kind: 'approved', decision: 'Approved', by: null, note: 'Checked with the floor wardens.', role: roles[0], comment: 'Checked with the floor wardens.', at: '2026-10-14T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
+        { action: 'submitted', kind: 'submitted', decision: 'Submitted', by: null, note: null, role: null, comment: null, at: '2026-10-08T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
         // BCM approved a step for me (on my behalf).
-        { action: 'approved', on_behalf: true, for_user: 'Test User', user: 'Dewi Lestari', role: roles[0], comment: 'Approved by email on 12 Oct.', at: '2026-10-06T03:00:00Z', assessment: { ...workflowRef(branch, 'approved', null), location: locations[0]!.location } },
+        { action: 'approved', kind: 'approved_on_behalf', decision: 'Approved on my behalf', by: 'Dewi Lestari', note: 'Approved by email on 12 Oct.', on_behalf: true, for_user: 'Test User', user: 'Dewi Lestari', role: roles[0], comment: 'Approved by email on 12 Oct.', at: '2026-10-06T03:00:00Z', assessment: ref('approved', null) },
       ]
-      const action = url.searchParams.get('action')
-      const filtered = action === 'on_behalf'
-        ? rows.filter((row) => row.on_behalf)
-        : rows.filter((row) => !action || (row.action === action && !row.on_behalf))
+      const decision = url.searchParams.get('decision')
+      const historyStep = url.searchParams.get('step')
+      const level = url.searchParams.get('level')
+      const reason = url.searchParams.get('reason')
+      const filtered = rows.filter((row) => (!decision || row.kind === decision)
+        && (!historyStep || row.role === historyStep)
+        && (!level || row.assessment.highest_residual_level === level)
+        && (!reason || row.assessment.reason === reason))
       await route.fulfill({ json: paged(filtered) })
     } else {
       await route.fulfill({ status: 404, json: { error: 'not_found' } })
