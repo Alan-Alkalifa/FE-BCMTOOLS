@@ -259,7 +259,7 @@ const sections = computed<OverviewSection[]>(() => {
       title: 'Draft',
       cols: 'sm:grid-cols-3',
       cards: [
-        { key: 'need_revision', label: 'Need revision', hint: 'Rejected by an approver; not accepted yet', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
+        { key: 'need_revision', label: 'Need revision', hint: 'Rejected by an approver; no change saved since', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
         { key: 'in_revision', label: 'In revision', hint: 'Rejected by an approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: register('in_revision'), tone: 'warning' },
         { key: 'waiting_submission', label: 'Waiting for submission', hint: 'Draft RAs not submitted yet', icon: 'i-lucide-file-pen', value: value?.waiting_submission ?? value?.drafts, to: register('waiting_submission'), tone: 'neutral' },
       ],

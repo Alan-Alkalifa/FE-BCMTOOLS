@@ -1839,7 +1839,6 @@ export const raApi = {
   createWithBuilding: (body: RaNewBuildingAssessmentCreate) =>
     $fetch<RaAssessment>(`${BASE}/new-building`, { method: 'POST', body }),
   /** A draft on an older configuration version moves to the active one, as SCCA's. */
-  acceptRevision: (id: number) => $fetch<RaAssessment>(`/api/ra/assessments/${id}/accept-revision`, { method: 'POST' }),
   moveVersion: (id: number) => $fetch<RaAssessment & { cleared: string[] }>(`/api/ra/assessments/${id}/move-version`, { method: 'POST' }),
   update: (id: number, body: RaAssessmentUpdate) =>
     $fetch<RaAssessment>(`${BASE}/${id}`, { method: 'PUT', body }),
