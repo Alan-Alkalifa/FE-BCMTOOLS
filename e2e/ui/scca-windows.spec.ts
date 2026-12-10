@@ -235,8 +235,10 @@ test('BCM Admin grants, lists and revokes window exceptions', async ({ page }) =
     }
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
+  // The old menu's address opens the BCM Control Center's Window exceptions tab.
   await page.goto('/scca/window-exceptions')
   await expect(page.getByRole('cell', { name: 'Core Banking CBS' })).toBeVisible({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/scca\/control-center\?tab=exceptions/)
   await expect(page.getByText('Audit finding: review now')).toBeVisible()
 
   await page.getByRole('button', { name: 'Grant exception' }).click()
@@ -255,9 +257,14 @@ test('BCM Admin grants, lists and revokes window exceptions', async ({ page }) =
 
   await page.getByRole('button', { name: 'Actions for Core Banking' }).click()
   await page.getByRole('menuitem', { name: 'Revoke' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Revoke exception' }).click()
+  const revoke = page.getByRole('dialog')
+  await revoke.getByRole('button', { name: 'Revoke exception' }).click()
+  await expect(revoke.getByText('Say why it ends now.')).toBeVisible()
+  await revoke.getByLabel('Why it ends now').fill('Project cancelled')
+  await revoke.getByRole('button', { name: 'Revoke exception' }).click()
   await expect(page.getByText('Exception revoked', { exact: true })).toBeVisible()
-  expect(calls.some((call) => call.method === 'DELETE' && call.path === '/api/scca/window-exceptions/1')).toBe(true)
+  const deleted = calls.find((call) => call.method === 'DELETE' && call.path === '/api/scca/window-exceptions/1')!
+  expect(deleted.body).toEqual({ note: 'Project cancelled' })
 })
 
 test('Manage says which windows are closed and marks the drafts they locked', async ({ page }) => {

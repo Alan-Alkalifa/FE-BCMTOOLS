@@ -204,7 +204,7 @@ test('Approval: my inbox, coming up and my history', async ({ page }) => {
 
 test('the BCM board nudges, reassigns and approves on behalf', async ({ page }) => {
   const { calls } = await mockScca(page)
-  await page.goto('/scca/approval?tab=board')
+  await page.goto('/scca/control-center?tab=board')
   const board = page.getByRole('table')
   await expect(board.getByText('Bima Reviewer')).toBeVisible({ timeout: 60_000 })
   await expect(board.getByText('Your own SCCA: reminders only')).toBeVisible()
@@ -243,9 +243,22 @@ test('the BCM board nudges, reassigns and approves on behalf', async ({ page }) 
 test('the BCM board is hidden without its permission', async ({ page }) => {
   await mockScca(page)
   await signIn(page, { permissions: ALL_PERMISSIONS.filter((code) => code !== 'scca.approval.manage') })
-  await page.goto('/scca/approval?tab=board')
+  await page.goto('/scca/control-center?tab=board')
+  await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('tab', { name: 'BCM board' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('the BCM board moved to the BCM Control Center: Approval has no board, old links land there', async ({ page }) => {
+  await mockScca(page)
+  await page.goto('/scca/approval')
   await expect(page.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('tab', { name: 'BCM board' })).toHaveCount(0)
+  await page.goto('/scca/approval?tab=board&level=escalated')
+  await expect(page).toHaveURL(/\/scca\/control-center\?.*tab=board/)
+  await expect(page).toHaveURL(/level=escalated/)
+  await expect(page.getByRole('tab', { name: 'BCM board' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('table').getByText('Bima Reviewer')).toBeVisible()
 })
 
 // --- server pagination ------------------------------------------------------------------------
@@ -387,7 +400,7 @@ test('Generate annual review does not need a contributor', async ({ page }) => {
 
 test('the BCM board sends a reminder to the selected SCCAs and says what was skipped', async ({ page }) => {
   const { calls } = await mockScca(page)
-  await page.goto('/scca/approval?tab=board')
+  await page.goto('/scca/control-center?tab=board')
   const board = page.getByRole('table')
   await expect(board.getByText('Bima Reviewer')).toBeVisible({ timeout: 60_000 })
   await expect(board.getByRole('columnheader', { name: 'Escalated on' })).toBeVisible()
