@@ -570,7 +570,7 @@ const TONE = {
   warning: { box: 'border-warning/40 bg-warning/5', text: 'text-warning' },
 } as const
 
-const READ_ONLY = new Set(['category', 'within_suggested_mtd', 'daat_hours', 'daat_warnings', 'rpo_code', 'id', 'seq'])
+const READ_ONLY = new Set(['category', 'within_suggested_mtd', 'daat_hours', 'daat_warnings', 'rpo_code', 'id', 'seq', 'lookup'])
 
 function clean(value: unknown): unknown {
   if (value === undefined) return null
@@ -2699,6 +2699,7 @@ const people = [
         :preview="preview"
         :disabled="!editable"
         :personnel-total="totalStaff || null"
+        :assessment-id="saved?.id"
         @open="openInForm"
       >
         <template #notes="{ part: shown }">
@@ -2837,6 +2838,7 @@ const people = [
             :preview="preview?.functions[selected] ?? null"
             :disabled="!editable"
             :personnel-total="totalStaff || null"
+            :assessment-id="saved?.id"
             @update:hint="guidanceHint = $event"
             @toggle-reference="toggleReference"
             @quiet-hint="quietHint"

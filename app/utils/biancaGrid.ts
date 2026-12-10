@@ -199,6 +199,9 @@ export function part1Done(fn: BiancaFunction, periods: number) {
 /** Why the cell can't be filled: a formula column, the function's lock or the row's own rule. */
 export function cellLock(column: GridColumn, ctx: GridContext, part: BiancaPart): string | null {
   if (column.kind === 'readonly' || !column.set) return 'Worked out, as in the workbook'
+  if (column.key === 'name' && ctx.fn.lookup_master_id) {
+    return 'Looked up from Master business function: its name stays. Open the function in the form to type a name instead.'
+  }
   if (column.key !== 'name') {
     if (!named(ctx.fn)) return 'Type the function\'s name first (Part 1, column C)'
     if (part !== 'p1' && !part1Done(ctx.fn, ctx.lookups.periods.length)) return 'Fill in Part 1 of this function first'
