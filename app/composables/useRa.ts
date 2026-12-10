@@ -1589,6 +1589,52 @@ export function useRaPastDisasters(locationId: MaybeRefOrGetter<number>, years: 
   })
 }
 
+/** One column of a source's table in the Historical card. A link column's address is the row's
+ *  `<key>_url`; a month is `2021-03`. */
+export interface RaPastColumn {
+  key: string
+  label: string
+  type: 'text' | 'month' | 'datetime' | 'number' | 'link'
+}
+
+export type RaPastRow = Record<string, string | number | null>
+
+/** What one source recorded for the hazard around the building, one row per month (BCM Sites:
+ *  one per event). A source switched off or not linked to the hazard has no entry. */
+export interface RaPastSource {
+  key: 'dibi' | 'sites' | 'gdacs' | 'firms' | 'weather' | 'who' | 'openaq' | 'mediacloud' | 'gdelt'
+  name: string
+  read_at: string | null
+  error: string | null
+  total: number
+  columns: RaPastColumn[]
+  rows: RaPastRow[]
+}
+
+export interface RaPastRecords {
+  from_year: number
+  to_year: number
+  sources: RaPastSource[]
+}
+
+function pastRecordsQuery(years: { from: number | null, to: number | null }, code: string) {
+  return { code, from: years.from ?? undefined, to: years.to ?? undefined }
+}
+
+/** The Historical card's sections: one per source, over the review years. */
+export function useRaPastRecords(locationId: MaybeRefOrGetter<number>, code: MaybeRefOrGetter<string>, years: MaybeRefOrGetter<{ from: number | null, to: number | null }>) {
+  return useFetch<RaPastRecords>(() => `/api/ra/locations/${toValue(locationId)}/past-disasters/records`, {
+    key: computed(() => `ra-past-records-${toValue(locationId)}-${toValue(code)}-${toValue(years).from ?? ''}-${toValue(years).to ?? ''}`),
+    query: computed(() => pastRecordsQuery(toValue(years), toValue(code))),
+  })
+}
+
+/** The same records as one Excel file, a sheet per source; throws when the server refuses. */
+export function downloadRaPastRecords(locationId: number, code: string, years: { from: number | null, to: number | null }) {
+  const query = new URLSearchParams(Object.entries(pastRecordsQuery(years, code)).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]))
+  return downloadNamed(`/api/ra/locations/${locationId}/past-disasters/records/export?${query}`, `${code} past occurrences.xlsx`)
+}
+
 export function useRaHazardTypes() {
   return useFetch<RaHazardTypes>('/api/ra/hazard-types', { key: 'ra-hazard-types' })
 }
@@ -1857,6 +1903,8 @@ export interface RaAssessmentRef {
 }
 
 export type RaRenewalBucket = 'overdue' | 'due_30' | 'due_90' | 'later'
+/** The renewal cards' split, as BIA's: 0–30, 31–60 and 61–90 days (`due_90` is 31–90). */
+export type RaRenewalBand = 'overdue' | 'due_30' | 'due_31_60' | 'due_61_90' | 'later'
 
 /** A location with its current RA (`approved`) and the RA being worked on (`open`). */
 export interface RaMonitorLocation {
@@ -1867,6 +1915,8 @@ export interface RaMonitorLocation {
   renewal_date: string | null
   days_left: number | null
   bucket: RaRenewalBucket | null
+  /** BIA's split of the renewal buckets; missing from an older API. */
+  renewal_band?: RaRenewalBand | null
   /** Who made the RA shown (the current one, else the open one), as SCCA's Assessor. */
   assessor: string | null
   /** That RA's LICOM. */
@@ -1917,7 +1967,16 @@ export interface RaSignoffWaiting extends RaAssessmentRef {
   reminders_sent: number
   escalated_at: string | null
   level: 'ok' | 'reminder' | 'escalated'
+  /** Coming up only, as SCCA's: my first later step and how many steps sign before it (the
+   *  waiting one included; 1 when mine is next). */
+  my_step?: string
+  my_step_title?: string | null
+  my_step_short?: string | null
+  steps_before_mine?: number
 }
+
+/** My history's Decision, in SCCA's words: the user's view of each event. */
+export type RaHistoryKind = 'approved' | 'rejected' | 'approved_on_behalf' | 'reassigned' | 'submitted' | 'signer_changed' | 'accepted'
 
 export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role'> {
   role: string | null
@@ -1925,6 +1984,12 @@ export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role'> {
   role_title?: string | null
   /** Its short name ("LIC"), as the tables show the step. */
   role_short?: string | null
+  /** The user's view of the event, and in words ("Approved on my behalf"). */
+  kind?: RaHistoryKind
+  decision?: string
+  /** Who acted, when it wasn't the user (BCM). */
+  by?: string | null
+  note?: string | null
   assessment: RaAssessmentRef & { location: RaLocationRef }
 }
 
@@ -1936,7 +2001,7 @@ export interface RaMonitoringFilters {
   q?: string
   region?: string
   level?: RaLevel | 'none'
-  state?: 'approved' | 'draft' | 'need_revision' | 'in_revision' | 'returned' | 'in_signoff' | 'none'
+  state?: 'approved' | 'draft' | 'waiting_submission' | 'need_revision' | 'in_revision' | 'returned' | 'in_signoff' | 'escalated' | 'none'
   /** The reason of the building's current RA or the one being worked on. */
   reason?: RaReason
   // Date range filters (assessment date)
@@ -1956,7 +2021,7 @@ export interface RaOverview {
     assessed: number
     not_assessed: number
     drafts: number
-    /** Drafts a signer returned that their assessor hasn't accepted yet. */
+    /** Drafts an approver rejected that their assessor hasn't accepted yet. */
     need_revision: number
     /** Returned drafts their assessor accepted, being changed. */
     in_revision: number
@@ -1967,6 +2032,15 @@ export interface RaOverview {
     due_in_90_days: number
     high_residual: number
     stuck_approvals: number
+    /** SCCA's grouped cards: drafts never returned, stuck approvals, and the renewal buckets.
+     *  Missing from an older API. */
+    waiting_submission?: number
+    escalated?: number
+    overdue?: number
+    due_30?: number
+    due_90?: number
+    due_31_60?: number
+    due_61_90?: number
   }
   by_level: { level: RaLevel | 'none', locations: number }[]
   approved_per_month: { month: string, assessments: number }[]
@@ -2100,13 +2174,29 @@ export function useRaUpcoming(query: Paged<{ kind: RaKind }>) {
   return useRaList<RaSignoffWaiting>('/api/ra/approvals/upcoming', query)
 }
 
-export function useRaHistory(query: Paged<{ kind: RaKind, action?: RaHistoryAction, q?: string }>) {
+export interface RaHistoryQuery {
+  kind: RaKind
+  /** The older filter. */
+  action?: RaHistoryAction
+  decision?: Exclude<RaHistoryKind, 'signer_changed' | 'accepted'>
+  step?: string
+  /** The RA's highest residual; `none` when not rated. */
+  level?: string
+  reason?: string
+  q?: string
+  from?: string
+  to?: string
+}
+
+export function useRaHistory(query: Paged<RaHistoryQuery>) {
   return useRaList<RaHistoryRow>('/api/ra/approvals/history', query)
 }
 
 export interface RaBoardQuery {
   kind: RaKind
   step?: string
+  /** The RA's reason for assessment. */
+  reason?: string
   /** Waiting time: ok, reminder or escalated. */
   wait?: string
   /** The RA's highest residual. */

@@ -591,6 +591,89 @@ export const BOTTLENECKS = [
   },
 ]
 
+/** GET /api/scca/control-center/overview (BCM Control Center > Overview). */
+export const CONTROL_OVERVIEW = {
+  generated_at: '2026-12-10T07:05:00Z',
+  today: '2026-12-10',
+  kpis: {
+    drafts: 38, waiting_submission: 15, need_revision: 11, in_revision: 12, in_approval: 23, escalated: 4,
+    overdue: 7, overdue_no_draft: 5, due_30: 12, due_90: 19, active: 214, active_exceptions: 6, expiring_exceptions: 2,
+  },
+  windows: {
+    off: false,
+    reasons: [
+      { code: 'annual_review', label: 'Annual review', open: null, next: null },
+      { code: 'new_application', label: 'New application', open: null, next: { id: 2, key: 'k2', name: 'New apps Q1', reasons: ['new_application'], starts_on: '2027-01-05', ends_on: '2027-02-27', grace_days: 0, grace_ends_on: '2027-02-27', reminder_days: [], due_by: null } },
+    ],
+    campaign: {
+      reason: 'annual_review',
+      label: 'Annual review',
+      window: { id: 1, key: 'k1', name: 'Dec 2026', reasons: ['annual_review'], starts_on: '2026-12-01', ends_on: '2026-12-31', grace_days: 5, grace_ends_on: '2027-01-05', reminder_days: [30, 14, 3], due_by: null },
+      phase: 'open',
+      days_left: 21,
+      cut_off: '2026-12-31',
+      in_scope: 50, not_started: 14, draft: 11, in_approval: 9, final: 16, started_percent: 72,
+      notices: [
+        { kind: 'open', days_before: 0, planned_on: '2026-12-01', state: 'sent', emails: 18, first_sent_at: '2026-12-01T01:00:00Z' },
+        { kind: 'reminder', days_before: 30, planned_on: '2026-12-01', state: 'skipped', emails: 0, first_sent_at: null },
+        { kind: 'reminder', days_before: 14, planned_on: '2026-12-17', state: 'scheduled', emails: 0, first_sent_at: null },
+        { kind: 'reminder', days_before: 3, planned_on: '2026-12-28', state: 'scheduled', emails: 0, first_sent_at: null },
+      ],
+      open_drafts: 11,
+    },
+  },
+  board: {
+    total: 2,
+    escalated: 1,
+    steps: [
+      { step: 'it_support_pic', step_title: 'Assessment by IT Support PIC', waiting: 1, oldest_working_days: 3, escalated: 0 },
+      { step: 'bcm_reviewer', step_title: 'Reviewed by BCM Reviewer', waiting: 1, oldest_working_days: 8, escalated: 1 },
+    ],
+    longest: BOTTLENECKS,
+  },
+  exceptions: {
+    active: 6,
+    expiring: 1,
+    unused: 1,
+    granted_this_month: 4,
+    expiring_items: [{
+      id: 7, reason: 'system_change', application_id: 9, application_code: 'TRS', application_name: 'Treasury',
+      ends_on: '2026-12-13', note: 'Urgent fix', granted_by: 'Rina', granted_at: '2026-12-02T03:00:00Z',
+      updated_by: null, updated_at: null, revoked_by: null, revoked_at: null, active: true,
+      state: 'expiring', days_left: 3, sccas: [],
+    }],
+  },
+  renewals: {
+    buckets: [
+      { bucket: 'overdue', label: 'Overdue', total: 7, with_draft: 2, no_draft: 5 },
+      { bucket: 'due_30', label: 'Due in 30 days', total: 12, with_draft: 7, no_draft: 5 },
+      { bucket: 'due_90', label: 'Due in 31–90 days', total: 19, with_draft: 3, no_draft: 16 },
+    ],
+  },
+  config: {
+    active: { code: 'V4.3', name: 'V4.3', published_at: '2026-10-21T03:00:00Z', published_by: 'Budi Santoso', requested_by: 'Dewi Lestari' },
+    waiting: [{ id: 5, code: 'V4.4', name: 'V4.4', requested_by: 'Dewi Lestari', requested_at: '2026-12-04T03:00:00Z', working_days_waiting: 4 }],
+    drafts_on_older_versions: 3,
+  },
+  health: {
+    state: 'running',
+    last_run: { started_at: '2026-12-10T07:00:00Z', finished_at: '2026-12-10T07:00:04Z', skipped: null, error: null, result: { reminded: 10, escalated: 2, renewal_notices: 0, overdue_notices: 0, window_notices: 0 } },
+    last_completed_at: '2026-12-10T07:00:00Z',
+    sending_hours: { start: 8, end: 17 },
+    emails: { days: 7, sent: 214, retrying: 2, failed: 1 },
+    outbox_link: true,
+  },
+  attention: {
+    total: 4,
+    items: [
+      { kind: 'escalated', rank: 1, title: 'SCCA-2026-0001  ·  CC Omni Channel', detail: 'Reviewed by BCM Reviewer  ·  Bima Reviewer', age_days: 8, age_unit: 'working_days', assessment_id: 1, can_act: true },
+      { kind: 'exception_ending', rank: 2, title: 'TRS  ·  exception', detail: 'Ends 2026-12-13, no SCCA started', age_days: 3, age_unit: 'days_left', exception_id: 7, ends_on: '2026-12-13' },
+      { kind: 'overdue_renewal', rank: 4, title: 'OCTOM  ·  OCTO Merchant', detail: 'Overdue renewal, no draft, no exception', age_days: 34, age_unit: 'days_overdue', application_id: 11, application_key: 'OCTOM' },
+      { kind: 'emails_failed', rank: 6, title: 'SCCA emails', detail: '1 failed in the last 7 days', age_days: null, age_unit: null },
+    ],
+  },
+}
+
 export const STEP_AVERAGES = [
   'system_user_lead', 'it_support_pic', 'bcm_reviewer', 'enterprise_architecture', 'service_level_mgmt',
   'app_owner_d2', 'app_owner_d1', 'it_support_approval', 'bcm_acknowledgement',
@@ -663,7 +746,7 @@ export async function mockSccaWorkflow(page_: Page, rows: { inbox?: unknown[], u
   const calls: { method: string, url: string, search: string, body: unknown }[] = []
   const settings = { ...SCCA_SETTINGS }
   const board = BOTTLENECKS.map((row) => ({ ...row }))
-  await page_.route(/\/api\/(scca\/(monitoring|approvals)|admin\/settings\/scca)/, async (route) => {
+  await page_.route(/\/api\/(scca\/(monitoring|approvals|control-center)|admin\/settings\/scca)/, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     let body: unknown
@@ -675,6 +758,7 @@ export async function mockSccaWorkflow(page_: Page, rows: { inbox?: unknown[], u
     calls.push({ method: request.method(), url: url.pathname, search: url.search, body })
     const path = url.pathname
     if (path.endsWith('/monitoring/overview')) return route.fulfill({ json: OVERVIEW })
+    if (path.endsWith('/control-center/overview')) return route.fulfill({ json: CONTROL_OVERVIEW })
     if (path.endsWith('/monitoring/departments')) return route.fulfill({ json: { items: ['Branch', 'DBCC', 'Payments'] } })
     if (path.endsWith('/monitoring/org-values')) {
       return route.fulfill({ json: { categories: [{ code: 'Critical', label: 'Critical' }, { code: 'Very Important', label: 'Very Important' }, { code: 'Important', label: 'Important' }, { code: 'Necessary', label: 'Necessary' }, { code: 'Other', label: 'Other (not critical)' }], directorates: ['Consumer & Emerging Business Banking', 'Operations, Technology, Analytics & AI'], sub_directorates: ['Information Technology'], divisions: ['IT Application'], departments: ['Branch', 'DBCC', 'Payments'] } })

@@ -6,7 +6,8 @@ import type { RaRating, RaReportFormat } from '~/composables/useRa'
  * The print-friendly report of one RA, inside its section (Manage, Approval or Monitoring), as
  * SCCA's View report: the details, every hazard with its ratings, the Risk Summary, the sign-off
  * statement and the signers. Print uses the browser (the app's frame is hidden when printing);
- * the PDF and the filled Excel workbook download here once the RA is approved.
+ * the PDF and the filled Excel workbook download here once the RA is approved, and the sign-off
+ * history as an Excel sheet once there is one (as SCCA's, downloads are on the report only).
  */
 const props = defineProps<{ section: RaSection }>()
 
@@ -139,6 +140,16 @@ const downloadItems = computed<DropdownMenuItem[][]>(() => [
     ]"
   >
     <template #actions>
+      <UButton
+        v-if="assessment?.signoff_history.length"
+        :to="raSignoffHistoryUrl(assessment.id)"
+        external
+        download
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-file-spreadsheet"
+        label="Sign-off history (Excel)"
+      />
       <UDropdownMenu
         v-if="canDownload"
         :items="downloadItems"
