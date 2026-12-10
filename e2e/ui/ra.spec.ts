@@ -46,6 +46,8 @@ test('Manage lists the drafts and keeps its filters in the URL', async ({ page }
   expect(new URL((await request).url()).searchParams.get('mine')).toBe('1')
   // As SCCA's Manage: the count and Export to Excel with the same filters and sort.
   await expect(page.getByText('1 draft')).toBeVisible()
+  // SCCA's words: a draft back for changes was rejected by an approver.
+  await expect(page.getByText('The drafts being worked on, including those rejected by an approver.', { exact: false })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /^\/api\/ra\/assessments\/export\.xlsx\?kind=head_office&status=draft&mine=1/)
   // SCCA's columns, in SCCA's words.
   for (const header of ['Current RA ref. no.', 'Head Office ID', 'Assessment reason', 'Renews RA ref. no.', 'My role', 'Highest residual', 'Assessor', 'Renewal date', 'Next step']) {
@@ -70,11 +72,15 @@ test('Monitoring shows the portfolio, renewals, the register and waiting sign-of
   for (const card of ['Need revision: 0', 'In revision: 1', 'Waiting for submission: 0']) {
     await expect(draft.getByLabel(card)).toBeVisible()
   }
-  await expect(page.getByRole('region', { name: 'In approval', exact: true }).getByLabel('Escalated / stuck: 0')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'In approval', exact: true }).getByLabel('Escalated: 0')).toBeVisible()
   const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
   await expect(renewal.getByLabel('Overdue: 1')).toBeVisible()
   await expect(renewal.getByLabel('Due in 30 days: 0')).toBeVisible()
-  await expect(renewal.getByLabel('Due in 31–90 days: 0')).toBeVisible()
+  // As BIA's: Overdue, then 30, 60 and 90 days.
+  await expect(renewal.getByRole('link')).toHaveText([/^Overdue/, /^Due in 30 days/, /^Due in 60 days/, /^Due in 90 days/])
+  await expect(renewal.getByLabel('Due in 60 days: 0')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 90 days: 1')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 90 days: 1')).toHaveAttribute('href', /tab=renewals&bucket=due_61_90|bucket=due_61_90/)
   // Final has one card, the full row: no No final RA yet card.
   const final = page.getByRole('region', { name: 'Final', exact: true })
   await expect(final.getByRole('link')).toHaveCount(1)
@@ -90,8 +96,12 @@ test('Monitoring shows the portfolio, renewals, the register and waiting sign-of
 
   await page.getByRole('tab', { name: 'Renewals' }).click()
   await expect(page.getByText('Griya CIMB Niaga 2').first()).toBeVisible()
+  // The Renewals cards, as BIA's: Overdue, Due in 30, 60 and 90 days.
+  for (const card of ['Overdue: 1', 'Due in 30 days: 1', 'Due in 60 days: 0', 'Due in 90 days: 0']) {
+    await expect(page.getByLabel(card).filter({ visible: true })).toBeVisible()
+  }
   await expect(page.getByRole('table').filter({ visible: true }).getByText('Rina Kartika')).toBeVisible()
-  await expect(page.getByText('Overdue', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('table').filter({ visible: true }).getByText('Overdue', { exact: true }).first()).toBeVisible()
 
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/ra/monitoring/renewals.xlsx?kind=head_office&state=approved')
 
@@ -246,9 +256,9 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   const inbox = page.getByRole('table').first()
   await expect(inbox.getByRole('link', { name: 'Griya CIMB Niaga 2' })).toHaveAttribute('href', '/ra/approval/1')
   await expect(inbox.getByText('2 working days')).toBeVisible()
-  // SCCA's inbox columns.
+  // SCCA's inbox columns, each named by the column alone (the sort state is on the header).
   for (const header of ['RA ref. no.', 'Highest residual', 'My step', 'Submitted date', 'Submitted by', 'Status', 'Assess days', 'Reminders sent']) {
-    await expect(inbox.getByRole('columnheader', { name: `Sort by ${header}`, exact: true })).toBeVisible()
+    await expect(inbox.getByRole('columnheader', { name: header, exact: true })).toBeVisible()
   }
   // As SCCA's header: Longest-waiting first next to Export, no help line.
   await expect(page.getByText('Longest-waiting first')).toBeVisible()
@@ -297,7 +307,7 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   await expect(board.getByText('New building')).toHaveCount(0)
   await expect(board.getByText('Reminder due')).toBeVisible()
   for (const header of ['RA ref. no.', 'Highest residual', 'Current approval step', 'Approver', 'Status', 'Assess since', 'Assess days', 'Reminders sent', 'Escalated on']) {
-    await expect(board.getByRole('columnheader', { name: `Sort by ${header}`, exact: true })).toBeVisible()
+    await expect(board.getByRole('columnheader', { name: header, exact: true })).toBeVisible()
   }
   // Like SCCA's board: send the signer a reminder now.
   await page.getByRole('button', { name: /^Act on/ }).click()
@@ -338,7 +348,7 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   expect(String(body)).toContain('Approved by email on 12 Oct 2026')
   expect(String(body)).toContain('filename="approval.pdf"')
 
-  await page.getByLabel('Step', { exact: true }).click()
+  await page.getByRole('search').filter({ visible: true }).getByLabel('Step', { exact: true }).click()
   await page.getByRole('option', { name: 'LIC', exact: true }).click()
   await expect(page.getByText('Nothing in approval matches these filters.')).toBeVisible()
 })
@@ -349,7 +359,7 @@ test('Approval exports each tab to Excel and the BCM board filters and reminds i
   await expect(page.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', '/api/ra/approvals/inbox.xlsx?kind=head_office')
   // The numeric columns are right-aligned in header and cells.
-  const days = page.getByRole('table').first().getByRole('columnheader', { name: 'Sort by Assess days', exact: true })
+  const days = page.getByRole('table').first().getByRole('columnheader', { name: 'Assess days', exact: true })
   await expect(days).toHaveClass(/text-end/)
   // Sorting marks the header (aria-sort), and the export follows the sort, as SCCA's.
   await expect(days).not.toHaveAttribute('aria-sort')
@@ -371,7 +381,7 @@ test('Approval exports each tab to Excel and the BCM board filters and reminds i
   await expect(bar.getByRole('button', { name: 'From' })).toBeVisible()
   await expect(bar.getByRole('button', { name: 'To', exact: true })).toBeVisible()
   // The Step filter lists the short names, not the long titles.
-  await page.getByLabel('Step', { exact: true }).click()
+  await bar.getByLabel('Step', { exact: true }).click()
   await expect(page.getByRole('option', { name: 'LIC', exact: true })).toBeVisible()
   await expect(page.getByRole('option', { name: /Location Incident Coordinator/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -385,7 +395,7 @@ test('Approval exports each tab to Excel and the BCM board filters and reminds i
   await bar.getByRole('button', { name: 'Clear filters' }).click()
   await expect(page).not.toHaveURL(/wait=/)
   // The board's Reason for assessment filter, as SCCA's; the export follows it.
-  await page.getByLabel('Reason for assessment').click()
+  await bar.getByLabel('Reason for assessment').click()
   await page.getByRole('option', { name: 'Annual review' }).click()
   await expect(page).toHaveURL(/reason=annual_review/)
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', /reason=annual_review/)
@@ -1312,20 +1322,20 @@ test('Monitoring splits returned RAs into Need revision and In revision', async 
   await mockRa(page)
   await page.goto('/ra/monitoring')
   const need = page.getByRole('link', { name: /Need revision/ }).first()
-  await expect(need).toContainText('Returned, not accepted yet', { timeout: 60_000 })
+  await expect(need).toContainText('Rejected by an approver; not accepted yet', { timeout: 60_000 })
   await expect(need).toContainText('0')
   const card = page.getByRole('link', { name: /In revision/ }).first()
-  await expect(card).toContainText('Accepted, being changed')
+  await expect(card).toContainText('Rejected by an approver; revision in progress')
   await expect(card).toContainText('1')
   await card.click()
   await expect(page).toHaveURL(/tab=register/)
   await expect(page).toHaveURL(/state=in_revision/)
   const row = page.getByRole('table').getByRole('row', { name: /Griya CIMB Niaga 2/ })
   await expect(row.getByRole('link', { name: /: In revision$/ })).toBeVisible()
-  // Both are in the State filter.
-  await page.getByLabel('State', { exact: true }).click()
-  await expect(page.getByRole('option', { name: 'Need revision' })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'In revision' })).toBeVisible()
+  // Both are in the Status filter, under Draft.
+  await page.getByLabel('Status', { exact: true }).click()
+  await expect(page.getByRole('option', { name: 'Draft: Need revision' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Draft: In revision' })).toBeVisible()
 })
 
 test('picking the LICOM from the users makes them the Reviewed by signer', async ({ page }) => {
@@ -1648,14 +1658,14 @@ test('submitting, approving and returning an assessment', async ({ page }) => {
   await expect(page).toHaveURL(/\/ra\/manage\/1\?tab=signoff$/)
   // Need revision: locked until the assessor accepts the return.
   const banner = page.getByTestId('revision-banner')
-  await expect(banner).toContainText('Need revision: returned by Test User')
+  await expect(banner).toContainText('Need revision: rejected by Test User')
   await expect(banner).toContainText('Floor wardens are out of date.')
   await expect(banner).toContainText('Accept the revision to make changes.')
   await expect(page.getByRole('button', { name: 'Submit for approval' })).toHaveCount(0)
   await banner.getByRole('button', { name: 'Accept revision' }).click()
   await expect(page.getByText('Revision accepted').first()).toBeVisible()
   expect(log.signoff.at(-1)).toEqual(['accept-revision', null])
-  await expect(banner).toContainText('In revision: returned by Test User')
+  await expect(banner).toContainText('In revision: rejected by Test User')
   await expect(banner).toContainText('Accepted by Test User')
   await expect(page.getByText('Accepted the revision').first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Submit for approval' })).toBeEnabled()
@@ -1882,6 +1892,6 @@ test('every column of the RA tables sorts on the server, as SCCA\'s', async ({ p
   await page.goto('/ra/approval')
   const inbox = page.getByRole('table').first()
   const waiting = page.waitForRequest((r) => r.url().includes('/api/ra/approvals/inbox') && r.url().includes('sort=working_days_waiting'))
-  await inbox.getByRole('button', { name: 'Sort by Assess days', exact: true }).click()
+  await inbox.getByRole('button', { name: 'Assess days', exact: true }).click()
   expect(new URL((await waiting).url()).searchParams.get('dir')).toBe('desc')
 })

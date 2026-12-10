@@ -101,12 +101,13 @@ function stepLabel(role: string | null, short?: string | null) {
   return role ? (short || raStepShort(role, ra.value.signoffRoles)) : '—'
 }
 
-/** A sortable column, as SCCA's: its id is its sort key, and only the sorted one is marked
- *  `enableSorting`, so only its header gets `aria-sort`. The width applies to the header and the
- *  cells so the columns line up. */
+/** A sortable column, as SCCA's: its accessor (and so its id) is its sort key, and only the
+ *  sorted one is marked `enableSorting`, so only its header gets `aria-sort` (the table can mark
+ *  only a column with an accessor). The width applies to the header and the cells so the columns
+ *  line up. */
 function column<T>(key: string, label: string, cls = '', align?: 'center' | 'end'): TableColumn<T> {
   const value = align ? `${cls} text-${align}` : cls
-  return { id: key, header: sortable(label, key, align === 'end'), enableSorting: isSorted(key), meta: { class: { th: value, td: value } } }
+  return { accessorKey: key, header: sortable(label, key, align === 'end'), enableSorting: isSorted(key), meta: { class: { th: value, td: value } } }
 }
 
 // Computed lists: the sorted column changes with the URL.

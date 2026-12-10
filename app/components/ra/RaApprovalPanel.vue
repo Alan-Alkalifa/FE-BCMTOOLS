@@ -111,7 +111,7 @@ async function run(action: () => Promise<RaAssessment>, success: (saved: RaAsses
 async function submit() {
   const ok = await confirm({
     title: 'Submit for approval?',
-    description: 'The RA is locked while the signers approve it in order. To change it, a signer or BCM must return it to draft.',
+    description: 'The RA is locked while the signers approve it in order. To change it, an approver or BCM must reject it back to draft.',
     confirmLabel: 'Submit for approval',
   })
   if (!ok) return
@@ -189,7 +189,7 @@ const EVENTS: Record<EventKind, { label: string, icon: string, tone: string }> =
   approved: { label: 'Approved', icon: 'i-lucide-circle-check', tone: 'bg-success/10 text-success ring-success/25' },
   approved_on_behalf: { label: 'Approved on behalf', icon: 'i-lucide-user-check', tone: 'bg-success/10 text-success ring-success/25' },
   finalised: { label: 'Final: all steps approved', icon: 'i-lucide-badge-check', tone: 'bg-success/10 text-success ring-success/25' },
-  returned: { label: 'Returned for changes', icon: 'i-lucide-undo-2', tone: 'bg-error/10 text-error ring-error/25' },
+  returned: { label: 'Rejected', icon: 'i-lucide-circle-x', tone: 'bg-error/10 text-error ring-error/25' },
   accepted: { label: 'Accepted the revision', icon: 'i-lucide-check', tone: 'bg-info/10 text-info ring-info/25' },
   reassigned: { label: 'Step reassigned by BCM', icon: 'i-lucide-arrow-left-right', tone: 'bg-info/10 text-info ring-info/25' },
 }

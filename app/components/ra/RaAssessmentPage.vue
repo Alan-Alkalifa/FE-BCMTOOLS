@@ -415,7 +415,7 @@ async function moveVersion() {
           : `In approval: waiting for ${assessment.awaiting_signer?.name ?? 'the next signer'}`"
         :description="assessment.status === 'approved'
           ? undefined
-          : 'It can\'t be changed until a signer returns it for changes.'"
+          : 'It can\'t be changed until an approver rejects it back to draft.'"
       >
         <template #actions>
           <UButton

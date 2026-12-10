@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { parseDate, today as todayIn, type CalendarDate } from '@internationalized/date'
-import type { RaGenerateResult, RaMonitorLocation, RaMonitoringFilters, RaRenewalBucket, RaSignoffWaiting, RaStepAverage } from '~/composables/useRa'
+import type { RaGenerateResult, RaMonitorLocation, RaMonitoringFilters, RaRenewalBand, RaSignoffWaiting, RaStepAverage } from '~/composables/useRa'
 import RaHistoryDialog from '~/components/ra/RaHistoryDialog.vue'
 import RaGenerateDialog from '~/components/ra/RaGenerateDialog.vue'
 /**
@@ -194,10 +194,12 @@ function clearFilters() {
 // --- data ------------------------------------------------------------------------------------
 
 const overview = useRaOverview(filters)
-/** The renewal KPI card picked: the list shows only that bucket. */
-const bucket = computed<Exclude<RaRenewalBucket, 'later'> | undefined>(() => {
+/** The renewal KPI card picked: the list shows only that bucket (an older link's due_90 too). */
+type RenewalCard = Exclude<RaRenewalBand, 'later'> | 'due_90'
+const RENEWAL_CARDS: RenewalCard[] = ['overdue', 'due_30', 'due_31_60', 'due_61_90', 'due_90']
+const bucket = computed<RenewalCard | undefined>(() => {
   const value = text('bucket')
-  return value === 'overdue' || value === 'due_30' || value === 'due_90' ? value : undefined
+  return RENEWAL_CARDS.includes(value as RenewalCard) ? value as RenewalCard : undefined
 })
 const renewals = useRaRenewals(computed(() => ({
   ...filters.value,
@@ -209,7 +211,8 @@ const renewals = useRaRenewals(computed(() => ({
 const renewalCards = [
   { bucket: 'overdue' as const, label: 'Overdue', hint: 'Past the renewal date', icon: 'i-lucide-circle-alert', tone: 'error' as const },
   { bucket: 'due_30' as const, label: 'Due in 30 days', hint: 'Renewal date within 30 days', icon: 'i-lucide-calendar-clock', tone: 'warning' as const },
-  { bucket: 'due_90' as const, label: 'Due in 31–90 days', hint: 'Renewal date in 31 to 90 days', icon: 'i-lucide-calendar', tone: 'info' as const },
+  { bucket: 'due_31_60' as const, label: 'Due in 60 days', hint: 'Renewal date in 31 to 60 days', icon: 'i-lucide-calendar', tone: 'info' as const },
+  { bucket: 'due_61_90' as const, label: 'Due in 90 days', hint: 'Renewal date in 61 to 90 days', icon: 'i-lucide-calendar', tone: 'info' as const },
 ]
 const register = useRaRegister(computed(() => ({
   ...filters.value,
@@ -249,15 +252,15 @@ interface OverviewSection { key: string, title: string, cols: string, cards: Ove
 const sections = computed<OverviewSection[]>(() => {
   const value = overview.data.value?.cards
   const register = (state: string) => ({ tab: 'register', state, bucket: undefined })
-  const renewal = (key: Exclude<RaRenewalBucket, 'later'>) => ({ tab: 'renewals', bucket: key, state: undefined })
+  const renewal = (key: RenewalCard) => ({ tab: 'renewals', bucket: key, state: undefined })
   return [
     {
       key: 'draft',
       title: 'Draft',
       cols: 'sm:grid-cols-3',
       cards: [
-        { key: 'need_revision', label: 'Need revision', hint: 'Returned by a signer; not accepted yet', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
-        { key: 'in_revision', label: 'In revision', hint: 'Returned by a signer; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: register('in_revision'), tone: 'warning' },
+        { key: 'need_revision', label: 'Need revision', hint: 'Rejected by an approver; not accepted yet', icon: 'i-lucide-undo-2', value: value?.need_revision, to: register('need_revision'), tone: 'error' },
+        { key: 'in_revision', label: 'In revision', hint: 'Rejected by an approver; revision in progress', icon: 'i-lucide-pencil-line', value: value?.in_revision, to: register('in_revision'), tone: 'warning' },
         { key: 'waiting_submission', label: 'Waiting for submission', hint: 'Draft RAs not submitted yet', icon: 'i-lucide-file-pen', value: value?.waiting_submission ?? value?.drafts, to: register('waiting_submission'), tone: 'neutral' },
       ],
     },
@@ -267,7 +270,7 @@ const sections = computed<OverviewSection[]>(() => {
       cols: 'sm:grid-cols-2',
       cards: [
         { key: 'in_signoff', label: 'In approval', hint: 'All RAs waiting for their signers (incl. escalated)', icon: 'i-lucide-hourglass', value: value?.in_signoff, to: register('in_signoff'), tone: 'warning' },
-        { key: 'escalated', label: 'Escalated / stuck', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.escalated ?? value?.stuck_approvals, to: register('escalated'), tone: 'error' },
+        { key: 'escalated', label: 'Escalated', hint: 'Waiting past the escalation threshold', icon: 'i-lucide-siren', value: value?.escalated ?? value?.stuck_approvals, to: register('escalated'), tone: 'error' },
       ],
     },
     {
@@ -282,11 +285,13 @@ const sections = computed<OverviewSection[]>(() => {
     {
       key: 'renewal',
       title: 'In renewal',
-      cols: 'sm:grid-cols-3',
+      // As BIA's: Overdue, then 30, 60 and 90 days.
+      cols: 'sm:grid-cols-2 xl:grid-cols-4',
       cards: [
         { key: 'overdue', label: 'Overdue', hint: 'Final RA past its renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue ?? value?.overdue_renewals, to: renewal('overdue'), tone: 'error' },
         { key: 'due_30', label: 'Due in 30 days', hint: 'Renewal date within 0–30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30, to: renewal('due_30'), tone: 'warning' },
-        { key: 'due_90', label: 'Due in 31–90 days', hint: 'Renewal date in 31–90 days', icon: 'i-lucide-calendar', value: value?.due_90, to: renewal('due_90'), tone: 'neutral' },
+        { key: 'due_31_60', label: 'Due in 60 days', hint: 'Renewal date in 31–60 days', icon: 'i-lucide-calendar', value: value?.due_31_60, to: renewal('due_31_60'), tone: 'neutral' },
+        { key: 'due_61_90', label: 'Due in 90 days', hint: 'Renewal date in 61–90 days', icon: 'i-lucide-calendar', value: value?.due_61_90, to: renewal('due_61_90'), tone: 'neutral' },
       ],
     },
   ]
@@ -746,7 +751,7 @@ function record(id: number) {
       </template>
 
       <template #renewals>
-        <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
             v-for="card in renewalCards"
             :key="card.bucket"
@@ -885,9 +890,9 @@ function record(id: number) {
             </template>
             <template #days_left-cell="{ row }">
               <StatusBadge
-                v-if="row.original.bucket"
+                v-if="row.original.renewal_band ?? row.original.bucket"
                 :scale="raRenewalBucket"
-                :value="row.original.bucket"
+                :value="row.original.renewal_band ?? row.original.bucket"
                 size="sm"
               />
               <p class="mt-1 text-xs text-muted">

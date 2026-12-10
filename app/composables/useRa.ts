@@ -1903,6 +1903,8 @@ export interface RaAssessmentRef {
 }
 
 export type RaRenewalBucket = 'overdue' | 'due_30' | 'due_90' | 'later'
+/** The renewal cards' split, as BIA's: 0–30, 31–60 and 61–90 days (`due_90` is 31–90). */
+export type RaRenewalBand = 'overdue' | 'due_30' | 'due_31_60' | 'due_61_90' | 'later'
 
 /** A location with its current RA (`approved`) and the RA being worked on (`open`). */
 export interface RaMonitorLocation {
@@ -1913,6 +1915,8 @@ export interface RaMonitorLocation {
   renewal_date: string | null
   days_left: number | null
   bucket: RaRenewalBucket | null
+  /** BIA's split of the renewal buckets; missing from an older API. */
+  renewal_band?: RaRenewalBand | null
   /** Who made the RA shown (the current one, else the open one), as SCCA's Assessor. */
   assessor: string | null
   /** That RA's LICOM. */
@@ -2017,7 +2021,7 @@ export interface RaOverview {
     assessed: number
     not_assessed: number
     drafts: number
-    /** Drafts a signer returned that their assessor hasn't accepted yet. */
+    /** Drafts an approver rejected that their assessor hasn't accepted yet. */
     need_revision: number
     /** Returned drafts their assessor accepted, being changed. */
     in_revision: number
@@ -2035,6 +2039,8 @@ export interface RaOverview {
     overdue?: number
     due_30?: number
     due_90?: number
+    due_31_60?: number
+    due_61_90?: number
   }
   by_level: { level: RaLevel | 'none', locations: number }[]
   approved_per_month: { month: string, assessments: number }[]

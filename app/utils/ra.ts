@@ -907,10 +907,13 @@ export function raWaiting(days: number) {
   return `${days} working ${days === 1 ? 'day' : 'days'}`
 }
 
-export const raRenewalBucket = defineStatusScale<'overdue' | 'due_30' | 'due_90' | 'later'>({
+export const raRenewalBucket = defineStatusScale<'overdue' | 'due_30' | 'due_90' | 'due_31_60' | 'due_61_90' | 'later'>({
   overdue: { label: 'Overdue', color: 'error', icon: 'i-lucide-circle-alert' },
   due_30: { label: 'Due in 30 days', color: 'warning', icon: 'i-lucide-calendar-clock' },
   due_90: { label: 'Due in 31–90 days', color: 'info', icon: 'i-lucide-calendar' },
+  // BIA's split of 31–90 days.
+  due_31_60: { label: 'Due in 60 days', color: 'info', icon: 'i-lucide-calendar' },
+  due_61_90: { label: 'Due in 90 days', color: 'info', icon: 'i-lucide-calendar' },
   later: { label: 'Not due yet', color: 'neutral', icon: 'i-lucide-calendar-check' },
 })
 

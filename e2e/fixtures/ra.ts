@@ -1006,7 +1006,7 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
     if (name === 'monitoring/overview') {
       await route.fulfill({
         json: {
-          cards: { locations: 2, assessed: 1, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 0, high_residual: 0, stuck_approvals: 0, waiting_submission: 0, escalated: 0, overdue: 1, due_30: 0, due_90: 0 },
+          cards: { locations: 2, assessed: 1, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 0, high_residual: 0, stuck_approvals: 0, waiting_submission: 0, escalated: 0, overdue: 1, due_30: 0, due_90: 1, due_31_60: 0, due_61_90: 1 },
           by_level: [{ level: 'Low', locations: 0 }, { level: 'Medium', locations: 1 }, { level: 'High', locations: 0 }, { level: 'none', locations: 1 }],
           approved_per_month: Array.from({ length: 12 }, (_, index) => ({
             month: `${index < 2 ? 2025 : 2026}-${String(((index + 10) % 12) + 1).padStart(2, '0')}`,
@@ -1021,7 +1021,7 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
         { ...locations[0], renewal_status: 'draft', can_generate: false },
         { ...renewable(branch), renewal_status: 'not_started', can_generate: !problem, window_problem: problem },
       ]
-      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, later: 0 }, contributor_levels: ['D-2'], window: log.renewals?.window ?? null }) })
+      await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, due_31_60: 0, due_61_90: 0, later: 0 }, contributor_levels: ['D-2'], window: log.renewals?.window ?? null }) })
     } else if (name === 'renewals/contributors') {
       await route.fulfill({ json: { levels: ['D-2'], items: [{ id: 7, display_name: 'Sari Dewi', email: 'sari.dewi@example.co.id', job_title: null, division: null, directorate: 'FIN', org_level: 'D-2' }, { id: 8, display_name: 'Dede Kurnia', email: 'dede@example.co.id', job_title: null, division: null, directorate: 'OPS', org_level: 'D-2' }] } })
     } else if (name === 'renewals/generate') {

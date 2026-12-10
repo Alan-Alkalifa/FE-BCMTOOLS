@@ -38,6 +38,7 @@ test('a complete draft is submitted after a confirmation', async ({ page }) => {
   await expect(card(page).getByTestId('ra-approval-checks')).toHaveText('Checks: nothing is missing')
   await card(page).getByRole('button', { name: 'Submit for approval' }).click()
   const confirm = page.getByRole('dialog', { name: 'Submit for approval?' })
+  await expect(confirm).toContainText('To change it, an approver or BCM must reject it back to draft.')
   await confirm.getByRole('button', { name: 'Cancel' }).click()
   expect(log.signoff).toEqual([])
   await card(page).getByRole('button', { name: 'Submit for approval' }).click()
@@ -94,7 +95,7 @@ test('BCM acts for the signer, and the history shows it newest first', async ({ 
   await expect(events.nth(0)).toContainText(/Legiran\s*to\s*Rina Kartika/)
   await expect(events.nth(0)).toContainText('LIC')
   await expect(events.nth(0).locator('blockquote')).toHaveText('Legiran is on leave.')
-  await expect(events.nth(1)).toContainText('Returned for changes')
+  await expect(events.nth(1)).toContainText('Rejected')
   await expect(events.nth(1)).toContainText('Rina')
   await expect(events.nth(2)).toContainText('Submitted for approval')
 
@@ -141,7 +142,8 @@ test('in Approval the decision is above the tabs, so the signer decides from any
   const log = await mockRa(page, { status: 'in_signoff' })
   await page.goto('/ra/approval/1?tab=details')
   await expect(card(page).getByRole('button', { name: 'Approve as LIC' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
+  const tabs = page.getByRole('main').getByRole('tablist').first()
+  await expect(tabs.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
   // The card comes before the tabs, and only once.
   await expect(card(page)).toHaveCount(1)
   const above = await card(page).evaluate((node) => {
@@ -149,7 +151,7 @@ test('in Approval the decision is above the tabs, so the signer decides from any
     return !!tabs && !!(node.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING)
   })
   expect(above).toBe(true)
-  await page.getByRole('tab', { name: 'Hazards' }).click()
+  await tabs.getByRole('tab', { name: 'Hazards' }).click()
   await expect(card(page).getByRole('button', { name: 'Approve as LIC' })).toBeVisible()
   await card(page).getByRole('button', { name: 'Approve as LIC' }).click()
   await expect(page.getByText('Approval recorded').first()).toBeVisible()
@@ -161,15 +163,11 @@ test('an RA opened in the wrong section moves to the right one and keeps the tab
   await mockRa(page, { status: 'in_signoff' })
   await page.goto('/ra/manage/1?tab=hazards')
   await expect(page).toHaveURL(/\/ra\/approval\/1\?tab=hazards$/, { timeout: 60_000 })
-  await expect(page.getByRole('tab', { name: 'Hazards' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('main').getByRole('tablist').first().getByRole('tab', { name: 'Hazards' })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('a submitted RA opened in Manage by someone who doesn\'t sign it goes to Monitoring', async ({ page }) => {
-  await mockRa(page, { status: 'in_signoff' })
-  await page.route(/\/api\/ra\/assessments\/1$/, async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), can_approve: false, can_act_for_signer: false } })
-  })
+  await mockRa(page, { status: 'in_signoff', record: { can_approve: false, can_act_for_signer: false } })
   await page.goto('/ra/manage/1?tab=summary')
   await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=summary$/, { timeout: 60_000 })
 })
