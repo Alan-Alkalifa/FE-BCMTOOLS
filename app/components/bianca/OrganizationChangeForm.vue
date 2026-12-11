@@ -95,7 +95,7 @@ async function save() {
 
 <template>
   <UModal
-    :title="detected ? 'Confirm detected change' : 'Record change'"
+    :title="detected ? 'Confirm change' : 'Record change'"
     description="The unit's details (code, assigned user, description) move with it. BIAs keep the names they were made with."
     :ui="{ content: 'sm:max-w-2xl' }"
     :dismissible="!busy"
@@ -118,8 +118,8 @@ async function save() {
           color="info"
           variant="subtle"
           icon="i-lucide-scan-search"
-          :title="`Found in ${detected.import_file || 'an HR import'}`"
-          :description="`${detected.people_moved} of ${detected.people_total} people. Correct the names if HR's are not right yet.`"
+          :title="detected.upload_id ? `Found in the directory data${detected.import_file ? ` (${detected.import_file})` : ''}` : `Found in ${detected.import_file || 'an HR import'}`"
+          :description="`${detected.people_moved} of ${detected.people_total} people. Correct the names if they are not right yet.`"
         />
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField

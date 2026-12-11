@@ -19,6 +19,68 @@ export interface BiancaImportResult {
   problems: BiancaProblem[]
   errors: number
   warnings: number
+  /** The file's functions already in Master business function (preview only). */
+  master_matches?: BiancaMasterMatch[]
+}
+
+/** A row of Master business function: one Group's business function, with its latest version. */
+export interface BiancaFunctionMasterRow {
+  id: number
+  name: string
+  directorate: string | null
+  sub_directorate: string | null
+  org_group: string
+  is_active: boolean
+  latest: {
+    id: number
+    name: string
+    period: string | null
+    assessment_id: number
+    ref_no: string | null
+    status: string | null
+    updated_at: string | null
+  } | null
+}
+
+/** A function of an uploaded file (`seq` from 1) and the master rows of the same name. */
+export interface BiancaMasterMatch {
+  seq: number
+  name: string
+  matches: BiancaFunctionMasterRow[]
+}
+
+/** Master data › Business functions: a row with how many BIA functions are looked up from it. */
+export interface BiancaFunctionMasterAdminRow extends BiancaFunctionMasterRow {
+  versions: number
+  used_by: number
+}
+
+/** One change from a version to the next (Part, field, shown values). */
+export interface BiancaFunctionChange {
+  part: string
+  field: string
+  before: string | null
+  after: string | null
+}
+
+/** A row with its history: the versions (oldest first) and the changes made in Master data. */
+export interface BiancaFunctionMasterDetail extends BiancaFunctionMasterAdminRow {
+  report: (NonNullable<BiancaFunctionMasterRow['latest']> & { first: boolean, changes: BiancaFunctionChange[] })[]
+  events: { kind: 'renamed' | 'deactivated' | 'reactivated', old_value: string | null, new_value: string | null, by: string | null, at: string | null }[]
+}
+
+export const biancaFunctionMasterApi = {
+  get: (id: number) => $fetch<BiancaFunctionMasterDetail>(`/api/masterdata/business-functions/${id}`),
+  update: (id: number, body: { name?: string, is_active?: boolean }) => $fetch<BiancaFunctionMasterDetail>(`/api/masterdata/business-functions/${id}`, { method: 'PATCH', body }),
+}
+
+/** The master row a function was looked up from (read only). */
+export interface BiancaFunctionLookup {
+  id: number
+  name: string
+  directorate: string | null
+  sub_directorate: string | null
+  org_group: string
 }
 
 export interface BiancaItDependency {
@@ -84,6 +146,10 @@ export interface BiancaFunction {
   frequency: string | undefined
   critical_timings: string | undefined
   critical_activity: string | undefined
+  /** Looked up from Master business function: the master row (its name can't be typed). */
+  lookup_master_id?: number | null
+  /** Read only. */
+  lookup?: BiancaFunctionLookup | null
   /** Read only. */
   category?: string
   within_suggested_mtd?: boolean | undefined
@@ -429,9 +495,10 @@ export const biancaWindowExceptionApi = {
   revoke: (id: number) => $fetch<BiancaWindowException>(`${BIANCA_EXCEPTIONS}/${id}`, { method: 'DELETE' }),
 }
 
-function upload(file: File) {
+function upload(file: File, useMaster?: Record<number, number>) {
   const body = new FormData()
   body.append('file', file)
+  if (useMaster && Object.keys(useMaster).length) body.append('use_master', JSON.stringify(useMaster))
   return body
 }
 
@@ -503,9 +570,15 @@ export const biancaApi = {
   uploadOrgStructure: (id: number, file: File) => $fetch<BiancaAssessment>(`${BASE}/${id}/org-structure`, { method: 'POST', body: upload(file) }),
   removeOrgStructure: (id: number) => $fetch<BiancaAssessment>(`${BASE}/${id}/org-structure`, { method: 'DELETE' }),
   importPreview: (file: File) => $fetch<BiancaImportResult>('/api/bianca/imports/preview', { method: 'POST', body: upload(file) }),
-  importCreate: (file: File) => $fetch<BiancaAssessment>('/api/bianca/imports', { method: 'POST', body: upload(file) }),
+  importCreate: (file: File, useMaster?: Record<number, number>) => $fetch<BiancaAssessment>('/api/bianca/imports', { method: 'POST', body: upload(file, useMaster) }),
   importPreviewDraft: (id: number, file: File) => $fetch<BiancaImportResult>(`${BASE}/${id}/import/preview`, { method: 'POST', body: upload(file) }),
-  importReplace: (id: number, file: File) => $fetch<BiancaAssessment>(`${BASE}/${id}/import`, { method: 'POST', body: upload(file) }),
+  importReplace: (id: number, file: File, useMaster?: Record<number, number>) => $fetch<BiancaAssessment>(`${BASE}/${id}/import`, { method: 'POST', body: upload(file, useMaster) }),
+  functionMasters: (q: string, assessmentId?: number) => $fetch<{ items: BiancaFunctionMasterRow[] }>('/api/bianca/function-masters', {
+    query: { q: q || undefined, assessment_id: assessmentId },
+  }),
+  functionMasterContent: (id: number, assessmentId?: number) => $fetch<{ function: Partial<BiancaFunction>, master: BiancaFunctionMasterRow }>(`/api/bianca/function-masters/${id}/content`, {
+    query: { assessment_id: assessmentId },
+  }),
   renew: (id: number) => $fetch<BiancaAssessment>(`${BASE}/${id}/renew`, { method: 'POST' }),
   addComment: (id: number, tab: BiancaCommentTab, body: string) => $fetch<{ items: BiancaComment[], can_comment: boolean }>(`${BASE}/${id}/comments`, { method: 'POST', body: { tab, body } }),
 }
@@ -558,6 +631,21 @@ export function emptyBiancaFunction(periods: number): BiancaFunction {
     critical_timings: undefined,
     critical_activity: undefined,
   }
+}
+
+/** A function looked up from a master row: its content (the master's latest version) on a blank
+ *  function, the name the master's, linked to it. */
+export function biancaFunctionFromMaster(content: Partial<BiancaFunction>, master: BiancaFunctionMasterRow, periods: number): BiancaFunction {
+  const fn = { ...emptyBiancaFunction(periods), ...nullToUndefined(structuredClone(content)) } as BiancaFunction
+  for (const key of ['loss', 'regulatory_scores', 'customer_scores'] as const) {
+    fn[key] = Array.from({ length: periods }, (_, index) => fn[key]?.[index])
+  }
+  fn.it_dependencies ??= []
+  fn.dependencies ??= []
+  fn.name = master.name
+  fn.lookup_master_id = master.id
+  fn.lookup = { id: master.id, name: master.name, directorate: master.directorate, sub_directorate: master.sub_directorate, org_group: master.org_group }
+  return fn
 }
 
 /** The API answers null for an empty value; the form's inputs take undefined. */

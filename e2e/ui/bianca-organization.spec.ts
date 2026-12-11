@@ -46,7 +46,7 @@ const unit = (level: string, directorate: string, sub = '', group = '', extra = 
   owner: null, source: 'hr', origin: 'hr', is_active: true, available: true, employees: 3, ...extra,
 })
 
-test('the structure reads as a tree, filters, and confirms a detected change into the history', async ({ page }) => {
+test('the structure reads as a tree, filters, and confirms a change to review into the history', async ({ page }) => {
   test.setTimeout(60000)
   await signIn(page, { permissions: PERMS })
   const units = [
@@ -60,7 +60,7 @@ test('the structure reads as a tree, filters, and confirms a detected change int
     id: 7, kind: 'move', level: 'org_group',
     previous: { directorate: 'Bank', sub_directorate: 'Ops', org_group: 'Net' },
     current: { directorate: 'Bank', sub_directorate: 'Infra', org_group: 'Net' },
-    people_moved: 8, people_total: 10, bia_impact: 2, import_file: 'hr.csv', detected_at: '2026-11-20T08:00:00', status: 'pending',
+    people_moved: 8, people_total: 10, bia_impact: 2, import_file: 'directory.csv', detected_at: '2026-11-20T08:00:00Z', status: 'pending', upload_id: 3,
   }
   let confirmed: Record<string, unknown> | null = null
   await page.route('**/api/masterdata/organization/imports?*', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20, pages: 0 } }))
@@ -99,14 +99,15 @@ test('the structure reads as a tree, filters, and confirms a detected change int
   await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeHidden()
   await expect(page.getByRole('button', { name: 'Finance', exact: true })).toBeHidden()
 
-  await page.getByRole('tab', { name: /Detected changes/ }).click()
+  await page.getByRole('tab', { name: /Changes to review/ }).click()
   await expect(page).toHaveURL(/tab=detected/)
   await expect(page.getByText('8 of the 10 people of Net are now under Infra.')).toBeVisible()
   await expect(page.getByText('2 running BIAs')).toBeVisible()
   await expect(page.getByRole('columnheader', { name: 'Previous sub directorate' })).toBeVisible()
   await page.getByRole('button', { name: 'Act on the change of Bank › Ops › Net' }).click()
   await page.getByRole('menuitem', { name: 'Confirm…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Confirm detected change' })
+  const dialog = page.getByRole('dialog', { name: 'Confirm change' })
+  await expect(dialog.getByText('Found in the directory data (directory.csv)')).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Current sub directorate' })).toHaveValue('Infra')
   await expect(dialog.getByText('Moved', { exact: true })).toBeVisible()
   await expect(dialog.getByText('2 running BIAs of this unit and the units under it will be invalid')).toBeVisible()
