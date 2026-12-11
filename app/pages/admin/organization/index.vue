@@ -7,13 +7,19 @@ import OrganizationPathCell from '~/components/bianca/OrganizationPathCell.vue'
 import OrganizationChangeForm from '~/components/bianca/OrganizationChangeForm.vue'
 import OrganizationHistoryDialog from '~/components/bianca/OrganizationHistoryDialog.vue'
 import OrganizationImportForm from '~/components/bianca/OrganizationImportForm.vue'
+import OrganizationSourcesPanel from '~/components/bianca/OrganizationSourcesPanel.vue'
+import OrganizationUnitCheck from '~/components/bianca/OrganizationUnitCheck.vue'
 import { ORGANIZATION_PATH, organizationChangeKinds, organizationChangeSources, organizationEndpoint, organizationImportSources, organizationImportStatuses, organizationLevels, organizationOrigins, organizationPathColumns, organizationPathLabel, organizationPreviewKinds } from '~/utils/bianca-organization'
 
 /**
  * Administration › Organization structure (Master data until 2026-12-02), laid out as SCCA Monitoring: one filter
  * card, then Structure (a tree or a table of the units), Change history and Imports (the HR unit
- * lists uploaded, each a preview until confirmed). Detected changes (what the Users import found
- * before 2026-12-02) shows only while some still wait. Every filter and tab is in the URL.
+ * lists uploaded, each a preview until confirmed). Every filter and tab is in the URL.
+ *
+ * Since 10 Dec 2026 (D94, D97): Changes to review lists the unit changes a directory upload
+ * proposes (the `detected` routes, which before held what the Users import found), and Unit
+ * check the people the directory and the HR data place in different units. Data sources holds
+ * the uploads. The screens say "directory", never "LDAP".
  */
 definePageMeta({ permission: ['masterdata.access', 'masterdata.organization.manage'] })
 const { can } = useAuth()
@@ -22,6 +28,7 @@ const unitForm = useOverlay().create(BiancaOrganizationForm)
 const changeForm = useOverlay().create(OrganizationChangeForm)
 const historyDialog = useOverlay().create(OrganizationHistoryDialog)
 const importForm = useOverlay().create(OrganizationImportForm)
+const sourcesPanel = useOverlay().create(OrganizationSourcesPanel)
 const confirm = useConfirm()
 const toast = useToast()
 const orgRevision = useBiancaOrgRevision()
@@ -30,7 +37,7 @@ const route = useRoute()
 const router = useRouter()
 
 type TreeRow = OrganizationRow & { children?: TreeRow[] }
-const TABS = ['structure', 'history', 'imports', 'detected'] as const
+const TABS = ['structure', 'detected', 'unitcheck', 'history', 'imports'] as const
 type Tab = (typeof TABS)[number]
 
 function text(name: string) {
@@ -192,7 +199,10 @@ const structureColumns = computed<TableColumn<TreeRow>[]>(() => [
 
 const detected = useFetch<{ items: OrganizationDetected[] }>(`${organizationEndpoint}/detected`, { query: { status: 'pending' }, server: false })
 const pending = computed(() => detected.data.value?.items ?? [])
-// The tab's list, with the filter bar applied (its badge counts every pending change).
+// The tab's list, with the filter bar applied (its badge counts every pending change). Parents
+// come first: a directory proposal for a unit under a renamed parent already uses the parent's new
+// name, so the backend refuses it (409) until the parent's change is confirmed.
+const LEVEL_ORDER: Record<UnitLevel, number> = { directorate: 0, sub_directorate: 1, org_group: 2 }
 const pendingShown = computed(() => {
   const term = text('q')?.toLowerCase()
   const dir = text('directorate')
@@ -201,6 +211,7 @@ const pendingShown = computed(() => {
     && (!dir || row.previous.directorate === dir || row.current.directorate === dir)
     && (!term || [...Object.values(row.previous), ...Object.values(row.current), row.import_file ?? '']
       .some((value) => value.toLowerCase().includes(term))))
+    .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level])
 })
 const cards = computed(() => {
   const active = units.value.filter((row) => row.available)
@@ -282,7 +293,7 @@ const detectedColumns: TableColumn<OrganizationDetected>[] = [
   ...organizationPathColumns,
   { id: 'evidence', header: 'Evidence', meta: { class: { th: 'min-w-64', td: 'min-w-64' } } },
   { id: 'bia_impact', header: 'BIA impact', meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
-  { accessorKey: 'import_file', header: 'HR file' },
+  { accessorKey: 'import_file', header: 'Source file' },
   { id: 'actions', header: '', meta: { class: { td: 'w-24 text-end' } } },
 ]
 
@@ -333,17 +344,18 @@ function detectedActions(row: OrganizationDetected): DropdownMenuItem[] {
 
 const tabs = computed(() => [
   { label: 'Structure', value: 'structure', icon: 'i-lucide-network', slot: 'structure' as const },
+  { label: 'Changes to review', value: 'detected', icon: 'i-lucide-scan-search', slot: 'detected' as const, badge: pending.value.length || undefined },
+  { label: 'Unit check', value: 'unitcheck', icon: 'i-lucide-user-search', slot: 'unitcheck' as const },
   { label: 'Change history', value: 'history', icon: 'i-lucide-history', slot: 'history' as const },
   { label: 'Imports', value: 'imports', icon: 'i-lucide-file-up', slot: 'imports' as const, badge: waiting.data.value?.total || undefined },
-  // What the Users import found before 2026-12-02: shown only while some still wait.
-  ...(pending.value.length || tab.value === 'detected'
-    ? [{ label: 'Detected changes', value: 'detected', icon: 'i-lucide-scan-search', slot: 'detected' as const, badge: pending.value.length || undefined }]
-    : []),
 ])
+async function openSources() {
+  if (await sourcesPanel.open({ manage: manage.value }).result) await reload()
+}
 function pageTo(next: number) {
   return { query: { ...route.query, page: next > 1 ? next : undefined } }
 }
-/** Detected changes > Evidence: what the HR import saw, in a sentence. */
+/** Changes to review > Evidence: what the directory data (or an old HR import) saw, in a sentence. */
 function evidence(row: OrganizationDetected) {
   const from = row.previous[row.level]
   const to = row.current[row.level]
@@ -370,10 +382,17 @@ function levelName(value: UnitLevel) {
   <AppPage
     title="Organization structure"
     icon="i-lucide-network"
-    description="The units HR and the BIA work with, every change to them, and the HR unit lists that keep them current."
+    description="The units BIA, BCP and RA choose from, the changes to them, and the data that keeps them current."
     :crumbs="[{ label: 'Administration' }, { label: 'Organization structure' }]"
   >
     <template #actions>
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-database"
+        label="Data sources"
+        @click="openSources()"
+      />
       <UButton
         v-if="manage"
         color="neutral"
@@ -401,7 +420,7 @@ function levelName(value: UnitLevel) {
     </template>
 
     <UCard
-      v-if="tab !== 'imports'"
+      v-if="tab !== 'imports' && tab !== 'unitcheck'"
       :ui="{ body: 'p-0 sm:p-0' }"
     >
       <ListFilterBar
@@ -413,7 +432,7 @@ function levelName(value: UnitLevel) {
           <UInput
             v-model="search"
             icon="i-lucide-search"
-            :placeholder="tab === 'history' ? 'Unit or reference' : tab === 'detected' ? 'Unit or HR file' : 'Unit, code, user or description'"
+            :placeholder="tab === 'history' ? 'Unit or reference' : tab === 'detected' ? 'Unit or file' : 'Unit, code, user or description'"
             aria-label="Search"
             class="w-full"
           />
@@ -917,6 +936,13 @@ function levelName(value: UnitLevel) {
         </UCard>
       </template>
 
+      <template #unitcheck>
+        <OrganizationUnitCheck
+          :active="tab === 'unitcheck'"
+          :manage="manage"
+          @changed="reload()"
+        />
+      </template>
       <template #detected>
         <UCard
           class="mt-4"
@@ -924,7 +950,7 @@ function levelName(value: UnitLevel) {
         >
           <div class="border-b border-default p-4">
             <p class="text-sm text-muted">
-              {{ pending.length ? `${pending.length} change${pending.length === 1 ? '' : 's'} found by HR imports, waiting for you to confirm or dismiss${pendingShown.length < pending.length ? ` (${pendingShown.length} shown with these filters)` : ''}. HR data can be late or wrong, so nothing is history until confirmed.` : 'Nothing is waiting. Changes an HR import finds show here.' }}
+              {{ pending.length ? `${pending.length} unit change${pending.length === 1 ? '' : 's'} found in the directory data, waiting for you to confirm or dismiss${pendingShown.length < pending.length ? ` (${pendingShown.length} shown with these filters)` : ''}. The directory data never changes the structure by itself: a changed unit can make BIAs invalid, so a person decides.` : 'Nothing is waiting. Unit changes found in the directory data (Data sources) show here.' }}
             </p>
           </div>
           <UTable
@@ -1003,7 +1029,7 @@ function levelName(value: UnitLevel) {
             </template>
             <template #empty>
               <p class="py-6 text-center text-sm text-muted">
-                {{ pending.length ? 'No detected change matches these filters.' : 'No detected change is waiting.' }}
+                {{ pending.length ? 'No change matches these filters.' : 'No change is waiting.' }}
               </p>
             </template>
           </UTable>
