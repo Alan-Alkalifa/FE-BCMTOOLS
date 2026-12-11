@@ -285,7 +285,7 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   // Under the name: the ref. no. and the highest residual.
   await expect(page.getByRole('region', { name: 'My approval history' }).getByText('RA-2025-0001 · Medium').first()).toBeVisible()
   await page.getByLabel('Decision').click()
-  await expect(page.getByRole('option')).toHaveText(['All decisions', 'Approved', 'Rejected', 'Approved on my behalf', 'Reassigned away from me', 'Submitted'])
+  await expect(page.getByRole('option')).toHaveText(['All decisions', 'Approved', 'Rejected', 'Reopened', 'Approved on my behalf', 'Reassigned away from me', 'Submitted', 'My comments'])
   await page.getByRole('option', { name: 'Submitted' }).click()
   await expect(page).toHaveURL(/decision=submitted/)
   await expect(page.getByText('“Checked with the floor wardens.”')).toHaveCount(0)
@@ -299,6 +299,12 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   await page.getByLabel('Decision').click()
   await page.getByRole('option', { name: 'Rejected' }).click()
   await expect(page.getByText('No decisions match these filters.')).toBeVisible()
+  // My comments: the review comments I wrote, as SCCA's.
+  await page.getByLabel('Decision').click()
+  await page.getByRole('option', { name: 'My comments' }).click()
+  await expect(page).toHaveURL(/decision=comment/)
+  await expect(page.getByText('“Floor wardens are out of date.”')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'My approval history' }).getByText('Comment', { exact: true })).toBeVisible()
 
   await page.getByRole('tab', { name: 'BCM board' }).click()
   const board = page.getByRole('table').filter({ visible: true })

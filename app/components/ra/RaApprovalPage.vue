@@ -129,8 +129,9 @@ function openReview(_event: Event, row: { original: { id: number } }) {
 
 // --- my history -----------------------------------------------------------------------------
 
-// My history's Decision filter, in SCCA's words (Submitted is RA's own).
-const DECISIONS = ['approved', 'rejected', 'approved_on_behalf', 'reassigned', 'submitted'] as const
+// My history's Decision filter, in SCCA's words (Submitted and Reopened are RA's own); My
+// comments are the review comments the user wrote.
+const DECISIONS = ['approved', 'rejected', 'reopened', 'approved_on_behalf', 'reassigned', 'submitted', 'comment'] as const
 type HistoryDecision = (typeof DECISIONS)[number]
 const decision = computed<HistoryDecision | 'all'>({
   get: () => (DECISIONS.includes(route.query.decision as HistoryDecision) ? route.query.decision as HistoryDecision : 'all'),
@@ -140,28 +141,34 @@ const decisionItems = [
   { label: 'All decisions', value: 'all' as const },
   { label: 'Approved', value: 'approved' as const },
   { label: 'Rejected', value: 'rejected' as const },
+  { label: 'Reopened', value: 'reopened' as const },
   { label: 'Approved on my behalf', value: 'approved_on_behalf' as const },
   { label: 'Reassigned away from me', value: 'reassigned' as const },
   { label: 'Submitted', value: 'submitted' as const },
+  { label: 'My comments', value: 'comment' as const },
 ]
 const DECISION_TONE: Record<RaHistoryKind, 'success' | 'error' | 'info' | 'neutral' | 'warning'> = {
   approved: 'success',
   rejected: 'error',
+  reopened: 'warning',
   approved_on_behalf: 'info',
   reassigned: 'warning',
   submitted: 'info',
   signer_changed: 'warning',
   accepted: 'neutral',
+  comment: 'neutral',
 }
 /** The row's decision: the API's words, else (an older API) from the action. */
 function decisionOf(row: RaHistoryRow): { kind: RaHistoryKind, label: string } {
   if (row.kind && row.decision) return { kind: row.kind, label: row.decision }
   if (row.on_behalf) return { kind: 'approved_on_behalf', label: 'Approved on behalf' }
-  const kind: RaHistoryKind = row.action === 'returned' ? 'rejected' : row.action === 'reassigned' ? 'signer_changed' : row.action
+  const kind: RaHistoryKind = row.action === 'returned'
+    ? (raIsReopen(row) ? 'reopened' : 'rejected')
+    : row.action === 'reassigned' ? 'signer_changed' : row.action
   const LABELS: Record<RaHistoryKind, string> = {
-    approved: 'Approved', rejected: 'Rejected', approved_on_behalf: 'Approved on my behalf',
+    approved: 'Approved', rejected: 'Rejected', reopened: 'Reopened', approved_on_behalf: 'Approved on my behalf',
     reassigned: 'Reassigned away from me', submitted: 'Submitted', signer_changed: 'Signer changed',
-    accepted: 'Accepted the revision',
+    accepted: 'Accepted the revision', comment: 'Comment',
   }
   return { kind, label: LABELS[kind] }
 }

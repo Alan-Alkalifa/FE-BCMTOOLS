@@ -45,6 +45,8 @@ async function mockRaConfig(page: Page) {
   const branch = version(BRANCH_FORMULA, BRANCH_FORMULA.code, 'active')
   const divisions = DIVISIONS.map((row, index) => ({ ...row, used_by: index === 0 ? 4 : 0 }))
   const signers: Record<string, { id: number, display_name: string, email: string, job_title: string, department: string } | null> = {}
+  // The live *Comments on every tab* per step (none set: each follows its version's flag).
+  const stepComments: Record<string, boolean> = {}
   // RA configuration > Access scope: the default rule, as migration e4b9c2a7f1d3 seeds it.
   const accessRules = [{
     id: 1, name: 'Directorate heads', levels: ['D-1', 'D-2'], directorates: [] as string[], kinds: [] as string[],
@@ -95,6 +97,19 @@ async function mockRaConfig(page: Page) {
       const sent = (body as { steps: typeof draft.signoff_steps }).steps
       draft = { ...draft, signoff_steps: sent.map((row) => ({ ...row, role: row.code })) }
       return route.fulfill({ json: draft })
+    }
+    if (path.endsWith('/step-comments') && request.method() === 'GET') {
+      const items = draft.signoff_steps.map((row) => ({
+        code: row.code, label: row.label, title: row.title, versions: [{ code: draft.code, status: 'draft' }],
+        comments_all_tabs: stepComments[row.code] ?? (row as { comments_all_tabs?: boolean }).comments_all_tabs ?? false,
+      }))
+      return route.fulfill({ json: { items } })
+    }
+    if (path.includes('/step-comments/')) {
+      const code = path.split('/').pop()!
+      stepComments[code] = (body as { comments_all_tabs: boolean }).comments_all_tabs
+      const row = draft.signoff_steps.find((item) => item.code === code)!
+      return route.fulfill({ json: { code, label: row.label, title: row.title, versions: [{ code: draft.code, status: 'draft' }], comments_all_tabs: stepComments[code] } })
     }
     if (path.endsWith('/signers') && request.method() === 'GET') {
       const items = draft.signoff_steps
@@ -247,6 +262,31 @@ test('the sign-off steps are configured like SCCA, and the statements are edited
   await page.getByRole('button', { name: 'Save texts' }).click()
   await expect(page.getByText('Statements and notes saved').first()).toBeVisible()
   expect(calls.find((call) => call.path.endsWith('/texts'))!.body).toMatchObject({ signoff_statement_en: 'I confirm this risk assessment is accurate.', hazard_intro: null })
+})
+
+test('comments on every tab: the step\'s flag in the draft, and the live setting saved at once', async ({ page }) => {
+  const calls = await mockRaConfig(page)
+  await page.goto('/admin/ra-config?tab=roles')
+  await expect(page.getByRole('tab', { name: 'Sign-off steps' })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
+  // In the version draft, saved with the steps.
+  const inVersion = page.getByRole('switch', { name: 'Comments on every tab in this version' })
+  await expect(inVersion.nth(2)).not.toBeChecked()
+  await inVersion.nth(2).click()
+  await page.getByRole('button', { name: 'Save steps' }).click()
+  await expect(page.getByText('Sign-off steps saved').first()).toBeVisible()
+  const sent = (calls.find((call) => call.path.endsWith('/steps'))!.body as { steps: { code: string, comments_all_tabs?: boolean }[] }).steps
+  // Only the step turned on carries it (a step saved before has no flag: off).
+  expect(sent.map((row) => Boolean(row.comments_all_tabs))).toEqual([false, false, true, false])
+  // The live setting follows the version's flag until it is changed, as SCCA's.
+  const live = page.getByRole('switch', { name: 'Comments on every tab', exact: true })
+  await expect(live.nth(2)).toBeChecked()
+  await expect(page.getByText('The signer at this step also comments on Details, Hazards and Risk summary. Saved at once and applies to every RA in approval, on any version.').first()).toBeVisible()
+  await live.nth(0).click()
+  await expect(page.getByText('Prepared by Location Incident Coordinator (LIC): comments on every tab').first()).toBeVisible()
+  expect(calls.find((call) => call.method === 'PUT' && call.path.includes('/step-comments/'))).toMatchObject({
+    path: '/api/admin/ra-config/step-comments/prepared_by', body: { comments_all_tabs: true },
+  })
+  await expect(live.nth(0)).toBeChecked()
 })
 
 test('a step that signs while the building waits for approval always goes first', async ({ page }) => {

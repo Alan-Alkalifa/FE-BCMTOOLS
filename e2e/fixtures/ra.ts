@@ -382,6 +382,13 @@ export interface RaMockLog {
   locationQueries: string[]
   /** Approval calls on a building: [action, body]; approve, reject, withdraw or resubmit. */
   approvals: [string, unknown][]
+  /** Bodies of POST /api/ra/assessments/{id}/comments. */
+  comments?: unknown[]
+}
+
+/** A review comment as the API returns it (`comments` on the RA). */
+export function raComment(id: number, tab: string, body: string, author = 'Rina Kartika', authorRole: string | null = 'acknowledged_by_unit') {
+  return { id, tab, body, author, author_role: authorRole, created_at: NOW }
 }
 
 /** The address fields Building Data Entry requires. */
@@ -500,6 +507,12 @@ export async function mockRa(
     /** With `pendingLocation`: the version has no building approver step, so the RA waits for
      *  the building's approval (default: it has one, and the RA can be submitted). */
     noPendingStep?: boolean
+    /** The review comments already on the RA (raComment). */
+    comments?: ReturnType<typeof raComment>[]
+    /** The tabs the signed-in user may comment on now (the API's permissions.comment_tabs). */
+    commentTabs?: string[]
+    /** The signed-in user is the RA's assessor or LICOM (they only read the comments). */
+    myRole?: 'assessor' | 'licom'
   } = {},
 ) {
   const log: RaMockLog = { ratings: [], created: [], signoff: [], lists: {}, deletedLocations: [], exports: [], workflow: [], generated: [], locationQueries: [], approvals: [] }
@@ -537,6 +550,11 @@ export async function mockRa(
     assessment.can_approve = false
   }
   actForSigner(current)
+  Object.assign(current, {
+    comments: structuredClone(options.comments ?? []),
+    permissions: { comment_tabs: options.commentTabs ?? [] },
+    my_role: options.myRole ?? null,
+  })
   if (options.record) {
     Object.assign(current, options.record)
     Object.assign(branchCurrent, options.record)
@@ -827,6 +845,14 @@ export async function mockRa(
       await route.fulfill({ json: { sent: true, assessment } })
       return
     }
+    if (method === 'POST' && url.pathname.endsWith('/comments')) {
+      const body = route.request().postDataJSON() as { tab: string, body: string }
+      ;(log.comments ??= []).push(body)
+      const list = (assessment as MockAssessment & { comments: ReturnType<typeof raComment>[] }).comments
+      list.push(raComment(list.length + 100, body.tab, body.body, 'Test User', assessment.current_signoff_role ?? 'admin'))
+      await route.fulfill({ status: 201, json: assessment })
+      return
+    }
     const action = url.pathname.match(/\/(submit|approve|return)$/)?.[1]
     if (method === 'POST' && action) {
       const body = route.request().postDataJSON() as { comment?: string } | null
@@ -847,6 +873,8 @@ export async function mockRa(
         assessment.signoff_history.push({ action: 'returned', role: assessment.current_signoff_role, user: 'Test User', comment: body?.comment ?? null, at: NOW })
         for (const row of assessment.signoffs) Object.assign(row, { approved_at: null, signed_on: null, approved_by: null, comment: null })
         setStatus(assessment, 'draft')
+        // Out of approval: nobody comments; the comments stay.
+        Object.assign(assessment, { permissions: { comment_tabs: [] } })
         // Need revision until a change is saved, as SCCA's: the assessor can edit it at once.
         Object.assign(assessment, {
           returned_comment: body?.comment ?? null, returned_by: 'Test User', returned_at: NOW,
@@ -1077,6 +1105,8 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
       const rows = [
         { action: 'approved', kind: 'approved', decision: 'Approved', by: null, note: 'Checked with the floor wardens.', role: roles[0], comment: 'Checked with the floor wardens.', at: '2026-10-14T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
         { action: 'submitted', kind: 'submitted', decision: 'Submitted', by: null, note: null, role: null, comment: null, at: '2026-10-08T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
+        // A review comment I wrote on the Sign-off tab (My comments).
+        { action: 'comment', kind: 'comment', decision: 'Comment', by: null, note: 'Floor wardens are out of date.', role: roles[1], comment: 'Floor wardens are out of date.', tab: 'signoff', at: '2026-10-12T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
         // BCM approved a step for me (on my behalf).
         { action: 'approved', kind: 'approved_on_behalf', decision: 'Approved on my behalf', by: 'Dewi Lestari', note: 'Approved by email on 12 Oct.', on_behalf: true, for_user: 'Test User', user: 'Dewi Lestari', role: roles[0], comment: 'Approved by email on 12 Oct.', at: '2026-10-06T03:00:00Z', assessment: ref('approved', null) },
       ]

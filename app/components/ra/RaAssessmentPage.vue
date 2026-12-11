@@ -204,6 +204,9 @@ function openHazard(code: string) {
 // Asks before leaving with unsaved edits; an in-app tab switch keeps them (docs/tabs.md).
 useUnsavedChanges(dirty, { confirm: confirmLeave })
 
+/** Monitoring shows the review comments read-only, as SCCA's. */
+const readonlyComments = computed(() => props.section === 'monitoring')
+
 function onSaved(saved: RaAssessment) {
   assessment.value = saved
   dirty.value = false
@@ -495,38 +498,74 @@ async function moveVersion() {
         @update:model-value="selectTab"
       >
         <template #details>
-          <RaHeaderForm
-            :key="`details-${formKey}`"
-            :assessment="view!"
-            :formula="formula!"
-            @saved="onSaved"
-          />
+          <div class="space-y-6">
+            <RaTabComments
+              :assessment="assessment"
+              :formula="formula"
+              tab="details"
+              :readonly="readonlyComments"
+              @saved="onSaved"
+            />
+            <RaHeaderForm
+              :key="`details-${formKey}`"
+              :assessment="view!"
+              :formula="formula!"
+              @saved="onSaved"
+            />
+          </div>
         </template>
         <template #hazards>
-          <RaHazardForm
-            :key="`hazards-${formKey}`"
-            :assessment="view!"
-            :formula="formula"
-            :initial-hazard="hazardParam"
-            @saved="onSaved"
-          />
+          <div class="space-y-6">
+            <RaTabComments
+              :assessment="assessment"
+              :formula="formula"
+              tab="hazards"
+              :readonly="readonlyComments"
+              @saved="onSaved"
+            />
+            <RaHazardForm
+              :key="`hazards-${formKey}`"
+              :assessment="view!"
+              :formula="formula"
+              :initial-hazard="hazardParam"
+              @saved="onSaved"
+            />
+          </div>
         </template>
         <template #summary>
-          <RaRiskSummary
-            :assessment="assessment"
-            :formula="formula"
-            @select="openHazard"
-          />
+          <div class="space-y-6">
+            <RaTabComments
+              :assessment="assessment"
+              :formula="formula"
+              tab="summary"
+              :readonly="readonlyComments"
+              @saved="onSaved"
+            />
+            <RaRiskSummary
+              :assessment="assessment"
+              :formula="formula"
+              @select="openHazard"
+            />
+          </div>
         </template>
         <template #signoff>
-          <RaSignoffForm
-            :key="`signoff-${formKey}`"
-            :assessment="view!"
-            :formula="formula"
-            :actions="props.section !== 'monitoring'"
-            :panel="!panelOnTop"
-            @saved="onSaved"
-          />
+          <div class="space-y-6">
+            <RaTabComments
+              :assessment="assessment"
+              :formula="formula"
+              tab="signoff"
+              :readonly="readonlyComments"
+              @saved="onSaved"
+            />
+            <RaSignoffForm
+              :key="`signoff-${formKey}`"
+              :assessment="view!"
+              :formula="formula"
+              :actions="props.section !== 'monitoring'"
+              :panel="!panelOnTop"
+              @saved="onSaved"
+            />
+          </div>
         </template>
       </UTabs>
       <RaDraftUploadDialog

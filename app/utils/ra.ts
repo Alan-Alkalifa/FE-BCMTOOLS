@@ -3,7 +3,7 @@
  * the kind: the HO workbook (RA, office buildings) and the Cabang workbook (RA Branch).
  */
 
-import type { RaCrisis, RaCrisisType, RaMapMarker } from '~/composables/useRa'
+import type { RaCommentTab, RaCrisis, RaCrisisType, RaMapMarker } from '~/composables/useRa'
 
 export type RaKind = 'head_office' | 'branch'
 
@@ -393,6 +393,25 @@ export function raLevelKey(result: { level: RaLevel | null, rated: boolean }): R
 }
 
 /** A step's title ("Prepared by Location Incident Coordinator (LIC)") for one module. */
+/** The RA's tabs a review comment can be on, in the tabs' order. */
+export const RA_COMMENT_TABS: { value: RaCommentTab, label: string }[] = [
+  { value: 'details', label: 'Details' },
+  { value: 'hazards', label: 'Hazards' },
+  { value: 'summary', label: 'Risk summary' },
+  { value: 'signoff', label: 'Sign-off' },
+]
+
+/** Who wrote a review comment, as the comment shows it: the step's short name, BCM for `admin`. */
+export function raCommentRoleLabel(role: string | null | undefined, roles: readonly RaSignoffRoleOption[]) {
+  if (!role || role === 'admin') return 'BCM'
+  return raStepShort(role, roles)
+}
+
+/** BCM's Reopen of a final RA: a return with no step waiting. A return at a step is a rejection. */
+export function raIsReopen(event: { action: string, role: string | null }) {
+  return event.action === 'returned' && !event.role
+}
+
 export function raSignoffRoleName(role: RaSignoffRole | null | undefined, roles: readonly RaSignoffRoleOption[]) {
   return roles.find((item) => item.value === role)?.label ?? role ?? ''
 }
