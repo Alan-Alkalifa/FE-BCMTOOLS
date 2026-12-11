@@ -607,7 +607,7 @@ test('each hazard reviews past occurrences over its own years, saved with its ra
   await page.goto('/ra/manage/1?tab=hazards&hazard=H01')
   const dibi = page.getByTestId('past-source-dibi')
   // Without years: the last 10.
-  await expect(dibi).toContainText('12 in all', { timeout: 60_000 })
+  await expect(dibi).toContainText('has recorded 12 times', { timeout: 60_000 })
   expect(asked.at(-1)).toBe('?code=H01')
 
   await page.getByRole('button', { name: 'Review past occurrences from' }).click()

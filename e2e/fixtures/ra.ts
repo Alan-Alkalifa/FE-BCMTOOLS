@@ -293,7 +293,8 @@ function setStatus(assessment: MockAssessment, status: string, role: string | nu
 }
 
 const column = (key: string, label: string, type = 'text') => ({ key, label, type })
-const MONTH = column('month', 'Month year', 'month')
+// Every source has Year then Month (the API's `year` and `month` column types).
+const YEAR_MONTH = [column('year', 'Year', 'year'), column('month', 'Month', 'month')]
 const source = (key: string, name: string, columns: ReturnType<typeof column>[], rows: Record<string, unknown>[], total: number, extra: Record<string, unknown> = {}) => ({
   key, name, read_at: '2026-11-23T03:00:00Z', error: null, total, columns, rows, ...extra,
 })
@@ -304,14 +305,14 @@ const source = (key: string, name: string, columns: ReturnType<typeof column>[],
 function pastSources(code: string, options: { noDibi?: boolean, sites?: Record<string, unknown> }) {
   const found: ReturnType<typeof source>[] = []
   if (['H01', 'H03'].includes(code)) {
-    const dibi = [column('event_type', 'Type of event'), column('hazard_type', 'Type of hazard'), column('hazard', 'Name of hazard'), column('area', 'Area'), MONTH, column('times', 'Times', 'number')]
+    const dibi = [column('event_type', 'Type of event'), column('hazard_type', 'Type of hazard'), column('hazard', 'Name of hazard'), column('area', 'Area'), ...YEAR_MONTH, column('times', 'Times', 'number')]
     const area = 'Kota Adm. Jakarta Selatan, DKI Jakarta'
     found.push(options.noDibi
       ? source('dibi', 'BNPB DIBI', dibi, [], 0, { error: 'No DIBI regency matches this building\'s city (Atlantis).' })
       : code === 'H01'
         ? source('dibi', 'BNPB DIBI', dibi, [
-            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir', area, month: '2026-02', times: 9 },
-            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir bandang', area, month: '2024-11', times: 3 },
+            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir', area, year: 2026, month: 2, times: 9 },
+            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir bandang', area, year: 2024, month: 11, times: 3 },
           ], 12)
         : source('dibi', 'BNPB DIBI', dibi, [], 0))
   }
@@ -319,44 +320,46 @@ function pastSources(code: string, options: { noDibi?: boolean, sites?: Record<s
   if (sites && sites.enabled !== false && ['H01', 'H03', 'H17'].includes(code)) {
     const items = sites.hazards?.[code]?.items ?? []
     found.push(source('sites', 'BCM Sites',
-      [column('ref_no', 'Reference', 'link'), column('started_at', 'Started', 'datetime'), column('status', 'Status'), column('radius_km', 'Radius', 'number'), column('distance_km', 'Distance', 'number'), column('description', 'Description')],
-      items.map((item) => ({ ...item, ref_no_url: item.url ?? null, status: item.status === 'closed' ? 'Closed' : 'Open' })), items.length,
+      [...YEAR_MONTH, column('ref_no', 'Reference', 'link'), column('started_at', 'Started', 'datetime'), column('status', 'Status'), column('radius_km', 'Radius', 'number'), column('distance_km', 'Distance', 'number'), column('description', 'Description')],
+      // Year and Month of the start; newest year, month and start first, as the API sends them.
+      items.map((item) => ({ ...item, year: Number(String(item.started_at).slice(0, 4)), month: Number(String(item.started_at).slice(5, 7)), ref_no_url: item.url ?? null, status: item.status === 'closed' ? 'Closed' : 'Open' }))
+        .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))), items.length,
       { read_at: sites.read_at === undefined ? '2026-12-04T02:30:00Z' : sites.read_at, error: sites.error ?? null }))
   }
   if (code === 'H01') {
-    found.push(source('gdacs', 'GDACS', [MONTH, column('alerts', 'Alerts', 'number'), column('highest', 'Highest alert level'), column('nearest_km', 'Nearest distance', 'number')], [
-      { month: '2026-02', alerts: 2, highest: 'Orange', nearest_km: 42.3 },
+    found.push(source('gdacs', 'GDACS', [...YEAR_MONTH, column('alerts', 'Alerts', 'number'), column('highest', 'Highest alert level'), column('nearest_km', 'Nearest distance', 'number')], [
+      { year: 2026, month: 2, alerts: 2, highest: 'Orange', nearest_km: 42.3 },
     ], 2))
-    found.push(source('gdelt', 'GDELT', [MONTH, column('articles', 'Articles', 'number'), column('headline', 'Latest headline', 'link')], [
-      { month: '2026-11', articles: 46, headline: 'Banjir rendam Kemang', headline_url: 'https://news.example.id/banjir-kemang' },
-      { month: '2025-12', articles: 3, headline: '', headline_url: null },
+    found.push(source('gdelt', 'GDELT', [...YEAR_MONTH, column('articles', 'Articles', 'number'), column('headline', 'Latest headline', 'link')], [
+      { year: 2026, month: 11, articles: 46, headline: 'Banjir rendam Kemang', headline_url: 'https://news.example.id/banjir-kemang' },
+      { year: 2025, month: 12, articles: 3, headline: '', headline_url: null },
     ], 49))
   }
   if (code === 'H09') {
-    found.push(source('firms', 'NASA FIRMS', [MONTH, column('days', 'Days with hotspots', 'number'), column('hotspots', 'Hotspots', 'number')], [
-      { month: '2026-09', days: 2, hotspots: 6 }, { month: '2026-08', days: 1, hotspots: 1 },
+    found.push(source('firms', 'NASA FIRMS', [...YEAR_MONTH, column('days', 'Days with hotspots', 'number'), column('hotspots', 'Hotspots', 'number')], [
+      { year: 2026, month: 9, days: 2, hotspots: 6 }, { year: 2026, month: 8, days: 1, hotspots: 1 },
     ], 7))
   }
   if (code === 'H06') {
-    found.push(source('weather', 'BMKG weather warnings', [MONTH, column('warnings', 'Warnings', 'number'), column('types', 'Warning types')], [
-      { month: '2026-11', warnings: 3, types: 'Hujan Lebat dan Petir' },
+    found.push(source('weather', 'BMKG weather warnings', [...YEAR_MONTH, column('warnings', 'Warnings', 'number'), column('types', 'Warning types')], [
+      { year: 2026, month: 11, warnings: 3, types: 'Hujan Lebat dan Petir' },
     ], 3))
   }
   if (code === 'H11') {
-    found.push(source('who', 'WHO outbreak news', [MONTH, column('items', 'News items', 'number')], [{ month: '2024-01', items: 3 }], 3, { read_at: '2026-11-17T03:00:00Z' }))
+    found.push(source('who', 'WHO outbreak news', [...YEAR_MONTH, column('items', 'News items', 'number')], [{ year: 2024, month: 1, items: 3 }], 3, { read_at: '2026-11-17T03:00:00Z' }))
   }
   if (code === 'H10') {
-    found.push(source('openaq', 'OpenAQ', [MONTH, column('days_above', 'Days above the threshold', 'number'), column('highest', 'Highest daily PM2.5', 'number')], [
-      { month: '2026-11', days_above: 12, highest: 140.3 },
+    found.push(source('openaq', 'OpenAQ', [...YEAR_MONTH, column('days_above', 'Days above the threshold', 'number'), column('highest', 'Highest daily PM2.5', 'number')], [
+      { year: 2026, month: 11, days_above: 12, highest: 140.3 },
     ], 12, { read_at: '2026-11-17T03:00:00Z' }))
   }
   if (code === 'H16') {
-    found.push(source('mediacloud', 'Media Cloud', [MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [
-      { month: '2026-10', stories: 23, headline: 'Perampokan toko emas di Jakarta Selatan', headline_url: 'https://news.example.id/perampokan-kemang' },
+    found.push(source('mediacloud', 'Media Cloud', [...YEAR_MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [
+      { year: 2026, month: 10, stories: 23, headline: 'Perampokan toko emas di Jakarta Selatan', headline_url: 'https://news.example.id/perampokan-kemang' },
     ], 23))
   }
   if (code === 'H17') {
-    found.push(source('mediacloud', 'Media Cloud', [MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [], 0, { read_at: null, error: 'Media Cloud refused the key (HTTP 401).' }))
+    found.push(source('mediacloud', 'Media Cloud', [...YEAR_MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [], 0, { read_at: null, error: 'Media Cloud refused the key (HTTP 401).' }))
   }
   return found
 }

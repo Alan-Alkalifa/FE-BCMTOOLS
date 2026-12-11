@@ -1621,7 +1621,8 @@ export function useRaPastDisasters(locationId: MaybeRefOrGetter<number>, years: 
 export interface RaPastColumn {
   key: string
   label: string
-  type: 'text' | 'month' | 'datetime' | 'number' | 'link'
+  /** year: a number shown as it is; month: 1–12, shown by name. */
+  type: 'text' | 'year' | 'month' | 'datetime' | 'number' | 'link'
 }
 
 export type RaPastRow = Record<string, string | number | null>
