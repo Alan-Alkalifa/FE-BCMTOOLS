@@ -434,7 +434,10 @@ SCCA's assessment windows for RA HO and RA Branch (`composables/useRaWindows.ts`
 - **New assessment, Details tab, Import from Excel** describe each reason's window under the select and note the picked one; a closed reason stays selectable (a window exception may open it) and the API answers 422 with the next window's dates. **Manage** shows the open window (`RaWindowStatus`).
 - **Monitoring > Renewals** shows the Annual review window bar; Generate annual review is off outside the window, and a row past the cut-off says why in its menu.
 - **A draft** past its window is read only with the reason; in grace days or under an exception it says the last day to submit.
-- **Window exceptions**: `/ra/window-exceptions` and `/ra-branch/window-exceptions` (`ra.window.exception`, `ra_branch.window.exception`; `RaWindowExceptionsPage.vue`, `RaWindowExceptionForm.vue`): grant, change the end date or note, revoke; filter by status, reason and text.
+- **BCM Control Center**: `/ra/control-center` and `/ra-branch/control-center` (`ra.control_center.view`, `ra_branch.control_center.view`; `RaControlCenterPage.vue`), one per module as SCCA's. Tabs in the URL, only the shown one mounted:
+  - **Overview** (`RaControlOverview.vue`, `GET /api/ra/control-center/overview?kind=`): Monitoring's filters; key figures; window campaign; BCM board summary with Send reminder / Reassign / Approve on behalf; window exceptions with Extend / Revoke / Grant exception; renewal pipeline; configuration status; reminder and email health; Needs attention, including buildings or branches waiting for approval longer than the reminder days.
+  - **BCM board** (`ra.manage`, `ra_branch.manage`; `RaBoardPanel.vue`, `useRaBoardActions.ts`): moved from RA Approval, which keeps My inbox and My history. `/ra/approval?tab=board` and `/ra-branch/approval?tab=board` open it (`middleware/01.moved-pages.global.ts`).
+  - **Window exceptions** (`ra.window.exception`, `ra_branch.window.exception`; `RaWindowExceptionsPanel.vue`, `RaWindowExceptionForm.vue`): grant, change the end date or note, revoke; filter by status (with Ending within 7 days, Used and Ended unused), reason and text. `/ra/window-exceptions` and `/ra-branch/window-exceptions` open this tab.
 
 ### Assessment period, capacity, Hyspace floor and sign-off history (2 Dec 2026)
 

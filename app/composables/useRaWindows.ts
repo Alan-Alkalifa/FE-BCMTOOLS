@@ -23,6 +23,12 @@ export interface RaWindowException {
   revoked_by: string | null
   revoked_at: string | null
   active: boolean
+  /** The BCM Control Center's states: active, expiring (ends within 7 days), used (an RA was
+   *  started under it), unused (ended, none started) or revoked. */
+  state?: 'active' | 'expiring' | 'used' | 'unused' | 'revoked'
+  days_left?: number
+  /** The RAs started under it. */
+  assessments?: { id: number, ref_no: string | null, status: string }[]
 }
 
 /** What a draft started under when its reason is Windows only, or under an exception. */
@@ -44,9 +50,9 @@ export interface RaWindowsToday {
   reasons: ReasonWindow[]
 }
 
-/** RA > Window exceptions of a module. */
+/** A module's window exceptions: the Window exceptions tab of its BCM Control Center. */
 export function raWindowExceptionsPath(kind: RaKind) {
-  return `${RA_MODULES[kind].base}/window-exceptions`
+  return `${raControlCenterPath(kind)}?tab=exceptions`
 }
 
 /** The assessment windows of a module today. Asked again on every visit: it changes with the
@@ -85,6 +91,7 @@ export interface RaExceptionReason {
 }
 
 export const raWindowExceptionApi = {
+  /** status: active, ended, revoked, all, and (the BCM Control Center) expiring, used, unused. */
   list: (kind: RaKind, query: { status?: string, reason?: string, q?: string }) =>
     $fetch<{ items: RaWindowException[], reasons: RaExceptionReason[] }>(EXCEPTIONS, { query: { kind, ...query } }),
   grant: (kind: RaKind, body: RaExceptionInput) =>

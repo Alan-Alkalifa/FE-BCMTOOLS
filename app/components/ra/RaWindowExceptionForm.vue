@@ -3,9 +3,9 @@ import { getLocalTimeZone, parseDate, today, type CalendarDate } from '@internat
 import type { RaExceptionReason, RaWindowException } from '~/composables/useRaWindows'
 
 /**
- * RA and RA Branch > Window exceptions: grant one (one building or branch, one reason, until a
- * date with no maximum), or change the end date and note of one. A new building not registered
- * yet is named by its name.
+ * The window exceptions of RA HO and RA Branch (their BCM Control Center): grant one (one
+ * building or branch, one reason, until a date with no maximum), or change the end date and note
+ * of one. A new building not registered yet is named by its name.
  */
 const props = defineProps<{
   kind: RaKind

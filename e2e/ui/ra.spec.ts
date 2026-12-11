@@ -249,7 +249,7 @@ test('a monitoring record is read-only and offers Approval to the signer', async
   await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
 })
 
-test('Approval shows my inbox, what is coming, my history and the BCM board', async ({ page }) => {
+test('Approval shows my inbox, what is coming and my history; the BCM board is in the BCM Control Center', async ({ page }) => {
   const log = await mockRa(page)
   await page.goto('/ra/approval')
   await expect(page.getByRole('heading', { name: 'Waiting for my approval' })).toBeVisible({ timeout: 60_000 })
@@ -305,8 +305,11 @@ test('Approval shows my inbox, what is coming, my history and the BCM board', as
   await expect(page).toHaveURL(/decision=comment/)
   await expect(page.getByText('“Floor wardens are out of date.”')).toBeVisible()
   await expect(page.getByRole('region', { name: 'My approval history' }).getByText('Comment', { exact: true })).toBeVisible()
+  // The BCM board moved to the BCM Control Center, as SCCA's.
+  await expect(page.getByRole('tab', { name: 'BCM board' })).toHaveCount(0)
 
-  await page.getByRole('tab', { name: 'BCM board' }).click()
+  await page.goto('/ra/control-center?tab=board')
+  await expect(page.getByRole('tab', { name: 'BCM board', selected: true })).toBeVisible({ timeout: 60_000 })
   const board = page.getByRole('table').filter({ visible: true })
   await expect(board.getByRole('cell', { name: 'LICOM', exact: true })).toBeVisible()
   // No reason under the building, like SCCA's.
@@ -379,7 +382,8 @@ test('Approval exports each tab to Excel and the BCM board filters and reminds i
   await page.getByRole('tab', { name: 'My history' }).click()
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', '/api/ra/approvals/history.xlsx?kind=head_office')
 
-  await page.getByRole('tab', { name: 'BCM board' }).click()
+  await page.goto('/ra/control-center?tab=board')
+  await expect(page.getByRole('tab', { name: 'BCM board', selected: true })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Export to Excel' }).filter({ visible: true })).toHaveAttribute('href', '/api/ra/approvals/board.xlsx?kind=head_office')
   const bar = page.getByRole('search').filter({ visible: true })
   const labels = await bar.locator('[aria-label]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
@@ -421,9 +425,10 @@ test('Approval exports each tab to Excel and the BCM board filters and reminds i
   expect(log.signoff.at(-1)).toEqual(['nudge-many', { assessment_ids: [1] }])
 })
 
-test('the BCM board only reminds on an RA I made, as SCCA\'s', async ({ page }) => {
+test('the BCM board only reminds on an RA I made, as SCCA\'s (an old Approval link opens it)', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/approval?tab=board&q=own')
+  await expect(page).toHaveURL(/\/ra\/control-center\?tab=board&q=own$/, { timeout: 60_000 })
   const board = page.getByRole('table').filter({ visible: true })
   await expect(board.getByText('Your own RA: reminders only')).toBeVisible({ timeout: 60_000 })
   await page.getByRole('button', { name: /^Act on/ }).click()

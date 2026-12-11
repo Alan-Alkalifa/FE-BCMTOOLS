@@ -57,6 +57,15 @@ const { data: summary, refresh: refreshSummary } = useTaskSummary()
 onActivated(() => {
   if (summary.value) refreshSummary()
 })
+/** The module's BCM Control Center, for whoever may open it (SCCA, RA HO, RA Branch). */
+function controlCenterLink(module: TaskModule): string | null {
+  if (module === 'scca') return can('scca.control_center.view') ? SCCA_CONTROL_CENTER_PATH : null
+  if (module === 'ra' || module === 'ra_branch') {
+    const kind = module === 'ra' ? 'head_office' : 'branch'
+    return can(RA_MODULES[kind].perm.controlCenter) ? raControlCenterPath(kind) : null
+  }
+  return null
+}
 function tasksLink(module: TaskModule, filter: TaskCardFilter) {
   const query: Record<string, string> = { module }
   for (const [key, value] of Object.entries(filter))
@@ -211,8 +220,8 @@ const greeting = computed(() => {
             TASK_MODULES[glance.module]
           }}</span>
           <ULink
-            v-if="glance.module === 'scca' && can('scca.control_center.view')"
-            :to="SCCA_CONTROL_CENTER_PATH"
+            v-if="controlCenterLink(glance.module)"
+            :to="controlCenterLink(glance.module)!"
             class="ms-auto text-sm font-normal text-primary hover:underline"
           >
             Open BCM Control Center

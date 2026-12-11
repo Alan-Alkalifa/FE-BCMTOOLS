@@ -4,24 +4,36 @@ import type { RaWindowException } from '~/composables/useRaWindows'
 import RaWindowExceptionForm from '~/components/ra/RaWindowExceptionForm.vue'
 
 /**
- * RA > Window exceptions and RA Branch > Window exceptions (BCM Admin,
- * `ra.window.exception` / `ra_branch.window.exception`), as SCCA's: open one building or branch
- * for one reason outside the assessment windows, until a date. An Annual review exception
- * ignores the window's due-by cut-off; a Structural change exception lets an overdue building
- * take a Structural change. Every grant, change and revoke is in the audit log.
+ * Window exceptions of RA HO or RA Branch (BCM Admin, `ra.window.exception` /
+ * `ra_branch.window.exception`), as SCCA's: open one building or branch for one reason outside
+ * the assessment windows, until a date. An Annual review exception ignores the window's due-by
+ * cut-off; a Structural change exception lets an overdue building take a Structural change.
+ * Every grant, change and revoke is in the audit log. A tab of the module's BCM Control Center
+ * (it was RA HO and RA Branch > Window exceptions). The status filter is in the URL.
  */
 const ra = useRaModule()
+const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const exceptionForm = useOverlay().create(RaWindowExceptionForm)
 
 const STATUSES = [
   { label: 'Active', value: 'active' },
+  { label: 'Ending within 7 days', value: 'expiring' },
+  { label: 'Used (an RA started)', value: 'used' },
+  { label: 'Ended unused', value: 'unused' },
   { label: 'Ended', value: 'ended' },
   { label: 'Revoked', value: 'revoked' },
   { label: 'All', value: 'all' },
 ]
-const status = ref('active')
+const status = computed<string>({
+  get: () => {
+    const value = route.query.status
+    return STATUSES.some((item) => item.value === value) ? value as string : 'active'
+  },
+  set: (value) => router.replace({ query: { ...route.query, status: value === 'active' ? undefined : value } }),
+})
 const reason = ref<string | undefined>(undefined)
 const search = ref('')
 const q = ref('')
@@ -32,15 +44,13 @@ watch(search, (value) => {
 })
 onBeforeUnmount(() => clearTimeout(searchTimer))
 
-// The page is one module's for its whole life (each module has its own route).
+// The tab is one module's for its whole life (each module has its own route).
 const kind = ra.value.kind
 const { data, status: loading, error, refresh } = useAsyncData(
   `ra-window-exceptions-${kind}`,
   () => raWindowExceptionApi.list(kind, { status: status.value, reason: reason.value, q: q.value || undefined }),
   { watch: [status, reason, q] },
 )
-// The tabs are kept alive: read the list again when the page is shown again.
-onActivated(() => refresh())
 const rows = computed(() => data.value?.items ?? [])
 const reasons = computed(() => data.value?.reasons ?? [])
 const reasonItems = computed(() => reasons.value.map((item) => ({ label: item.label, value: item.code })))
@@ -56,10 +66,19 @@ const columns = computed<TableColumn<RaWindowException>[]>(() => [
   { id: 'actions', header: '' },
 ])
 
+const STATE = {
+  active: { label: 'Active', color: 'success' as const, icon: 'i-lucide-circle-check' },
+  expiring: { label: 'Ending soon', color: 'warning' as const, icon: 'i-lucide-hourglass' },
+  used: { label: 'Ended, used', color: 'neutral' as const, icon: 'i-lucide-circle-check-big' },
+  unused: { label: 'Ended unused', color: 'neutral' as const, icon: 'i-lucide-circle-slash' },
+  revoked: { label: 'Revoked', color: 'neutral' as const, icon: 'i-lucide-ban' },
+}
+/** The row's state (an older backend has none: from its dates). */
 function state(row: RaWindowException) {
-  if (row.revoked_at) return { label: 'Revoked', color: 'neutral' as const, icon: 'i-lucide-ban' }
+  if (row.state) return STATE[row.state]
+  if (row.revoked_at) return STATE.revoked
   if (!row.active) return { label: 'Ended', color: 'neutral' as const, icon: 'i-lucide-circle-slash' }
-  return { label: 'Active', color: 'success' as const, icon: 'i-lucide-circle-check' }
+  return STATE.active
 }
 
 async function open(exception: RaWindowException | null) {
@@ -93,24 +112,9 @@ function actions(row: RaWindowException): DropdownMenuItem[] {
 </script>
 
 <template>
-  <AppPage
-    :title="`${ra.title} window exceptions`"
-    :description="`Open one ${ra.location.lower} for one reason outside the assessment windows, until a date you set.`"
-    icon="i-lucide-calendar-clock"
-    :crumbs="[{ label: ra.title, to: raPath(ra.kind, 'monitoring') }, { label: 'Window exceptions' }]"
-  >
-    <template #actions>
-      <UButton
-        icon="i-lucide-plus"
-        label="Grant exception"
-        :disabled="!reasons.length"
-        @click="open(null)"
-      />
-    </template>
-
+  <div class="space-y-6">
     <UAlert
       v-if="error"
-      class="mb-6"
       color="error"
       variant="subtle"
       icon="i-lucide-circle-alert"
@@ -119,7 +123,6 @@ function actions(row: RaWindowException): DropdownMenuItem[] {
     />
     <UAlert
       v-else-if="allYear"
-      class="mb-6"
       color="info"
       variant="subtle"
       icon="i-lucide-info"
@@ -134,7 +137,7 @@ function actions(row: RaWindowException): DropdownMenuItem[] {
             <USelect
               v-model="status"
               :items="STATUSES"
-              class="w-36"
+              class="w-56"
             />
           </UFormField>
           <UFormField label="Reason">
@@ -163,6 +166,13 @@ function actions(row: RaWindowException): DropdownMenuItem[] {
             label="Clear"
             @click="() => { reason = undefined; search = '' }"
           />
+          <UButton
+            class="ms-auto"
+            icon="i-lucide-plus"
+            label="Grant exception"
+            :disabled="!reasons.length"
+            @click="open(null)"
+          />
         </div>
       </template>
       <UTable
@@ -181,6 +191,12 @@ function actions(row: RaWindowException): DropdownMenuItem[] {
             <template v-if="!row.original.location_id">
               · not registered yet
             </template>
+          </p>
+          <p
+            v-if="row.original.assessments?.length"
+            class="text-xs text-muted"
+          >
+            {{ row.original.assessments.map((item) => item.ref_no ?? `#${item.id}`).join(', ') }}
           </p>
         </template>
         <template #reason-cell="{ row }">
@@ -240,5 +256,5 @@ function actions(row: RaWindowException): DropdownMenuItem[] {
         </template>
       </UTable>
     </UCard>
-  </AppPage>
+  </div>
 </template>

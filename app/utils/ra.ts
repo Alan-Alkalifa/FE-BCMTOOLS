@@ -218,7 +218,8 @@ export interface RaModule {
   licom: { label: string, short: string, hint: string }
   signoffRoles: readonly RaSignoffRoleOption[]
   /** RA (head office) and RA Branch are granted separately: ra.* and ra_branch.*. */
-  perm: { access: string, edit: string, manage: string }
+  /** controlCenter: the module's BCM Control Center; windowException: its Window exceptions. */
+  perm: { access: string, edit: string, manage: string, controlCenter: string, windowException: string }
 }
 
 /** Either side opens the shared Location pages (buildings, map, disasters, guidebook). */
@@ -241,7 +242,7 @@ export const RA_MODULES: Record<RaKind, RaModule> = {
     lic: { label: 'Location incident coordinator (LIC)', short: 'LIC', hint: 'The assessor: whoever makes the RA.' },
     licom: { label: 'Location incident commander (LICOM) / alternate', short: 'LICOM', hint: '' },
     signoffRoles: RA_SIGNOFF_ROLES,
-    perm: { access: 'ra.access', edit: 'ra.edit', manage: 'ra.manage' },
+    perm: { access: 'ra.access', edit: 'ra.edit', manage: 'ra.manage', controlCenter: 'ra.control_center.view', windowException: 'ra.window.exception' },
   },
   branch: {
     kind: 'branch',
@@ -256,7 +257,7 @@ export const RA_MODULES: Record<RaKind, RaModule> = {
     lic: { label: 'BOSM', short: 'BOSM', hint: 'The assessor, with a WhatsApp number.' },
     licom: { label: 'NRSOH', short: 'NRSOH', hint: 'With a WhatsApp number.' },
     signoffRoles: RA_BRANCH_SIGNOFF_ROLES,
-    perm: { access: 'ra_branch.access', edit: 'ra_branch.edit', manage: 'ra_branch.manage' },
+    perm: { access: 'ra_branch.access', edit: 'ra_branch.edit', manage: 'ra_branch.manage', controlCenter: 'ra_branch.control_center.view', windowException: 'ra_branch.window.exception' },
   },
 }
 
@@ -1044,4 +1045,9 @@ export function raYearItems(first = 2000, last = new Date().getFullYear()) {
 export function raDefaultReviewYears(span = 10) {
   const to = new Date().getFullYear()
   return { from: to - span + 1, to }
+}
+
+/** A module's BCM Control Center (RA HO or RA Branch), as SCCA's. */
+export function raControlCenterPath(kind: RaKind) {
+  return `${RA_MODULES[kind].base}/control-center`
 }

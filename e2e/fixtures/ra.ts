@@ -1025,8 +1025,94 @@ function paged<T>(items: T[], extra: Record<string, unknown> = {}) {
   return { items, page: 1, per_page: 25, total: items.length, pages: 1, ...extra }
 }
 
+/** GET /api/ra/control-center/overview (RA HO or RA Branch > BCM Control Center > Overview). */
+export function raControlOverview(branch: boolean) {
+  const roles = branch ? BRANCH_ROLES : HO_ROLES
+  const longest = { ...waitingRow(branch, roles[2]!, 8, 8), signer: userRef(3) }
+  const prefix = branch ? 'RAB' : 'RA'
+  return {
+    kind: branch ? 'branch' : 'head_office',
+    generated_at: '2026-12-11T07:05:00Z',
+    today: '2026-12-11',
+    kpis: {
+      drafts: 9, waiting_submission: 4, need_revision: 3, in_revision: 2, in_approval: 5, escalated: 1,
+      overdue: 3, overdue_no_draft: 2, due_30: 4, due_90: 6, final: 40, active_exceptions: 2, expiring_exceptions: 1,
+    },
+    windows: {
+      off: false,
+      reasons: [
+        { code: 'annual_review', label: 'Annual review', open: null, next: null },
+        { code: 'new_building', label: 'New building', open: null, next: null },
+      ],
+      campaign: {
+        reason: 'annual_review',
+        label: 'Annual review',
+        window: { id: 1, key: 'k1', name: 'Dec 2026', reasons: ['annual_review'], starts_on: '2026-12-01', ends_on: '2026-12-31', grace_days: 5, grace_ends_on: '2027-01-05', reminder_days: [14], due_by: null },
+        phase: 'open',
+        days_left: 20,
+        cut_off: '2026-12-31',
+        in_scope: 20, not_started: 5, draft: 6, in_approval: 4, final: 5, started_percent: 75,
+        notices: [{ kind: 'open', days_before: 0, planned_on: '2026-12-01', state: 'sent', emails: 12, first_sent_at: '2026-12-01T01:00:00Z' }],
+        open_drafts: 6,
+      },
+    },
+    board: {
+      total: 5,
+      escalated: 1,
+      steps: [{ step: roles[2]!, step_title: stepTitle(branch, roles[2]!), waiting: 5, oldest_working_days: 8, escalated: 1 }],
+      longest: [longest, { ...longest, id: 9, ref_no: `${prefix}-2026-0009`, can_act: false }],
+    },
+    exceptions: {
+      active: 2,
+      expiring: 1,
+      unused: 0,
+      granted_this_month: 1,
+      expiring_items: [{
+        id: 7, kind: branch ? 'branch' : 'head_office', reason: 'annual_review', reason_label: 'Annual review', location_id: 1,
+        location_code: branch ? 'BR-0001' : 'HO-0001', location_name: 'Griya CIMB Niaga 2', ends_on: '2026-12-14', note: 'Audit finding',
+        granted_by: 'Rina', granted_at: '2026-12-02T03:00:00Z', updated_by: null, updated_at: null, revoked_by: null, revoked_at: null,
+        active: true, state: 'expiring', days_left: 3, assessments: [],
+      }],
+    },
+    renewals: {
+      buckets: [
+        { bucket: 'overdue', label: 'Overdue', total: 3, with_draft: 1, no_draft: 2 },
+        { bucket: 'due_30', label: 'Due in 30 days', total: 4, with_draft: 2, no_draft: 2 },
+        { bucket: 'due_90', label: 'Due in 31–90 days', total: 6, with_draft: 1, no_draft: 5 },
+      ],
+    },
+    config: {
+      active: { code: 'V2', name: 'V2', published_at: '2026-10-21T03:00:00Z', published_by: 'Budi Santoso', requested_by: 'Dewi Lestari' },
+      waiting: [{ id: 5, code: 'V3', name: 'V3', requested_by: 'Dewi Lestari', requested_at: '2026-12-04T03:00:00Z', working_days_waiting: 5 }],
+      drafts_on_older_versions: 2,
+    },
+    health: {
+      state: 'running',
+      last_run: { started_at: '2026-12-11T07:00:00Z', finished_at: '2026-12-11T07:00:03Z', skipped: null, error: null, result: { reminded: 3, escalated: 1 } },
+      last_completed_at: '2026-12-11T07:00:00Z',
+      sending_hours: { start: 8, end: 17 },
+      emails: { days: 7, sent: 41, retrying: 0, failed: 1 },
+      outbox_link: true,
+    },
+    attention: {
+      total: 4,
+      items: [
+        { kind: 'escalated', rank: 1, title: `${longest.ref_no}  ·  Griya CIMB Niaga 2`, detail: 'Waiting for Rina', age_days: 8, age_unit: 'working_days', assessment_id: longest.id },
+        { kind: 'exception_ending', rank: 2, title: `${branch ? 'BR-0001' : 'HO-0001'}  ·  exception`, detail: 'Ends 2026-12-14, no RA started', age_days: 3, age_unit: 'days_left', exception_id: 7, ends_on: '2026-12-14' },
+        { kind: 'overdue_renewal', rank: 4, title: 'Menara CIMB Niaga', detail: 'Overdue renewal, no draft', age_days: 21, age_unit: 'days_overdue', location_id: 2 },
+        { kind: 'location_waiting', rank: 5, title: 'Gedung Baru', detail: 'New building waiting for approval', age_days: 6, age_unit: 'working_days', location_id: 3 },
+      ],
+    },
+  }
+}
+
 /** Mocks the RA Monitoring (overview, renewals, register, bottlenecks) and Approval lists. */
 async function mockRaWorkflow(page: Page, log: RaMockLog) {
+  await page.route(/\/api\/ra\/control-center\/overview/, async (route) => {
+    const url = new URL(route.request().url())
+    log.workflow.push(`${url.pathname}${url.search}`)
+    await route.fulfill({ json: raControlOverview(url.searchParams.get('kind') === 'branch') })
+  })
   await page.route(/\/api\/ra\/(monitoring|approvals)\//, async (route) => {
     const url = new URL(route.request().url())
     log.workflow.push(`${url.pathname}${url.search}`)

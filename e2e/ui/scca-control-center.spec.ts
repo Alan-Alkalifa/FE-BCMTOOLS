@@ -9,6 +9,8 @@ test.setTimeout(90_000)
 
 test('the menu opens the BCM Control Center with the KPIs and every panel', async ({ page }) => {
   await mockScca(page)
+  // Home reads the task summary: an unmocked call would sign the test user out.
+  await page.route('**/api/tasks/summary', (route) => route.fulfill({ json: { modules: [] } }))
   await page.goto('/')
   await page.getByRole('link', { name: 'BCM Control Center' }).first().click()
   await expect(page).toHaveURL(/\/scca\/control-center$/)
