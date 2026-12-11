@@ -26,7 +26,7 @@ const actionsId = `bianca-actions-${useId()}`
     icon="i-lucide-badge-check"
     :description="data ? [data.org_group, data.sub_directorate, data.directorate].filter(Boolean).join(' · ') : undefined"
     :crumbs="[
-      { label: 'BIANCA' },
+      { label: 'BIA' },
       { label: 'Approval', to: '/bianca/approval' },
       { label: data?.ref_no ?? 'BIA' },
     ]"

@@ -109,7 +109,7 @@ const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(r
           v-if="can('bianca.settings.manage') && can('bianca.config.view')"
           to="/admin/bianca-config?tab=reminders"
           class="text-primary hover:underline"
-        >BIANCA configuration &gt; Reminders and escalation</NuxtLink><span v-else>the BIANCA reminder rules</span>.
+        >BIA configuration &gt; Reminders and escalation</NuxtLink><span v-else>the BIA reminder rules</span>.
       </p>
       <div class="flex flex-wrap items-center gap-2">
         <UButton

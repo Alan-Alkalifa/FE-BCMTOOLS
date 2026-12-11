@@ -2,6 +2,7 @@ import type { BiancaListItems, BiancaGrade, BiancaSigner, BiancaStep } from '~/c
 
 import type { BiancaEvent, BiancaSignoffRow } from '~/composables/useBiancaApproval'
 import type { BiancaStatus } from '~/utils/bianca'
+import type { OrganizationChange } from '~/utils/bianca-organization'
 
 /** One workbook cell the upload reader or the completeness check names. */
 export interface BiancaProblem {
@@ -183,12 +184,40 @@ export type BiancaHeader
       signoff_users: Record<string, number | null>
     }
 
+export interface BiancaWindowException {
+  id: number
+  reason: 'new_group' | 'annual_review' | string
+  directorate: string
+  sub_directorate: string
+  org_group: string
+  ends_on: string
+  note: string
+  granted_by: string | null
+  granted_at: string | null
+  updated_by: string | null
+  updated_at: string | null
+  revoked_by: string | null
+  revoked_at: string | null
+  active: boolean
+}
+
+export interface BiancaWindowState {
+  reason?: string
+  edit_until: string | null
+  phase: 'open' | 'grace' | 'closed' | null
+  window: WindowView | null
+  exception: BiancaWindowException | null
+}
+
 export interface BiancaSummary {
   id: number
   ref_no: string | null
   directorate: string | null
   sub_directorate: string | null
   org_group: string | null
+  assessment_reason?: string | null
+  edit_until?: string | null
+  window_phase?: 'open' | 'grace' | 'closed' | null
   status: BiancaStatus
   /** Why the BIA is invalid: the organization change that ended its unit (newer backends). */
   invalid_reason?: string | null
@@ -254,10 +283,23 @@ export interface BiancaAssessment extends Omit<BiancaSummary, 'functions'>, Bian
   problems: string[]
   warnings: string[]
   can_edit: boolean
+  window?: BiancaWindowState | null
   /** The Group's organisation structure, attached on the RA Questionnaire. */
   org_structure: BiancaAttachment | null
   /** Every organisation structure it had, newest first (replaced and removed ones are kept). */
   org_structure_versions?: BiancaOrgStructureVersion[]
+  organization_unit?: {
+    directorate: string | null
+    sub_directorate: string | null
+    org_group: string | null
+    code: string | null
+    origin: string | null
+    description?: string | null
+    is_active: boolean
+    exists: boolean
+    path_changed: boolean
+  } | null
+  org_changes?: OrganizationChange[]
   can_delete: boolean
 }
 
@@ -423,6 +465,34 @@ export function useBiancaLookups(assessmentId?: MaybeRefOrGetter<number | undefi
 
 export function useBiancaOrgRevision() {
   return useState('bianca-organization-revision', () => 0)
+}
+
+export interface BiancaReasonWindow extends ReasonWindow {
+  kind: 'new' | 'annual'
+}
+
+export function useBiancaWindows() {
+  return useFetch<{ today: string, reasons: BiancaReasonWindow[] }>('/api/bianca/windows/current', {
+    key: 'bianca-windows-current',
+  })
+}
+
+export interface BiancaExceptionInput {
+  reason: string
+  directorate: string
+  sub_directorate: string
+  org_group: string
+  ends_on: string
+  note: string
+}
+
+const BIANCA_EXCEPTIONS = '/api/bianca/window-exceptions'
+export const biancaWindowExceptionApi = {
+  list: (query: { status?: string, reason?: string, q?: string }) =>
+    $fetch<{ items: BiancaWindowException[], reasons: { code: string, label: string, kind: string, availability: WindowAvailability }[] }>(BIANCA_EXCEPTIONS, { query }),
+  grant: (body: BiancaExceptionInput) => $fetch<BiancaWindowException>(BIANCA_EXCEPTIONS, { method: 'POST', body }),
+  update: (id: number, body: { ends_on?: string, note?: string }) => $fetch<BiancaWindowException>(`${BIANCA_EXCEPTIONS}/${id}`, { method: 'PUT', body }),
+  revoke: (id: number) => $fetch<BiancaWindowException>(`${BIANCA_EXCEPTIONS}/${id}`, { method: 'DELETE' }),
 }
 
 function upload(file: File, useMaster?: Record<number, number>) {

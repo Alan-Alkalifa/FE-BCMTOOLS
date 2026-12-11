@@ -1,4 +1,5 @@
 import type { BiancaOrgStructureVersion } from '~/composables/useBianca'
+import type { OrganizationChange } from '~/utils/bianca-organization'
 import type { AuditEvent, Page } from '~/composables/useAdmin'
 import type {
   BiaCategory,
@@ -21,6 +22,7 @@ export interface BiaAssessmentRef {
   assessment_date: string | null
   reason: BiaReason
   status: BiaStatus
+  invalid_reason?: string | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -81,6 +83,7 @@ export interface BiaMonitorGroupRow {
   group_users?: BiaGroupUser[]
   directorate_users?: BiaGroupUser[]
   can_generate: boolean
+  renewal_problem?: string | null
   stuck_approval?: boolean
   history: BiaAssessmentRef[]
 }
@@ -312,6 +315,7 @@ export interface BiaAssessmentDetail {
   renewal_date: string | null
   reason: BiaReason
   status: BiaStatus
+  invalid_reason?: string | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -447,6 +451,18 @@ export interface BiaAssessmentDetail {
     url: string
   } | null
   org_structure_versions?: BiancaOrgStructureVersion[]
+  organization_unit?: {
+    directorate: string | null
+    sub_directorate: string | null
+    org_group: string | null
+    code: string | null
+    origin: string | null
+    description: string | null
+    is_active: boolean
+    exists: boolean
+    path_changed: boolean
+  } | null
+  org_changes?: OrganizationChange[]
 }
 
 export interface BiaMonitoringFilters {
@@ -495,6 +511,7 @@ export interface BiaGroupHistoryRow {
   ref_no: string | null
   reason: BiaReason
   status: BiaStatus
+  invalid_reason?: string | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -789,6 +806,61 @@ export const biancaSettingsApi = {
     $fetch<BiancaSettings>('/api/bianca/settings', { method: 'PUT', body }),
   runNow: () =>
     $fetch<BiancaRunRemindersResult>('/api/bianca/settings/run-reminders', { method: 'POST' }),
+}
+
+export interface BiancaEmailTemplateEntry {
+  subject: string
+  heading: string
+  body: string
+  fields: string[]
+}
+
+export interface BiancaEmailTemplateVariable {
+  key: string
+  token: string
+  label: string
+  sample: string
+}
+
+export interface BiancaEmailTemplateSpec {
+  key: string
+  category: string
+  label: string
+  description: string
+  default_subject: string
+  default_heading: string
+  default_body: string
+  default_fields: string[]
+  has_email_actions: boolean
+  variables: BiancaEmailTemplateVariable[]
+}
+
+export interface BiancaEmailFieldOption {
+  key: string
+  label: string
+  sample: string
+}
+
+export interface BiancaEmailTemplatesConfig {
+  templates: Record<string, BiancaEmailTemplateEntry>
+  catalog: BiancaEmailTemplateSpec[]
+  fields: BiancaEmailFieldOption[]
+  updated_at?: string | null
+  updated_by?: string | null
+}
+
+export const biancaEmailTemplatesApi = {
+  get: () => $fetch<BiancaEmailTemplatesConfig>('/api/bianca/email-templates'),
+  save: (templates: Record<string, BiancaEmailTemplateEntry>) =>
+    $fetch<BiancaEmailTemplatesConfig>('/api/bianca/email-templates', {
+      method: 'PUT',
+      body: { templates },
+    }),
+  preview: (body: { key: string, subject: string, heading?: string, body: string, fields: string[], show_actions?: boolean }) =>
+    $fetch<{ subject: string, heading: string, has_email_actions: boolean, html: string }>('/api/bianca/email-templates/preview', {
+      method: 'POST',
+      body,
+    }),
 }
 
 export interface BiaManualRemindResult {

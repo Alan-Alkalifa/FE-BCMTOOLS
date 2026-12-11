@@ -58,6 +58,7 @@ export type BiancaConfigPayload = Record<BiancaListKey, string[]> & {
   dependency_slots: number
   /** How long a final BIA stays valid before it is due for review, in months (12 by default). */
   review_period_months: number
+  window_reasons?: Record<'new_group' | 'annual_review', WindowAvailability>
   staff_grades: BiancaGrade[]
   signoff_steps: BiancaStep[]
   guides: Record<string, string>
@@ -105,6 +106,7 @@ export interface BiancaConfigVersion {
   published_at: string | null
   used_by: number
   payload: BiancaConfigPayload
+  windows?: ConfigWindow[]
   changes: { part: string, path?: string[], change?: 'added' | 'removed' | 'changed', before: unknown, after: unknown, previous_version?: string | null, previous_value?: unknown, current_version?: string, current_value?: unknown }[]
 }
 
@@ -113,6 +115,8 @@ export const biancaConfigApi = {
   start: () => $fetch<BiancaConfigVersion>(BIA_CONFIG, { method: 'POST' }),
   save: (id: number, body: { revision: number, name: string, notes: string | null, payload: BiancaConfigPayload, list_items: Partial<BiancaListItems> }) =>
     $fetch<BiancaConfigVersion>(`${BIA_CONFIG}/${id}`, { method: 'PUT', body }),
+  setWindows: (id: number, body: { window_reasons?: Record<'new_group' | 'annual_review', WindowAvailability>, windows: ConfigWindow[] }) =>
+    $fetch<BiancaConfigVersion>(`${BIA_CONFIG}/${id}/windows`, { method: 'PUT', body }),
   action: (id: number, revision: number, action: 'request-publish' | 'withdraw' | 'publish') =>
     $fetch<BiancaConfigVersion>(`${BIA_CONFIG}/${id}/${action}`, { method: 'POST', body: { revision } }),
   discard: (id: number, revision: number) => $fetch(`${BIA_CONFIG}/${id}`, { method: 'DELETE', body: { revision } }),

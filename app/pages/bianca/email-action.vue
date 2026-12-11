@@ -121,7 +121,7 @@ const year = new Date().getFullYear()
               BCM Tools
             </p>
             <p class="text-xs text-muted">
-              BIANCA Email Approval
+              BIA Email Approval
             </p>
           </div>
         </div>
@@ -158,7 +158,7 @@ const year = new Date().getFullYear()
             <UButton
               to="/bianca/approval"
               icon="i-lucide-log-in"
-              label="Sign in to BIANCA Approval"
+              label="Sign in to BIA Approval"
             />
           </div>
         </div>

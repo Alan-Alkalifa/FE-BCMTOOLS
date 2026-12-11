@@ -48,7 +48,7 @@ async function startRenewal() {
   }
 }
 
-type DetailTab = 'sign' | 'ra' | 'functions' | 'appendix' | 'approval'
+type DetailTab = 'sign' | 'ra' | 'functions' | 'organization' | 'appendix' | 'approval'
 const FUNCTION_PARTS = ['impact', 'dependencies', 'recovery', 'timings'] as const
 type FunctionPartTab = (typeof FUNCTION_PARTS)[number]
 type FunctionCategoryFilter = 'all' | 'Business Critical' | 'Important' | 'Others'
@@ -483,6 +483,7 @@ function normalizeTabParam(raw: unknown): DetailTab {
   if (val === 'details' || val === 'sign') return 'sign'
   if (val === 'ra') return 'ra'
   if (val === 'functions' || FUNCTION_PARTS.includes(val as FunctionPartTab)) return 'functions'
+  if (val === 'organization') return 'organization'
   if (val === 'appendix') return 'appendix'
   if (val === 'approval' || val === 'signoff') return 'approval'
   return 'sign'
@@ -651,6 +652,7 @@ const COMMENT_TAB_LABELS: Record<string, string> = {
   sign: 'Sign off page',
   ra: 'RA questionnaire',
   functions: 'Business functions',
+  organization: 'Organization',
   appendix: 'Appendix',
   approval: 'Approval template',
 }
@@ -749,10 +751,24 @@ const tabAlertCounts = computed(() => {
   }
 })
 
+const canManageOrganization = computed(() => can('masterdata.access') || can('masterdata.organization.manage'))
+
+const orgTabBadge = computed(() => {
+  const current = detail.value
+  if (!current) return undefined
+  const count = current.org_changes?.length ?? 0
+  if (count > 0) return count
+  if (current.status === 'invalid' || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
+    return '!'
+  }
+  return undefined
+})
+
 const tabs = computed(() => [
   { label: 'Sign off page', value: 'sign', icon: 'i-lucide-signature', slot: 'sign' as const },
   { label: 'RA questionnaire', value: 'ra', icon: 'i-lucide-clipboard-list', slot: 'ra' as const, badge: tabAlertCounts.value.ra || undefined },
   { label: 'Business functions', value: 'functions', icon: 'i-lucide-workflow', slot: 'functions' as const, badge: tabAlertCounts.value.functions || undefined },
+  { label: 'Organization', value: 'organization', icon: 'i-lucide-network', slot: 'organization' as const, badge: orgTabBadge.value },
   { label: 'Appendix', value: 'appendix', icon: 'i-lucide-table-2', slot: 'appendix' as const },
   { label: 'Approval template', value: 'approval', icon: 'i-lucide-badge-check', slot: 'approval' as const },
 ])
@@ -816,7 +832,7 @@ const backNavigation = computed(() => {
 })
 
 const pageCrumbs = computed(() => [
-  { label: 'BIANCA' },
+  { label: 'BIA' },
   { label: 'Monitoring', to: '/bianca/monitoring' },
   ...(backNavigation.value.middleCrumb ? [backNavigation.value.middleCrumb] : []),
   ...(detail.value ? [{ label: detail.value.ref_no }] : []),
@@ -840,7 +856,7 @@ const statusGroupTooltip = computed(() => {
     return 'Annual renewal BIA is currently in progress.'
   }
   if (group === 'invalid' || current.status === 'invalid') {
-    return 'Its unit was renamed, moved or closed before it was final; it is kept read-only for reference.'
+    return current.invalid_reason || 'Its unit was renamed, moved or closed before it was final; it is kept read-only for reference.'
   }
   if (current.is_returned || current.revision_state === 'need_revision' || current.revision_state === 'in_revision') {
     return 'Returned by an approver for revision before resubmission.'
@@ -3492,6 +3508,70 @@ const highestCategoryTooltip = computed(() => {
         </div>
       </template>
 
+      <template #organization>
+        <BiancaOrganizationPanel
+          :status="detail.status"
+          :invalid-reason="detail.invalid_reason"
+          :recorded-group="detail.group"
+          :organization-unit="detail.organization_unit"
+          :org-changes="detail.org_changes"
+          :can-manage-organization="canManageOrganization"
+        >
+          <UCard :ui="DETAIL_CARD_UI">
+            <template #header>
+              <h2 class="text-sm font-semibold text-highlighted">
+                Group Organisation Structure (RA Questionnaire Attachment)
+              </h2>
+            </template>
+            <div
+              v-if="detail.org_structure"
+              class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default p-3.5 text-sm"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <UIcon
+                  name="i-lucide-paperclip"
+                  class="size-5 shrink-0 text-muted"
+                />
+                <div class="min-w-0">
+                  <p class="truncate font-medium text-highlighted">
+                    {{ detail.org_structure.filename }}
+                  </p>
+                  <p class="text-xs text-muted">
+                    {{ formatFileSize(detail.org_structure.size) }}
+                    <template v-if="detail.org_structure.uploaded_by">
+                      · Uploaded by {{ detail.org_structure.uploaded_by }}
+                    </template>
+                    <template v-if="detail.org_structure.uploaded_at">
+                      · {{ formatDateTime(detail.org_structure.uploaded_at) }}
+                    </template>
+                  </p>
+                </div>
+              </div>
+              <UButton
+                :to="detail.org_structure.url"
+                external
+                download
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-download"
+                label="Download"
+              />
+            </div>
+            <p
+              v-else
+              class="text-sm text-muted"
+            >
+              No organisation structure file attached to this BIA.
+            </p>
+            <BiancaOrgStructureHistory
+              class="mt-3"
+              :versions="detail.org_structure_versions ?? []"
+            />
+          </UCard>
+        </BiancaOrganizationPanel>
+      </template>
+
       <template #appendix>
         <div class="mt-3 space-y-3.5">
           <UCard :ui="TABLE_CARD_UI">
@@ -3653,59 +3733,6 @@ const highestCategoryTooltip = computed(() => {
               compact
               :total="filteredAppendixFunctions.length"
               label="Appendix functions"
-            />
-          </UCard>
-
-          <UCard :ui="DETAIL_CARD_UI">
-            <template #header>
-              <h2 class="text-sm font-semibold text-highlighted">
-                Group Organisation Structure (RA Questionnaire Attachment)
-              </h2>
-            </template>
-            <div
-              v-if="detail.org_structure"
-              class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default p-3.5 text-sm"
-            >
-              <div class="flex items-center gap-3 min-w-0">
-                <UIcon
-                  name="i-lucide-paperclip"
-                  class="size-5 shrink-0 text-muted"
-                />
-                <div class="min-w-0">
-                  <p class="truncate font-medium text-highlighted">
-                    {{ detail.org_structure.filename }}
-                  </p>
-                  <p class="text-xs text-muted">
-                    {{ formatFileSize(detail.org_structure.size) }}
-                    <template v-if="detail.org_structure.uploaded_by">
-                      · Uploaded by {{ detail.org_structure.uploaded_by }}
-                    </template>
-                    <template v-if="detail.org_structure.uploaded_at">
-                      · {{ formatDateTime(detail.org_structure.uploaded_at) }}
-                    </template>
-                  </p>
-                </div>
-              </div>
-              <UButton
-                :to="detail.org_structure.url"
-                external
-                download
-                color="neutral"
-                variant="outline"
-                size="sm"
-                icon="i-lucide-download"
-                label="Download"
-              />
-            </div>
-            <p
-              v-else
-              class="text-sm text-muted"
-            >
-              No organisation structure file attached to this BIA.
-            </p>
-            <BiancaOrgStructureHistory
-              class="mt-3"
-              :versions="detail.org_structure_versions ?? []"
             />
           </UCard>
         </div>

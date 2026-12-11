@@ -278,7 +278,7 @@ const exampleFields = [
                       v-if="mtdByCategory[item.category]"
                       class="text-xs text-muted"
                     >
-                      Expected MTD in BIANCA: {{ mtdByCategory[item.category]!.join(', ') }}
+                      Expected MTD in BIA: {{ mtdByCategory[item.category]!.join(', ') }}
                     </p>
                   </td>
                 </tr>

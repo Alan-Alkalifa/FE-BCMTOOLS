@@ -35,6 +35,8 @@ const parts: Record<string, [section: string, label: string]> = {
   office_location_labels: ['Office location types', 'Location label'],
   guides: ['Guides and statements', 'Guide and statement text'],
   signoff_steps: ['Approval template', 'Sign-off steps'],
+  window_reasons: ['Assessment windows', 'Reason availability'],
+  windows: ['Assessment windows', 'Assessment windows'],
 }
 
 const changeStatus = defineStatusScale<'added' | 'removed' | 'changed'>({
