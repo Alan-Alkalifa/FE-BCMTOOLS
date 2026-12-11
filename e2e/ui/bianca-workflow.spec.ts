@@ -2005,3 +2005,64 @@ test('Monitoring detail Organization tab displays unit status, change timeline, 
 
   expect(pageErrors).toEqual([])
 })
+
+test('Approval detail tracks organization changes in decision panel and Organization tab', async ({ page }) => {
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+
+  const approvalAssessment = makeAssessment({
+    id: 1,
+    ref_no: 'BIA-2026-0001',
+    status: 'in_approval',
+    pending_role: 'group_head',
+    can_edit: false,
+    can_delete: false,
+    can_decide: true,
+    submitted_at: '2026-12-09T09:00:00Z',
+    organization_unit: {
+      directorate: 'Retail Banking',
+      sub_directorate: 'Digital Channels & Banking',
+      org_group: 'Digital Channels Group',
+      code: 'DCG-01',
+      origin: 'hr',
+      description: null,
+      is_active: true,
+      exists: true,
+      path_changed: true,
+    },
+    org_changes: [
+      {
+        id: 77,
+        kind: 'rename',
+        level: 'sub_directorate',
+        previous: { directorate: 'Retail Banking', sub_directorate: 'Digital Banking', org_group: '' },
+        current: { directorate: 'Retail Banking', sub_directorate: 'Digital Channels & Banking', org_group: '' },
+        effective_date: '2026-12-10',
+        reference: 'SK-ORG-55',
+        note: 'Unit aligned during approval review',
+        source: 'manual',
+        recorded_by: { id: 1, name: 'Test User' },
+        recorded_at: '2026-12-10T08:00:00Z',
+      },
+    ],
+  })
+
+  await setupBiancaMocks(page, approvalAssessment)
+  await page.goto('/bianca/approval/1')
+
+  await expect(page.getByText('Organization structure changed after this BIA was recorded')).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByText(/Master Data now shows Retail Banking › Digital Channels & Banking › Digital Channels Group/)).toBeVisible()
+
+  const orgTab = page.getByRole('tab', { name: /Organization/i })
+  await expect(orgTab).toBeVisible()
+  await orgTab.click()
+
+  await expect(page.getByText('Organization path updated after this BIA was recorded')).toBeVisible()
+  await expect(page.getByText('Organization hierarchy & Master Data status')).toBeVisible()
+  await expect(page.getByText('Moved / Renamed')).toBeVisible()
+  await expect(page.getByText('SK-ORG-55')).toBeVisible()
+  await expect(page.getByText('Unit aligned during approval review')).toBeVisible()
+
+  expect(pageErrors).toEqual([])
+})

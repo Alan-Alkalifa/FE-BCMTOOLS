@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { BiancaAssessment } from '~/composables/useBianca'
+import { organizationPathLabel } from '~/utils/bianca-organization'
 
 /**
  * The top of a BIA opened from Approval: where its sign-off stands and, for the signer of the
@@ -20,6 +21,16 @@ const current = computed(() => props.assessment.signoffs.find((step) => step.cur
 const returned = computed(() => props.assessment.status === 'draft' && props.assessment.in_revision
   ? props.assessment.signoffs.find((step) => step.status === 'rejected') ?? null
   : null)
+const orgUnit = computed(() => props.assessment.organization_unit ?? null)
+const orgUnitLabel = computed(() => {
+  if (!orgUnit.value) return ''
+  return organizationPathLabel({
+    directorate: orgUnit.value.directorate ?? undefined,
+    sub_directorate: orgUnit.value.sub_directorate ?? undefined,
+    org_group: orgUnit.value.org_group ?? undefined,
+  })
+})
+const orgChangesCount = computed(() => props.assessment.org_changes?.length ?? 0)
 const isLast = computed(() => {
   const steps = props.assessment.signoffs
   const at = steps.findIndex((step) => step.current)
@@ -77,7 +88,15 @@ async function decide() {
 <template>
   <div class="space-y-4">
     <UAlert
-      v-if="assessment.can_decide && current"
+      v-if="assessment.status === 'invalid'"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-octagon-x"
+      title="Invalid after an organization structure change"
+      :description="`${assessment.invalid_reason || 'This Group was renamed, moved, or closed before approval finished.'} It stays read-only for reference; start a new BIA for the unit.`"
+    />
+    <UAlert
+      v-else-if="assessment.can_decide && current"
       color="warning"
       variant="subtle"
       icon="i-lucide-hourglass"
@@ -123,6 +142,30 @@ async function decide() {
       :title="`Returned for changes by ${returned.name ?? returned.title}${returned.decided_at ? ` on ${formatDateTime(returned.decided_at)}` : ''}`"
       :description="`${returned.decision_note ? `Reason: ${returned.decision_note}\n` : ''}The BCM Coordinator fixes it in Manage and submits it again.`"
       :ui="{ description: 'whitespace-pre-line' }"
+    />
+    <UAlert
+      v-if="assessment.status !== 'invalid' && orgUnit?.path_changed"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-git-compare-arrows"
+      title="Organization structure changed after this BIA was recorded"
+      :description="`Master Data now shows ${orgUnitLabel}. Review the Organization tab below before making an approval decision.`"
+    />
+    <UAlert
+      v-else-if="assessment.status !== 'invalid' && orgUnit && !orgUnit.is_active"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-archive-x"
+      title="Group is inactive in Organization Master Data"
+      description="This Group or one of its parent units is currently closed or inactive in Master Data. Review the Organization tab below before deciding."
+    />
+    <UAlert
+      v-else-if="assessment.status !== 'invalid' && orgChangesCount > 0"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-network"
+      :title="`Organization change history (${orgChangesCount})`"
+      description="Organization changes are recorded for this Group or its parent units. Open the Organization tab below to inspect the timeline."
     />
 
     <UCard v-if="assessment.signoffs.length">

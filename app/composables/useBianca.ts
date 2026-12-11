@@ -2,6 +2,7 @@ import type { BiancaListItems, BiancaGrade, BiancaSigner, BiancaStep } from '~/c
 
 import type { BiancaEvent, BiancaSignoffRow } from '~/composables/useBiancaApproval'
 import type { BiancaStatus } from '~/utils/bianca'
+import type { OrganizationChange } from '~/utils/bianca-organization'
 
 /** One workbook cell the upload reader or the completeness check names. */
 export interface BiancaProblem {
@@ -221,6 +222,18 @@ export interface BiancaAssessment extends Omit<BiancaSummary, 'functions'>, Bian
   org_structure: BiancaAttachment | null
   /** Every organisation structure it had, newest first (replaced and removed ones are kept). */
   org_structure_versions?: BiancaOrgStructureVersion[]
+  organization_unit?: {
+    directorate: string | null
+    sub_directorate: string | null
+    org_group: string | null
+    code: string | null
+    origin: string | null
+    description?: string | null
+    is_active: boolean
+    exists: boolean
+    path_changed: boolean
+  } | null
+  org_changes?: OrganizationChange[]
   can_delete: boolean
 }
 
