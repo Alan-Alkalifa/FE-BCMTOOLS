@@ -100,6 +100,9 @@ async function save() {
           v-if="isAdmin && stepItems.length"
           label="Approval step"
           name="step_code"
+          :description="row.step_code && selectedCode && selectedCode !== row.step_code
+            ? 'Upcoming step: the new signer can approve once earlier steps finish.'
+            : undefined"
         >
           <USelectMenu
             v-model="selectedCode"

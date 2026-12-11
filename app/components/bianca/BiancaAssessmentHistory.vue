@@ -4,7 +4,7 @@ import type { AuditEvent } from '~/composables/useAdmin'
 
 /**
  * Assessment-scoped Audit & Activity history shown inside BIA Monitoring › Sign off page.
- * Supports switching between a stepped timeline (as Activity) and a structured table, plus Excel export.
+ * Displays a structured corporate audit table with search/filters and Excel/PDF export.
  */
 const props = defineProps<{
   assessmentId: number
@@ -15,8 +15,6 @@ const emit = defineEmits<{
   total: [count: number]
 }>()
 
-type HistoryViewMode = 'steps' | 'table'
-const viewMode = ref<HistoryViewMode>('steps')
 const search = ref('')
 const debouncedSearch = ref('')
 const group = ref('all')
@@ -104,9 +102,11 @@ function actorName(row: AuditEvent) {
 }
 
 const columns: TableColumn<AuditEvent>[] = [
-  { accessorKey: 'created_at', header: 'When' },
-  { id: 'event', header: 'Activity' },
-  { accessorKey: 'actor', header: 'By' },
+  { accessorKey: 'created_at', header: 'Created at', meta: { class: { th: 'w-40', td: 'w-40 whitespace-nowrap tabular-nums text-xs text-muted' } } },
+  { id: 'task', header: 'Task', meta: { class: { th: 'w-56', td: 'w-56' } } },
+  { id: 'event', header: 'Activity', meta: { class: { th: 'min-w-48', td: 'min-w-48' } } },
+  { id: 'status', header: 'Status', meta: { class: { th: 'w-28 text-center', td: 'w-28 text-center' } } },
+  { accessorKey: 'actor', header: 'Name', meta: { class: { th: 'w-36', td: 'w-36' } } },
 ]
 </script>
 
@@ -123,38 +123,6 @@ const columns: TableColumn<AuditEvent>[] = [
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <div
-            class="inline-flex rounded-lg border border-default bg-elevated/40 p-0.5"
-            role="group"
-            aria-label="History view mode"
-          >
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition"
-              :class="viewMode === 'steps' ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-              :aria-pressed="viewMode === 'steps'"
-              @click="viewMode = 'steps'"
-            >
-              <UIcon
-                name="i-lucide-history"
-                class="size-3.5 shrink-0"
-              />
-              Steps
-            </button>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition"
-              :class="viewMode === 'table' ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted'"
-              :aria-pressed="viewMode === 'table'"
-              @click="viewMode = 'table'"
-            >
-              <UIcon
-                name="i-lucide-table-2"
-                class="size-3.5 shrink-0"
-              />
-              Table
-            </button>
-          </div>
           <UButton
             :to="exportUrl"
             external
@@ -240,53 +208,6 @@ const columns: TableColumn<AuditEvent>[] = [
       {{ hasFilters ? 'No activity matches the selected filters.' : 'No activity recorded for this BIA yet.' }}
     </p>
 
-    <div
-      v-else-if="viewMode === 'steps'"
-      class="px-5 py-5"
-    >
-      <ol class="relative ms-3 space-y-3 border-s border-default ps-6">
-        <li
-          v-for="row in activity.data.value.items"
-          :key="row.id"
-          class="relative"
-        >
-          <span class="absolute -start-9 top-3 flex size-6 items-center justify-center rounded-full bg-default ring-1 ring-default">
-            <UIcon
-              :name="biancaActivity(row.event).icon"
-              class="size-3.5"
-              :class="TONE_CLASS[biancaActivity(row.event).tone] ?? 'text-muted'"
-            />
-          </span>
-          <div class="rounded-lg border border-default/70 bg-default px-4 py-3">
-            <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                <p class="text-sm font-medium text-highlighted">
-                  {{ biancaActivity(row.event).label }}
-                </p>
-                <UBadge
-                  v-if="row.detail?.backfilled"
-                  label="Earlier history"
-                  color="neutral"
-                  variant="outline"
-                  size="xs"
-                />
-              </div>
-              <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted sm:text-right">
-                <span class="font-medium text-default">{{ actorName(row) }}</span>
-                <span v-if="row.created_at">· {{ formatDateTime(row.created_at) }}</span>
-              </div>
-            </div>
-            <p
-              v-if="biancaActivityDetail(row)"
-              class="mt-2 rounded-md bg-elevated/60 px-3 py-1.5 text-xs text-default"
-            >
-              {{ biancaActivityDetail(row) }}
-            </p>
-          </div>
-        </li>
-      </ol>
-    </div>
-
     <UTable
       v-else
       :data="activity.data.value.items"
@@ -296,36 +217,54 @@ const columns: TableColumn<AuditEvent>[] = [
       :aria-label="`Audit and activity history of ${refNo || 'this BIA'}`"
       tabindex="0"
       :loading="activity.status.value === 'pending'"
-      :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+      :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top py-3' }"
     >
       <template #created_at-cell="{ row }">
-        <span class="whitespace-nowrap">{{ formatDateTime(row.original.created_at) || '—' }}</span>
+        <span>{{ formatDateTime(row.original.created_at) || '—' }}</span>
+      </template>
+      <template #task-cell="{ row }">
+        <span class="text-xs font-semibold leading-5 text-default">{{ biancaActivityTask(row.original) }}</span>
       </template>
       <template #event-cell="{ row }">
-        <p class="flex items-center gap-1.5 font-medium text-highlighted">
+        <p class="flex flex-wrap items-center gap-1.5 text-sm font-medium leading-5 text-highlighted">
           <UIcon
             :name="biancaActivity(row.original.event).icon"
             class="size-4 shrink-0"
             :class="TONE_CLASS[biancaActivity(row.original.event).tone] ?? 'text-muted'"
           />
           <span>{{ biancaActivity(row.original.event).label }}</span>
-          <UBadge
+          <span
             v-if="row.original.detail?.backfilled"
-            label="Earlier history"
-            color="neutral"
-            variant="outline"
-            size="sm"
-          />
+            class="text-xs font-normal text-muted"
+          >· Earlier history</span>
         </p>
         <p
-          v-if="biancaActivityDetail(row.original)"
-          class="mt-0.5 max-w-xl text-xs text-muted"
+          v-if="biancaActivityDetail(row.original, { includeFailure: false })"
+          class="mt-1 border-s-2 border-default ps-2.5 text-xs leading-relaxed text-muted"
         >
-          {{ biancaActivityDetail(row.original) }}
+          {{ biancaActivityDetail(row.original, { includeFailure: false }) }}
+        </p>
+        <p
+          v-if="biancaActivityFailureReason(row.original)"
+          class="mt-1.5 flex items-start gap-1.5 rounded-e border-s-2 border-error bg-error/5 px-2.5 py-1 text-xs leading-relaxed text-error"
+        >
+          <UIcon
+            name="i-lucide-circle-alert"
+            class="mt-0.5 size-3.5 shrink-0"
+          />
+          <span><strong class="font-semibold">Reason:</strong> {{ biancaActivityFailureReason(row.original) }}</span>
         </p>
       </template>
+      <template #status-cell="{ row }">
+        <StatusBadge
+          :scale="biancaAuditOutcome"
+          :value="biancaActivityOutcome(row.original)"
+          size="sm"
+          class="w-[5.25rem] justify-center font-medium"
+        />
+      </template>
       <template #actor-cell="{ row }">
-        <span>{{ actorName(row.original) }}</span>
+        <span class="text-xs font-medium text-highlighted">{{ actorName(row.original) }}</span>
       </template>
     </UTable>
 

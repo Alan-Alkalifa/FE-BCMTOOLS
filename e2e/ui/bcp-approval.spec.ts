@@ -170,9 +170,34 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
                 can_act: true,
                 can_nudge: true,
                 steps: currentPlan.signoffs,
+              },
+              {
+                id: 8,
+                ref_no: 'BCP-2026-0002',
+                name: 'Own BCP Group',
+                org_group: 'Own BCP Group',
+                sub_directorate: 'Digital Banking',
+                directorate: 'Operations, Technology, Analytics & AI',
+                critical: 1,
+                config_code: 'V1',
+                bia_id: 12,
+                bia_ref_no: 'BIA-2026-0002',
+                needs_sync: false,
+                step_code: 'head_of',
+                step_group: 'approval',
+                step_title: 'Approval by: Head of terkait',
+                approver: 'Hana Head',
+                approver_id: 42,
+                submitted_by: 'Test User',
+                submitted_at: currentPlan.submitted_at,
+                waiting_since: '2026-11-30',
+                working_days_waiting: 1,
+                can_act: false,
+                can_nudge: true,
+                steps: currentPlan.signoffs,
               }]
             : [],
-          total: currentPlan.status === 'in_approval' ? 1 : 0,
+          total: currentPlan.status === 'in_approval' ? 2 : 0,
           page: 1,
           per_page: 20,
         },
@@ -301,8 +326,17 @@ test('BCP approval inbox, approve step, return for changes, history and BCM boar
 
   await page.getByRole('tab', { name: /BCM board/ }).click()
   await expect(page).toHaveURL(/tab=board/, { timeout: 15000 })
-  await expect(page.getByRole('heading', { name: /Active BCP approvals \(1\)/ })).toBeVisible({ timeout: 30000 })
+  await expect(page.getByRole('heading', { name: /Active BCP approvals \(2\)/ })).toBeVisible({ timeout: 30000 })
   await expect(page.getByText(/Administrator view: assign or reassign any pending approval step/)).toBeVisible()
+  await expect(page.getByText('Your own BCP: reminders only')).toBeVisible()
   await expect(page.getByRole('columnheader', { name: /Escalated on/ })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toBeVisible()
+
+  // Administrator cannot reassign or approve on behalf of their own BCP (can_act: false).
+  const ownActButtons = page.getByRole('row', { name: /BCP-2026-0002/ }).getByRole('button')
+  await ownActButtons.last().click()
+  await expect(page.getByRole('menuitem', { name: 'Send reminder' })).toBeEnabled()
+  await expect(page.getByRole('menuitem', { name: 'Assign / Reassign approver' })).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: 'Approve on behalf' })).toBeDisabled()
+  await page.keyboard.press('Escape')
 })

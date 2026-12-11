@@ -600,3 +600,117 @@ test('the old reminders address opens the Reminders and escalation section', asy
   await expect(page).toHaveURL(/\/admin\/bianca-config\?tab=reminders/)
   await expect(page.getByRole('tab', { name: 'Reminders and escalation' })).toHaveAttribute('aria-selected', 'true')
 })
+
+test('administrators configure BIA email templates, toggle summary fields, preview live, and save', async ({ page }) => {
+  await signIn(page, { permissions: [...permissions, 'bianca.config.manage'] })
+  await page.route(/\/api\/admin\/bianca-config\/versions(?:\/.*)?$/, (route) => route.fulfill({ json: { items: [version()] } }))
+
+  const state = {
+    templates: {
+      approval_turn: {
+        subject: '[Action Required] BIA Sign-off Approval — [BIA Reference No.] ([Group])',
+        heading: '[BIA Reference No.] — [Group]',
+        body: 'Please be advised that the Business Impact Analysis (BIA) for [Group] requires your formal review and sign-off as [Approval Step].',
+        fields: ['org_group', 'directorate', 'ref_no'],
+      },
+      returned: {
+        subject: '[Revision Required] BIA Returned for Amendment — [BIA Reference No.] ([Group])',
+        heading: '[BIA Reference No.] — Returned for Amendment',
+        body: '[Initiator] returned [Group] for revision: [Remarks / Justification]',
+        fields: ['org_group', 'ref_no'],
+      },
+    },
+    catalog: [
+      {
+        key: 'approval_turn',
+        category: 'Approval & Sign-off',
+        label: 'Sign-off Approval Request',
+        description: 'Dispatched to the designated approver upon BIA submission or progression to their approval stage.',
+        default_subject: '[Action Required] BIA Sign-off Approval — [BIA Reference No.] ([Group])',
+        default_heading: '[BIA Reference No.] — [Group]',
+        default_body: 'Please be advised that the Business Impact Analysis (BIA) for [Group] requires your formal review and sign-off as [Approval Step].',
+        default_fields: ['org_group', 'directorate', 'ref_no'],
+        has_email_actions: true,
+        variables: [
+          { key: 'ref_no', token: '[BIA Reference No.]', label: 'BIA Reference No.', sample: 'BIA-2026-0022' },
+          { key: 'group', token: '[Group]', label: 'Group', sample: 'Enterprise Risk' },
+          { key: 'directorate', token: '[Directorate]', label: 'Directorate', sample: 'Risk Management' },
+        ],
+      },
+      {
+        key: 'returned',
+        category: 'Approval & Sign-off',
+        label: 'Returned for Amendment',
+        description: 'Dispatched to the preparer and unit owner when an approver returns a BIA for revision.',
+        default_subject: '[Revision Required] BIA Returned for Amendment — [BIA Reference No.] ([Group])',
+        default_heading: '[BIA Reference No.] — Returned for Amendment',
+        default_body: '[Initiator] returned [Group] for revision: [Remarks / Justification]',
+        default_fields: ['org_group', 'ref_no'],
+        has_email_actions: false,
+        variables: [
+          { key: 'ref_no', token: '[BIA Reference No.]', label: 'BIA Reference No.', sample: 'BIA-2026-0022' },
+          { key: 'directorate', token: '[Directorate]', label: 'Directorate', sample: 'Risk Management' },
+        ],
+      },
+    ],
+    fields: [
+      { key: 'org_group', label: 'Group', sample: 'Enterprise Risk' },
+      { key: 'sub_directorate', label: 'Sub-Directorate', sample: 'Enterprise Risk Management' },
+      { key: 'directorate', label: 'Directorate', sample: 'Risk Management' },
+      { key: 'ref_no', label: 'BIA Reference No.', sample: 'BIA-2026-0022' },
+    ],
+    updated_at: '2026-12-08T07:00:00Z',
+    updated_by: 'Rina Admin',
+  }
+
+  let savedBody: Record<string, unknown> | null = null
+  await page.route('**/api/bianca/email-templates/preview', async (route) => {
+    const req = route.request().postDataJSON() as { key: string, subject: string, heading?: string, body: string, fields: string[], show_actions?: boolean }
+    const renderedSubject = req.subject
+      .replaceAll('[BIA Reference No.]', 'BIA-2026-0022')
+      .replaceAll('[Group]', 'Enterprise Risk')
+      .replaceAll('[Directorate]', 'Risk Management')
+    return route.fulfill({
+      json: {
+        subject: renderedSubject,
+        heading: req.heading ?? renderedSubject,
+        has_email_actions: req.key === 'approval_turn',
+        html: `<html><body><p>${req.body}</p><p>Fields: ${req.fields.join(', ')}</p></body></html>`,
+      },
+    })
+  })
+  await page.route('**/api/bianca/email-templates', async (route) => {
+    if (route.request().method() === 'PUT') {
+      savedBody = route.request().postDataJSON() as Record<string, unknown>
+      state.templates = savedBody.templates as typeof state.templates
+      return route.fulfill({ json: state })
+    }
+    return route.fulfill({ json: state })
+  })
+
+  await page.goto('/admin/bianca-config?tab=email-templates')
+  await expect(page.getByRole('heading', { name: 'Sign-off Approval Request' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('[Action Required] BIA Sign-off Approval — BIA-2026-0022 (Enterprise Risk)')).toBeVisible()
+  await expect(page.getByText(/Includes Direct Email Decision Controls/)).toBeVisible()
+
+  // Switch template, edit subject/heading/body with formal corporate labels, check Directorate, and save
+  await page.getByRole('button', { name: /Returned for Amendment/ }).click()
+  await expect(page.getByRole('heading', { name: 'Returned for Amendment' })).toBeVisible()
+
+  await page.getByLabel('Subject Line').fill('[Revision Required] Amendment Needed — [BIA Reference No.]')
+  await page.getByLabel('Email Header Title').fill('[BIA Reference No.] — [Group]')
+  await page.getByLabel('Notification Message').click()
+  await page.getByRole('button', { name: 'Directorate', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Show Directorate' }).click()
+
+  await expect(page.getByText('[Revision Required] Amendment Needed — BIA-2026-0022')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Save Configuration' }).click()
+  await expect(page.getByText('Email configuration saved')).toBeVisible()
+
+  const sentTemplates = savedBody?.templates as Record<string, { subject: string, heading: string, body: string, fields: string[] }>
+  expect(sentTemplates.returned?.subject).toBe('[Revision Required] Amendment Needed — [BIA Reference No.]')
+  expect(sentTemplates.returned?.heading).toBe('[BIA Reference No.] — [Group]')
+  expect(sentTemplates.returned?.body).toContain('[Directorate]')
+  expect(sentTemplates.returned?.fields).toEqual(['org_group', 'ref_no', 'directorate'])
+})

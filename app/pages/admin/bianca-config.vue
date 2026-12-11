@@ -36,9 +36,11 @@ const sections = computed(() => [
   { label: 'Office location types', value: 'locations', icon: 'i-lucide-map-pin' },
   { label: 'Guides and statements', value: 'guides', icon: 'i-lucide-list-checks' },
   { label: 'Approval template', value: 'steps', icon: 'i-lucide-signature' },
+  { label: 'Assessment windows', value: 'windows', icon: 'i-lucide-calendar-range' },
   ...(can('bianca.approval.manage')
     ? [{ label: 'Reminders and escalation', value: 'reminders', icon: 'i-lucide-bell-ring' }]
     : []),
+  { label: 'Email templates', value: 'email-templates', icon: 'i-lucide-mails' },
   { label: 'Changes', value: 'changes', icon: 'i-lucide-git-compare' },
 ])
 // Each section is also a submenu of Administration > BIA configuration (/admin/bianca-config?tab=…).
@@ -312,6 +314,17 @@ async function action(operation: 'request-publish' | 'withdraw' | 'publish' | 'd
           <AdminBiancaConfigReminders
             v-if="item.value === 'reminders'"
             class="mt-4"
+          />
+          <AdminBiancaConfigEmailTemplates
+            v-else-if="item.value === 'email-templates'"
+            class="mt-4"
+          />
+          <AdminBiancaConfigWindows
+            v-else-if="item.value === 'windows'"
+            class="mt-4"
+            :version="version"
+            :editable="editable"
+            @saved="refresh()"
           />
           <UForm
             v-else

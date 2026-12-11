@@ -21,7 +21,7 @@ const actionsId = `bianca-actions-${useId()}`
       ? 'Fill the BIA here, or upload the Excel template. Your own Group is filled in; pick another if the BIA is for one.'
       : 'Fill the BIA here, or upload the Excel template. The BIA is for your own Group.'"
     :crumbs="[
-      { label: 'BIANCA' },
+      { label: 'BIA' },
       { label: 'Manage', to: '/bianca/manage' },
       { label: 'New BIA' },
     ]"
@@ -33,6 +33,10 @@ const actionsId = `bianca-actions-${useId()}`
         class="flex items-center"
       />
     </template>
+    <BiancaWindowStatus
+      closed-only
+      class="mb-6"
+    />
     <BiancaForm
       :actions-to="`#${actionsId}`"
       @saved="onSaved"

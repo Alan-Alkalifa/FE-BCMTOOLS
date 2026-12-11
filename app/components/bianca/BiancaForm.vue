@@ -82,6 +82,32 @@ const renewalDays = computed(() => {
   if (!due) return null
   return Math.round((Date.parse(`${due}T00:00:00`) - new Date(new Date().toDateString()).getTime()) / 86_400_000)
 })
+/** Assessment window banner for unsubmitted drafts opened in a window or under an exception. */
+const windowNote = computed(() => {
+  const value = saved.value
+  const state = value?.window
+  if (!value || value.status !== 'draft' || !state?.edit_until || !state.phase || state.phase === 'closed') return null
+  const until = formatDate(state.edit_until)
+  if (state.exception) {
+    return {
+      color: 'info' as const,
+      title: `Opened by a window exception until ${until}.`,
+      description: `BCM Admin granted it${state.exception.granted_by ? ` (${state.exception.granted_by})` : ''}: ${state.exception.note}. Submit by ${until}; approval can finish later.`,
+    }
+  }
+  if (state.phase === 'grace') {
+    return {
+      color: 'warning' as const,
+      title: `Grace days: submit by ${until}.`,
+      description: `The window ${state.window?.name ?? ''} closed on ${formatDate(state.window?.ends_on)}. After ${until} this draft is read-only until the next window.`,
+    }
+  }
+  return {
+    color: 'info' as const,
+    title: `Started in the window ${state.window?.name ?? ''}: submit by ${until}.`,
+    description: 'After that it is read-only until the next window opens or BCM Admin grants a window exception. Approval can finish after the window closes.',
+  }
+})
 function onComments(rows: BiancaComment[]) {
   if (saved.value) saved.value = { ...saved.value, comments: rows }
 }
@@ -92,16 +118,28 @@ const dirty = ref(false)
 // nothing of its own to lose.
 useUnsavedChanges(computed(() => dirty.value && editable.value))
 
-const tabs = [
+const orgTabBadge = computed(() => {
+  const current = saved.value
+  if (!current) return undefined
+  const count = current.org_changes?.length ?? 0
+  if (count > 0) return count
+  if (current.status === 'invalid' || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
+    return '!'
+  }
+  return undefined
+})
+
+const tabs = computed(() => [
   { label: 'Sign off page', value: 'sign', icon: 'i-lucide-signature' },
   { label: 'RA questionnaire', value: 'ra', icon: 'i-lucide-clipboard-list' },
   { label: 'Business functions', value: 'functions', icon: 'i-lucide-workflow' },
+  { label: 'Organization', value: 'organization', icon: 'i-lucide-network', badge: orgTabBadge.value },
   { label: 'Appendix', value: 'appendix', icon: 'i-lucide-table-2' },
   { label: 'Approval template', value: 'approval', icon: 'i-lucide-signature' },
-]
+])
 const route = useRoute()
 /** The tab open: the one in the address (?tab=) when the page opens, e.g. right after the first save. */
-const tab = ref(tabs.some((item) => item.value === route.query.tab) ? String(route.query.tab) : 'sign')
+const tab = ref(tabs.value.some((item) => item.value === route.query.tab) ? String(route.query.tab) : 'sign')
 
 function blankHeader(): BiancaHeader {
   const header = {} as Record<string, unknown>
@@ -359,6 +397,13 @@ function hydrate(source: BiancaAssessment | null) {
   })
 }
 hydrate(props.assessment ?? null)
+watch(() => props.assessment, (next) => {
+  if (!next) return
+  if (!editable.value || next.id !== saved.value?.id || next.status !== saved.value?.status) {
+    saved.value = next
+    hydrate(next)
+  }
+})
 /** The form has filled itself in (a saved BIA: at once; a new one: once startNew is done). */
 const formReady = ref(!!props.assessment)
 /** A new BIA starts with the user's own Group and, from the database, where it works. */
@@ -652,6 +697,7 @@ interface Unsaved {
   alternates?: BiancaAlternate[]
 }
 const { user, can } = useAuth()
+const canManageOrganization = computed(() => can('masterdata.access') || can('masterdata.organization.manage'))
 function unsavedKey(id: number | 'new' | undefined = saved.value?.id ?? 'new') {
   return user.value ? `bianca:unsaved:${user.value.id}:${id}` : null
 }
@@ -895,7 +941,7 @@ function onOrgStructure(result: BiancaAssessment) {
 }
 
 // The RA Questionnaire is all required: the next tabs open once it is filled in.
-const TAB_ORDER = tabs.map((item) => item.value)
+const TAB_ORDER = ['sign', 'ra', 'functions', 'appendix', 'approval']
 const raTried = ref(false)
 function blankCount(code: string) {
   const value = header.personnel_counts[code] as number | string | null | undefined
@@ -1091,6 +1137,10 @@ const gates = computed(() => [
  * into the Business functions once the draft is saved. */
 async function goTab(value: string | number) {
   const target = String(value)
+  if (target === 'organization') {
+    tab.value = target
+    return true
+  }
   const to = TAB_ORDER.indexOf(target)
   if (editable.value) {
     for (const gate of gates.value) {
@@ -1488,6 +1538,14 @@ const people = [
     />
 
     <UAlert
+      v-if="windowNote"
+      :color="windowNote.color"
+      variant="subtle"
+      icon="i-lucide-calendar-clock"
+      :title="windowNote.title"
+      :description="windowNote.description"
+    />
+    <UAlert
       v-if="failure"
       color="error"
       variant="subtle"
@@ -1508,9 +1566,9 @@ const people = [
       v-else-if="!editable && saved"
       color="neutral"
       variant="subtle"
-      icon="i-lucide-lock"
-      title="This BIA can't be edited"
-      description="Only a draft you created can be edited."
+      :icon="saved.window?.phase === 'closed' ? 'i-lucide-calendar-x' : 'i-lucide-lock'"
+      :title="saved.window?.phase === 'closed' ? `Read only: its assessment window closed${saved.window.edit_until ? ` (last day ${formatDate(saved.window.edit_until)})` : ''}` : 'This BIA can\'t be edited'"
+      :description="saved.window?.phase === 'closed' ? 'It can be changed and submitted again when the next window opens, or when BCM Admin grants a window exception for this Group.' : 'Only a draft you created can be edited.'"
     />
 
     <!-- What blocks the submit, and apart from it what is only worth a look (it doesn't block) -->
@@ -1611,7 +1669,7 @@ const people = [
     <!-- Whose the BIA is, read only, above every section after the Sign off page (where it is
          picked), as each sheet of the workbook heads it -->
     <dl
-      v-show="tab !== 'sign'"
+      v-show="tab !== 'sign' && tab !== 'organization'"
       class="grid gap-3 rounded-md border border-default bg-elevated/50 px-4 py-3 text-sm sm:grid-cols-3"
     >
       <div
@@ -3136,7 +3194,7 @@ const people = [
           v-for="(step, i) in lookups.signoff_steps"
           :key="step.code"
           :label="`${i + 1}. ${step.title}${step.required ? '' : ' (optional)'}`"
-          :help="step.signer_mode === 'creator' ? 'The creator signs by submitting.' : step.bcm_role ? `Eligible signers: active ${bcmRoleLabel(step.bcm_role)} assignments with BIA access.` : step.signer_mode === 'fixed' ? 'Assigned by the configuration.' : 'Choose an active BIANCA user before submitting.'"
+          :help="step.signer_mode === 'creator' ? 'The creator signs by submitting.' : step.bcm_role ? `Eligible signers: active ${bcmRoleLabel(step.bcm_role)} assignments with BIA access.` : step.signer_mode === 'fixed' ? 'Assigned by the configuration.' : 'Choose an active BIA user before submitting.'"
         >
           <p
             v-if="step.signer_mode === 'creator'"
@@ -3173,7 +3231,7 @@ const people = [
           v-else
           class="text-sm text-muted"
         >
-          After Submit, each signer approves the BIA in turn (BIANCA > Approval), or returns it to you for changes.
+          After Submit, each signer approves the BIA in turn (BIA > Approval), or returns it to you for changes.
         </p>
 
         <!-- Submit for approval, as on an SCCA: off, saying why, until the saved draft is complete -->
@@ -3205,6 +3263,34 @@ const people = [
         </template>
       </div>
     </UCard>
+
+    <div v-show="tab === 'organization'">
+      <BiancaOrganizationPanel
+        v-if="saved"
+        :status="saved.status"
+        :invalid-reason="saved.invalid_reason"
+        :recorded-group="{
+          directorate: org.directorate,
+          sub_directorate: org.sub_directorate,
+          name: org.org_group,
+          code: saved.organization_unit?.code ?? null,
+        }"
+        :organization-unit="saved.organization_unit"
+        :org-changes="saved.org_changes"
+        :can-manage-organization="canManageOrganization"
+        spacing-class="space-y-3.5"
+      />
+      <UCard v-else>
+        <div class="space-y-2 py-2 text-sm text-muted">
+          <p class="font-medium text-highlighted">
+            Organization tracking becomes available once the BIA draft is saved.
+          </p>
+          <p>
+            Select the Directorate, Sub directorate, and Group on the Sign off page and save the draft to track Master Data hierarchy and structure changes.
+          </p>
+        </div>
+      </UCard>
+    </div>
 
     <BiancaUploadDialog
       v-model:open="uploading"
