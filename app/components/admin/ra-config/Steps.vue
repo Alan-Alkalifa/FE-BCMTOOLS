@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RaSignoffStep } from '~/composables/useRa'
-import type { RaConfigVersion, RaSignerStep } from '~/composables/useRaConfigAdmin'
+import type { RaConfigVersion, RaSignerStep, RaStepComments } from '~/composables/useRaConfigAdmin'
 
 /**
  * The sign-off steps of this version in approval order, like SCCA's: added, removed, reordered
@@ -85,6 +85,7 @@ function add() {
     signer_roles: [],
     report_box: null,
     condition: 'always',
+    comments_all_tabs: false,
   })
 }
 
@@ -127,6 +128,40 @@ function savedMode(code: string) {
 
 function signerOf(code: string): RaSignerStep | undefined {
   return signers.data.value?.items.find((row) => row.code === code)
+}
+
+// Comments on every tab: live by step code, so it reaches every RA in approval at once (as SCCA's).
+const commentSteps = useAsyncData(
+  () => `ra-step-comments-${props.version.kind}`,
+  () => raConfigApi.stepComments(props.version.kind),
+  { watch: [() => props.version.kind, () => props.version.code] },
+)
+watch(() => (props.version.signoff_steps ?? []).map((step) => `${step.code}:${step.comments_all_tabs ?? false}`).join(), () => commentSteps.refresh())
+const togglingComments = ref<string | null>(null)
+
+function commentsOf(code: string): RaStepComments | undefined {
+  return commentSteps.data.value?.items.find((row) => row.code === code)
+}
+
+async function setComments(code: string, value: boolean) {
+  togglingComments.value = code
+  try {
+    const saved = await raConfigApi.setStepComments(props.version.kind, code, value)
+    if (commentSteps.data.value) {
+      commentSteps.data.value.items = commentSteps.data.value.items.map((row) => (row.code === code ? saved : row))
+    }
+    toast.add({
+      title: `${saved.label}: ${value ? 'comments on every tab' : 'comments on Sign-off only'}`,
+      description: 'Applies now to every RA in approval.',
+      color: 'success',
+      icon: 'i-lucide-circle-check',
+    })
+  } catch (failure) {
+    toast.add({ title: configErrorText(failure), color: 'error', icon: 'i-lucide-circle-alert' })
+    await commentSteps.refresh()
+  } finally {
+    togglingComments.value = null
+  }
 }
 
 async function pickSigner(code: string, userId: number | null | undefined) {
@@ -355,6 +390,11 @@ async function pickSigner(code: string, userId: number | null | undefined) {
                   :disabled="index === draft.length - 1"
                   :description="index === draft.length - 1 ? 'The last step is always required.' : undefined"
                 />
+                <USwitch
+                  :model-value="step.comments_all_tabs ?? false"
+                  label="Comments on every tab in this version"
+                  @update:model-value="step.comments_all_tabs = Boolean($event)"
+                />
                 <span class="grow" />
                 <UButton
                   v-if="editable && fallback(step.code)"
@@ -379,6 +419,18 @@ async function pickSigner(code: string, userId: number | null | undefined) {
               </div>
             </div>
           </fieldset>
+          <div
+            v-if="step.code && commentsOf(step.code)"
+            class="mt-4 border-t border-default pt-4 lg:ms-12"
+          >
+            <USwitch
+              :model-value="commentsOf(step.code)!.comments_all_tabs"
+              :disabled="!canPick || togglingComments === step.code"
+              label="Comments on every tab"
+              description="The signer at this step also comments on Details, Hazards and Risk summary. Saved at once and applies to every RA in approval, on any version."
+              @update:model-value="(value) => setComments(step.code, Boolean(value))"
+            />
+          </div>
           <div
             v-if="(step.signer_mode === 'default' || step.signer_mode === 'fixed') && step.code"
             class="mt-4 border-t border-default pt-4 lg:ms-12"

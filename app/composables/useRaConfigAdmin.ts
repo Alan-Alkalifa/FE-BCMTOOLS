@@ -45,6 +45,15 @@ export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVers
 
 /** A default or fixed step of the active and draft versions, with its live signer (not
  *  versioned: saved at once for every version of the kind). */
+/** A sign-off step's live *Comments on every tab* (the live setting, else the version's flag). */
+export interface RaStepComments {
+  code: string
+  label: string
+  title: string
+  versions: { code: string, status: string }[]
+  comments_all_tabs: boolean
+}
+
 export interface RaSignerStep {
   code: string
   label: string
@@ -142,6 +151,9 @@ export const raConfigApi = {
   signers: (kind: RaKind) => $fetch<{ items: RaSignerStep[] }>(`${BASE}/signers?kind=${kind}`),
   setSigner: (kind: RaKind, step: string, userId: number | null) =>
     $fetch<RaSignerStep>(`${BASE}/signers/${encodeURIComponent(step)}?kind=${kind}`, { method: 'PUT', body: { user_id: userId } }),
+  stepComments: (kind: RaKind) => $fetch<{ items: RaStepComments[] }>(`${BASE}/step-comments?kind=${kind}`),
+  setStepComments: (kind: RaKind, step: string, value: boolean) =>
+    $fetch<RaStepComments>(`${BASE}/step-comments/${encodeURIComponent(step)}?kind=${kind}`, { method: 'PUT', body: { comments_all_tabs: value } }),
   setTexts: (version: RaVersionRef, texts: Partial<Record<RaConfigTextField, string | null>>) =>
     $fetch<RaConfigVersion>(at(version, '/texts'), { method: 'PUT', body: texts }),
   diff: (version: RaVersionRef) => $fetch<{ against: string | null, changes: RaConfigChange[] }>(at(version, '/diff')),

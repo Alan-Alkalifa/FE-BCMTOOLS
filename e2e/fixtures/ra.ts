@@ -152,6 +152,8 @@ export const EMPTY_LOCATION = {
   occupant_summary: { units: 0, employees: 0, disabled: 0, pregnant: 0, with_bcp: 0, with_alternate_site: 0 },
   recovery_team: [],
   call_tree: [],
+  onsite_capacity: 0,
+  evacuee_allowance: null as number | null,
   created_by: 'Test User',
   updated_by: 'Test User',
 }
@@ -291,7 +293,8 @@ function setStatus(assessment: MockAssessment, status: string, role: string | nu
 }
 
 const column = (key: string, label: string, type = 'text') => ({ key, label, type })
-const MONTH = column('month', 'Month year', 'month')
+// Every source has Year then Month (the API's `year` and `month` column types).
+const YEAR_MONTH = [column('year', 'Year', 'year'), column('month', 'Month', 'month')]
 const source = (key: string, name: string, columns: ReturnType<typeof column>[], rows: Record<string, unknown>[], total: number, extra: Record<string, unknown> = {}) => ({
   key, name, read_at: '2026-11-23T03:00:00Z', error: null, total, columns, rows, ...extra,
 })
@@ -302,14 +305,14 @@ const source = (key: string, name: string, columns: ReturnType<typeof column>[],
 function pastSources(code: string, options: { noDibi?: boolean, sites?: Record<string, unknown> }) {
   const found: ReturnType<typeof source>[] = []
   if (['H01', 'H03'].includes(code)) {
-    const dibi = [column('event_type', 'Type of event'), column('hazard_type', 'Type of hazard'), column('hazard', 'Name of hazard'), column('area', 'Area'), MONTH, column('times', 'Times', 'number')]
+    const dibi = [column('event_type', 'Type of event'), column('hazard_type', 'Type of hazard'), column('hazard', 'Name of hazard'), column('area', 'Area'), ...YEAR_MONTH, column('times', 'Times', 'number')]
     const area = 'Kota Adm. Jakarta Selatan, DKI Jakarta'
     found.push(options.noDibi
       ? source('dibi', 'BNPB DIBI', dibi, [], 0, { error: 'No DIBI regency matches this building\'s city (Atlantis).' })
       : code === 'H01'
         ? source('dibi', 'BNPB DIBI', dibi, [
-            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir', area, month: '2026-02', times: 9 },
-            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir bandang', area, month: '2024-11', times: 3 },
+            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir', area, year: 2026, month: 2, times: 9 },
+            { event_type: 'Disaster', hazard_type: 'Banjir', hazard: 'Banjir bandang', area, year: 2024, month: 11, times: 3 },
           ], 12)
         : source('dibi', 'BNPB DIBI', dibi, [], 0))
   }
@@ -317,44 +320,46 @@ function pastSources(code: string, options: { noDibi?: boolean, sites?: Record<s
   if (sites && sites.enabled !== false && ['H01', 'H03', 'H17'].includes(code)) {
     const items = sites.hazards?.[code]?.items ?? []
     found.push(source('sites', 'BCM Sites',
-      [column('ref_no', 'Reference', 'link'), column('started_at', 'Started', 'datetime'), column('status', 'Status'), column('radius_km', 'Radius', 'number'), column('distance_km', 'Distance', 'number'), column('description', 'Description')],
-      items.map((item) => ({ ...item, ref_no_url: item.url ?? null, status: item.status === 'closed' ? 'Closed' : 'Open' })), items.length,
+      [...YEAR_MONTH, column('ref_no', 'Reference', 'link'), column('started_at', 'Started', 'datetime'), column('status', 'Status'), column('radius_km', 'Radius', 'number'), column('distance_km', 'Distance', 'number'), column('description', 'Description')],
+      // Year and Month of the start; newest year, month and start first, as the API sends them.
+      items.map((item) => ({ ...item, year: Number(String(item.started_at).slice(0, 4)), month: Number(String(item.started_at).slice(5, 7)), ref_no_url: item.url ?? null, status: item.status === 'closed' ? 'Closed' : 'Open' }))
+        .sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))), items.length,
       { read_at: sites.read_at === undefined ? '2026-12-04T02:30:00Z' : sites.read_at, error: sites.error ?? null }))
   }
   if (code === 'H01') {
-    found.push(source('gdacs', 'GDACS', [MONTH, column('alerts', 'Alerts', 'number'), column('highest', 'Highest alert level'), column('nearest_km', 'Nearest distance', 'number')], [
-      { month: '2026-02', alerts: 2, highest: 'Orange', nearest_km: 42.3 },
+    found.push(source('gdacs', 'GDACS', [...YEAR_MONTH, column('alerts', 'Alerts', 'number'), column('highest', 'Highest alert level'), column('nearest_km', 'Nearest distance', 'number')], [
+      { year: 2026, month: 2, alerts: 2, highest: 'Orange', nearest_km: 42.3 },
     ], 2))
-    found.push(source('gdelt', 'GDELT', [MONTH, column('articles', 'Articles', 'number'), column('headline', 'Latest headline', 'link')], [
-      { month: '2026-11', articles: 46, headline: 'Banjir rendam Kemang', headline_url: 'https://news.example.id/banjir-kemang' },
-      { month: '2025-12', articles: 3, headline: '', headline_url: null },
+    found.push(source('gdelt', 'GDELT', [...YEAR_MONTH, column('articles', 'Articles', 'number'), column('headline', 'Latest headline', 'link')], [
+      { year: 2026, month: 11, articles: 46, headline: 'Banjir rendam Kemang', headline_url: 'https://news.example.id/banjir-kemang' },
+      { year: 2025, month: 12, articles: 3, headline: '', headline_url: null },
     ], 49))
   }
   if (code === 'H09') {
-    found.push(source('firms', 'NASA FIRMS', [MONTH, column('days', 'Days with hotspots', 'number'), column('hotspots', 'Hotspots', 'number')], [
-      { month: '2026-09', days: 2, hotspots: 6 }, { month: '2026-08', days: 1, hotspots: 1 },
+    found.push(source('firms', 'NASA FIRMS', [...YEAR_MONTH, column('days', 'Days with hotspots', 'number'), column('hotspots', 'Hotspots', 'number')], [
+      { year: 2026, month: 9, days: 2, hotspots: 6 }, { year: 2026, month: 8, days: 1, hotspots: 1 },
     ], 7))
   }
   if (code === 'H06') {
-    found.push(source('weather', 'BMKG weather warnings', [MONTH, column('warnings', 'Warnings', 'number'), column('types', 'Warning types')], [
-      { month: '2026-11', warnings: 3, types: 'Hujan Lebat dan Petir' },
+    found.push(source('weather', 'BMKG weather warnings', [...YEAR_MONTH, column('warnings', 'Warnings', 'number'), column('types', 'Warning types')], [
+      { year: 2026, month: 11, warnings: 3, types: 'Hujan Lebat dan Petir' },
     ], 3))
   }
   if (code === 'H11') {
-    found.push(source('who', 'WHO outbreak news', [MONTH, column('items', 'News items', 'number')], [{ month: '2024-01', items: 3 }], 3, { read_at: '2026-11-17T03:00:00Z' }))
+    found.push(source('who', 'WHO outbreak news', [...YEAR_MONTH, column('items', 'News items', 'number')], [{ year: 2024, month: 1, items: 3 }], 3, { read_at: '2026-11-17T03:00:00Z' }))
   }
   if (code === 'H10') {
-    found.push(source('openaq', 'OpenAQ', [MONTH, column('days_above', 'Days above the threshold', 'number'), column('highest', 'Highest daily PM2.5', 'number')], [
-      { month: '2026-11', days_above: 12, highest: 140.3 },
+    found.push(source('openaq', 'OpenAQ', [...YEAR_MONTH, column('days_above', 'Days above the threshold', 'number'), column('highest', 'Highest daily PM2.5', 'number')], [
+      { year: 2026, month: 11, days_above: 12, highest: 140.3 },
     ], 12, { read_at: '2026-11-17T03:00:00Z' }))
   }
   if (code === 'H16') {
-    found.push(source('mediacloud', 'Media Cloud', [MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [
-      { month: '2026-10', stories: 23, headline: 'Perampokan toko emas di Jakarta Selatan', headline_url: 'https://news.example.id/perampokan-kemang' },
+    found.push(source('mediacloud', 'Media Cloud', [...YEAR_MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [
+      { year: 2026, month: 10, stories: 23, headline: 'Perampokan toko emas di Jakarta Selatan', headline_url: 'https://news.example.id/perampokan-kemang' },
     ], 23))
   }
   if (code === 'H17') {
-    found.push(source('mediacloud', 'Media Cloud', [MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [], 0, { read_at: null, error: 'Media Cloud refused the key (HTTP 401).' }))
+    found.push(source('mediacloud', 'Media Cloud', [...YEAR_MONTH, column('stories', 'Stories', 'number'), column('headline', 'Latest headline', 'link')], [], 0, { read_at: null, error: 'Media Cloud refused the key (HTTP 401).' }))
   }
   return found
 }
@@ -380,6 +385,13 @@ export interface RaMockLog {
   locationQueries: string[]
   /** Approval calls on a building: [action, body]; approve, reject, withdraw or resubmit. */
   approvals: [string, unknown][]
+  /** Bodies of POST /api/ra/assessments/{id}/comments. */
+  comments?: unknown[]
+}
+
+/** A review comment as the API returns it (`comments` on the RA). */
+export function raComment(id: number, tab: string, body: string, author = 'Rina Kartika', authorRole: string | null = 'acknowledged_by_unit') {
+  return { id, tab, body, author, author_role: authorRole, created_at: NOW }
 }
 
 /** The address fields Building Data Entry requires. */
@@ -498,6 +510,12 @@ export async function mockRa(
     /** With `pendingLocation`: the version has no building approver step, so the RA waits for
      *  the building's approval (default: it has one, and the RA can be submitted). */
     noPendingStep?: boolean
+    /** The review comments already on the RA (raComment). */
+    comments?: ReturnType<typeof raComment>[]
+    /** The tabs the signed-in user may comment on now (the API's permissions.comment_tabs). */
+    commentTabs?: string[]
+    /** The signed-in user is the RA's assessor or LICOM (they only read the comments). */
+    myRole?: 'assessor' | 'licom'
   } = {},
 ) {
   const log: RaMockLog = { ratings: [], created: [], signoff: [], lists: {}, deletedLocations: [], exports: [], workflow: [], generated: [], locationQueries: [], approvals: [] }
@@ -535,6 +553,11 @@ export async function mockRa(
     assessment.can_approve = false
   }
   actForSigner(current)
+  Object.assign(current, {
+    comments: structuredClone(options.comments ?? []),
+    permissions: { comment_tabs: options.commentTabs ?? [] },
+    my_role: options.myRole ?? null,
+  })
   if (options.record) {
     Object.assign(current, options.record)
     Object.assign(branchCurrent, options.record)
@@ -825,6 +848,14 @@ export async function mockRa(
       await route.fulfill({ json: { sent: true, assessment } })
       return
     }
+    if (method === 'POST' && url.pathname.endsWith('/comments')) {
+      const body = route.request().postDataJSON() as { tab: string, body: string }
+      ;(log.comments ??= []).push(body)
+      const list = (assessment as MockAssessment & { comments: ReturnType<typeof raComment>[] }).comments
+      list.push(raComment(list.length + 100, body.tab, body.body, 'Test User', assessment.current_signoff_role ?? 'admin'))
+      await route.fulfill({ status: 201, json: assessment })
+      return
+    }
     const action = url.pathname.match(/\/(submit|approve|return)$/)?.[1]
     if (method === 'POST' && action) {
       const body = route.request().postDataJSON() as { comment?: string } | null
@@ -845,6 +876,8 @@ export async function mockRa(
         assessment.signoff_history.push({ action: 'returned', role: assessment.current_signoff_role, user: 'Test User', comment: body?.comment ?? null, at: NOW })
         for (const row of assessment.signoffs) Object.assign(row, { approved_at: null, signed_on: null, approved_by: null, comment: null })
         setStatus(assessment, 'draft')
+        // Out of approval: nobody comments; the comments stay.
+        Object.assign(assessment, { permissions: { comment_tabs: [] } })
         // Need revision until a change is saved, as SCCA's: the assessor can edit it at once.
         Object.assign(assessment, {
           returned_comment: body?.comment ?? null, returned_by: 'Test User', returned_at: NOW,
@@ -992,8 +1025,94 @@ function paged<T>(items: T[], extra: Record<string, unknown> = {}) {
   return { items, page: 1, per_page: 25, total: items.length, pages: 1, ...extra }
 }
 
+/** GET /api/ra/control-center/overview (RA HO or RA Branch > BCM Control Center > Overview). */
+export function raControlOverview(branch: boolean) {
+  const roles = branch ? BRANCH_ROLES : HO_ROLES
+  const longest = { ...waitingRow(branch, roles[2]!, 8, 8), signer: userRef(3) }
+  const prefix = branch ? 'RAB' : 'RA'
+  return {
+    kind: branch ? 'branch' : 'head_office',
+    generated_at: '2026-12-11T07:05:00Z',
+    today: '2026-12-11',
+    kpis: {
+      drafts: 9, waiting_submission: 4, need_revision: 3, in_revision: 2, in_approval: 5, escalated: 1,
+      overdue: 3, overdue_no_draft: 2, due_30: 4, due_90: 6, final: 40, active_exceptions: 2, expiring_exceptions: 1,
+    },
+    windows: {
+      off: false,
+      reasons: [
+        { code: 'annual_review', label: 'Annual review', open: null, next: null },
+        { code: 'new_building', label: 'New building', open: null, next: null },
+      ],
+      campaign: {
+        reason: 'annual_review',
+        label: 'Annual review',
+        window: { id: 1, key: 'k1', name: 'Dec 2026', reasons: ['annual_review'], starts_on: '2026-12-01', ends_on: '2026-12-31', grace_days: 5, grace_ends_on: '2027-01-05', reminder_days: [14], due_by: null },
+        phase: 'open',
+        days_left: 20,
+        cut_off: '2026-12-31',
+        in_scope: 20, not_started: 5, draft: 6, in_approval: 4, final: 5, started_percent: 75,
+        notices: [{ kind: 'open', days_before: 0, planned_on: '2026-12-01', state: 'sent', emails: 12, first_sent_at: '2026-12-01T01:00:00Z' }],
+        open_drafts: 6,
+      },
+    },
+    board: {
+      total: 5,
+      escalated: 1,
+      steps: [{ step: roles[2]!, step_title: stepTitle(branch, roles[2]!), waiting: 5, oldest_working_days: 8, escalated: 1 }],
+      longest: [longest, { ...longest, id: 9, ref_no: `${prefix}-2026-0009`, can_act: false }],
+    },
+    exceptions: {
+      active: 2,
+      expiring: 1,
+      unused: 0,
+      granted_this_month: 1,
+      expiring_items: [{
+        id: 7, kind: branch ? 'branch' : 'head_office', reason: 'annual_review', reason_label: 'Annual review', location_id: 1,
+        location_code: branch ? 'BR-0001' : 'HO-0001', location_name: 'Griya CIMB Niaga 2', ends_on: '2026-12-14', note: 'Audit finding',
+        granted_by: 'Rina', granted_at: '2026-12-02T03:00:00Z', updated_by: null, updated_at: null, revoked_by: null, revoked_at: null,
+        active: true, state: 'expiring', days_left: 3, assessments: [],
+      }],
+    },
+    renewals: {
+      buckets: [
+        { bucket: 'overdue', label: 'Overdue', total: 3, with_draft: 1, no_draft: 2 },
+        { bucket: 'due_30', label: 'Due in 30 days', total: 4, with_draft: 2, no_draft: 2 },
+        { bucket: 'due_90', label: 'Due in 31–90 days', total: 6, with_draft: 1, no_draft: 5 },
+      ],
+    },
+    config: {
+      active: { code: 'V2', name: 'V2', published_at: '2026-10-21T03:00:00Z', published_by: 'Budi Santoso', requested_by: 'Dewi Lestari' },
+      waiting: [{ id: 5, code: 'V3', name: 'V3', requested_by: 'Dewi Lestari', requested_at: '2026-12-04T03:00:00Z', working_days_waiting: 5 }],
+      drafts_on_older_versions: 2,
+    },
+    health: {
+      state: 'running',
+      last_run: { started_at: '2026-12-11T07:00:00Z', finished_at: '2026-12-11T07:00:03Z', skipped: null, error: null, result: { reminded: 3, escalated: 1 } },
+      last_completed_at: '2026-12-11T07:00:00Z',
+      sending_hours: { start: 8, end: 17 },
+      emails: { days: 7, sent: 41, retrying: 0, failed: 1 },
+      outbox_link: true,
+    },
+    attention: {
+      total: 4,
+      items: [
+        { kind: 'escalated', rank: 1, title: `${longest.ref_no}  ·  Griya CIMB Niaga 2`, detail: 'Waiting for Rina', age_days: 8, age_unit: 'working_days', assessment_id: longest.id },
+        { kind: 'exception_ending', rank: 2, title: `${branch ? 'BR-0001' : 'HO-0001'}  ·  exception`, detail: 'Ends 2026-12-14, no RA started', age_days: 3, age_unit: 'days_left', exception_id: 7, ends_on: '2026-12-14' },
+        { kind: 'overdue_renewal', rank: 4, title: 'Menara CIMB Niaga', detail: 'Overdue renewal, no draft', age_days: 21, age_unit: 'days_overdue', location_id: 2 },
+        { kind: 'location_waiting', rank: 5, title: 'Gedung Baru', detail: 'New building waiting for approval', age_days: 6, age_unit: 'working_days', location_id: 3 },
+      ],
+    },
+  }
+}
+
 /** Mocks the RA Monitoring (overview, renewals, register, bottlenecks) and Approval lists. */
 async function mockRaWorkflow(page: Page, log: RaMockLog) {
+  await page.route(/\/api\/ra\/control-center\/overview/, async (route) => {
+    const url = new URL(route.request().url())
+    log.workflow.push(`${url.pathname}${url.search}`)
+    await route.fulfill({ json: raControlOverview(url.searchParams.get('kind') === 'branch') })
+  })
   await page.route(/\/api\/ra\/(monitoring|approvals)\//, async (route) => {
     const url = new URL(route.request().url())
     log.workflow.push(`${url.pathname}${url.search}`)
@@ -1075,6 +1194,8 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
       const rows = [
         { action: 'approved', kind: 'approved', decision: 'Approved', by: null, note: 'Checked with the floor wardens.', role: roles[0], comment: 'Checked with the floor wardens.', at: '2026-10-14T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
         { action: 'submitted', kind: 'submitted', decision: 'Submitted', by: null, note: null, role: null, comment: null, at: '2026-10-08T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
+        // A review comment I wrote on the Sign-off tab (My comments).
+        { action: 'comment', kind: 'comment', decision: 'Comment', by: null, note: 'Floor wardens are out of date.', role: roles[1], comment: 'Floor wardens are out of date.', tab: 'signoff', at: '2026-10-12T03:00:00Z', assessment: ref('in_signoff', roles[1]!) },
         // BCM approved a step for me (on my behalf).
         { action: 'approved', kind: 'approved_on_behalf', decision: 'Approved on my behalf', by: 'Dewi Lestari', note: 'Approved by email on 12 Oct.', on_behalf: true, for_user: 'Test User', user: 'Dewi Lestari', role: roles[0], comment: 'Approved by email on 12 Oct.', at: '2026-10-06T03:00:00Z', assessment: ref('approved', null) },
       ]

@@ -5,10 +5,11 @@ import type { RaCrisisType, RaPastColumn, RaPastRow, RaPastSource } from '~/comp
 /**
  * One source's part of the Historical card (the hazard rating form of RA HO and RA Branch): what
  * the source recorded for the hazard around the building over the review years, one row per
- * month (BCM Sites: one row per event). The header says how many in all and when the source was
- * last read. It opens when there are rows; with none it stays closed and says "None from … to …",
+ * month (BCM Sites: one row per event), each with its Year and Month. The header says how many
+ * times the source recorded it and when the source was last read. It opens when there are rows; with none it stays closed and says "None from … to …",
  * or "Not read yet" while the source was never read, with the error of its last read.
- * Rows sort by any column and are paged when long. Values are shown as the source stores them.
+ * Rows sort by any column, always keeping the years in order (see `sorted`), and are paged when
+ * long. Values are shown as the source stores them.
  */
 const props = defineProps<{ source: RaPastSource, fromYear: number, toYear: number }>()
 
@@ -23,7 +24,10 @@ const summary = computed(() => {
   return props.source.read_at ? `None from ${props.fromYear} to ${props.toYear}` : 'Not read yet'
 })
 
-/** Newest first for the month column; a number column starts with the largest. */
+/** "has recorded 3 times" ("1 time" for one). */
+const totalText = computed(() => `has recorded ${formatNumber(props.source.total, 0)} ${props.source.total === 1 ? 'time' : 'times'}`)
+
+/** Newest first for the year, month and date columns; a number column starts with the largest. */
 const sortKey = ref<string | null>(null)
 const sortDesc = ref(true)
 watch(() => props.source.key, () => {
@@ -34,21 +38,33 @@ function sortBy(column: RaPastColumn) {
   if (sortKey.value === column.key) sortDesc.value = !sortDesc.value
   else {
     sortKey.value = column.key
-    sortDesc.value = column.type === 'month' || column.type === 'number' || column.type === 'datetime'
+    sortDesc.value = ['year', 'month', 'number', 'datetime'].includes(column.type)
   }
   page.value = 1
 }
+function compare(a: RaPastRow, b: RaPastRow, key: string) {
+  const left = a[key] ?? ''
+  const right = b[key] ?? ''
+  return typeof left === 'number' && typeof right === 'number'
+    ? left - right
+    : String(left).localeCompare(String(right), 'en', { numeric: true })
+}
+/**
+ * Always year first. No column picked: newest year, then newest month (BCM Sites: then the newest
+ * start). Year: by year, then month, in the chosen direction. Month: the years stay together
+ * (newest first), the months in the chosen direction. Any other column: by it, then the newest
+ * year and month.
+ */
 const sorted = computed(() => {
   const key = sortKey.value
-  if (!key) return props.source.rows
   const direction = sortDesc.value ? -1 : 1
+  const newest = (a: RaPastRow, b: RaPastRow) =>
+    -compare(a, b, 'year') || -compare(a, b, 'month') || (props.source.key === 'sites' ? -compare(a, b, 'started_at') : 0)
   return [...props.source.rows].sort((a, b) => {
-    const left = a[key] ?? ''
-    const right = b[key] ?? ''
-    const order = typeof left === 'number' && typeof right === 'number'
-      ? left - right
-      : String(left).localeCompare(String(right), 'en', { numeric: true })
-    return order * direction
+    if (!key) return newest(a, b)
+    if (key === 'year') return direction * (compare(a, b, 'year') || compare(a, b, 'month'))
+    if (key === 'month') return -compare(a, b, 'year') || direction * compare(a, b, 'month')
+    return direction * compare(a, b, key) || newest(a, b)
   })
 })
 
@@ -69,6 +85,12 @@ const columns = computed<TableColumn<RaPastRow>[]>(() => props.source.columns.ma
 const tableUi = { root: 'overflow-visible', th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }
 const typeOf = (key: string) => props.source.columns.find((column) => column.key === key)?.type
 const KM = new Set(['radius_km', 'distance_km', 'nearest_km'])
+const MONTH_NAME = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' })
+/** 3 as "March". */
+function monthName(value: string | number | null | undefined) {
+  const month = Number(value)
+  return Number.isInteger(month) && month >= 1 && month <= 12 ? MONTH_NAME.format(Date.UTC(2000, month - 1, 15)) : null
+}
 function numberText(key: string, value: string | number | null) {
   if (typeof value !== 'number') return null
   return KM.has(key) ? `${formatNumber(value, 1)} km` : formatNumber(value, key === 'highest' ? 1 : 0)
@@ -99,9 +121,9 @@ const descriptionId = (row: RaPastRow) => `past-source-description-${props.sourc
         <span class="text-sm font-semibold text-highlighted">{{ source.name }}</span>
         <span
           v-if="hasRows"
-          class="text-xs text-muted"
+          class="text-[17px] font-medium text-error"
           data-testid="past-source-total"
-        >{{ formatNumber(source.total, 0) }} in all</span>
+        >{{ totalText }}</span>
       </span>
       <span
         class="text-xs text-muted"
@@ -139,7 +161,7 @@ const descriptionId = (row: RaPastRow) => `past-source-description-${props.sourc
           >
             <button
               type="button"
-              class="inline-flex items-center gap-1 font-semibold hover:text-highlighted"
+              class="inline-flex items-center gap-1 font-semibold uppercase tracking-wide hover:text-highlighted"
               :class="column.type === 'number' ? 'flex-row-reverse' : ''"
               :aria-label="`Sort by ${column.label}`"
               @click="sortBy(column)"
@@ -200,10 +222,13 @@ const descriptionId = (row: RaPastRow) => `past-source-description-${props.sourc
                 :text="descriptionOf(row.original)"
               />
             </template>
+            <template v-else-if="typeOf(column.key) === 'year'">
+              {{ row.original[column.key] }}
+            </template>
             <span
               v-else-if="typeOf(column.key) === 'month'"
               class="whitespace-nowrap"
-            >{{ formatMonth(String(row.original[column.key])) }}</span>
+            >{{ monthName(row.original[column.key]) }}</span>
             <span
               v-else-if="typeOf(column.key) === 'datetime'"
               class="whitespace-nowrap"

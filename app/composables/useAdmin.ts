@@ -541,7 +541,8 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   assessment_deleted: { label: 'RA deleted', icon: 'i-lucide-trash-2', tone: 'warning' },
   assessment_submitted: { label: 'Submitted for approval', icon: 'i-lucide-send', tone: 'info' },
   step_approved: { label: 'Step approved', icon: 'i-lucide-circle-check', tone: 'success' },
-  assessment_returned: { label: 'Returned for changes', icon: 'i-lucide-undo-2', tone: 'warning' },
+  assessment_returned: { label: 'Rejected', icon: 'i-lucide-circle-x', tone: 'warning' },
+  comment_added: { label: 'Review comment added', icon: 'i-lucide-message-square-text', tone: 'neutral' },
   revision_accepted: { label: 'Accepted the revision', icon: 'i-lucide-check', tone: 'info' },
   signer_changed: { label: 'Signer changed by BCM', icon: 'i-lucide-user-round-cog', tone: 'warning' },
   approved_on_behalf: { label: 'Approved on behalf', icon: 'i-lucide-badge-check', tone: 'warning' },
@@ -582,6 +583,7 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   config_published: { label: 'Configuration published', icon: 'i-lucide-badge-check', tone: 'success' },
   config_discarded: { label: 'Configuration draft discarded', icon: 'i-lucide-trash-2', tone: 'warning' },
   signer_default_changed: { label: 'Default or fixed signer changed', icon: 'i-lucide-user-round-cog', tone: 'neutral' },
+  step_settings_changed: { label: 'Comments on every tab changed', icon: 'i-lucide-message-square-text', tone: 'neutral' },
   division_created: { label: 'Division added', icon: 'i-lucide-plus', tone: 'neutral' },
   division_changed: { label: 'Division changed', icon: 'i-lucide-pencil', tone: 'neutral' },
   division_deleted: { label: 'Division deleted', icon: 'i-lucide-trash-2', tone: 'warning' },
@@ -605,8 +607,13 @@ export const RA_ACTIVITY_GROUPS = [
   { label: 'RA and Sites configuration, guidebook', value: 'configuration' },
 ]
 
-export function raActivity(event: string) {
+/** How an RA event reads. A return is Rejected, or Reopened for a final RA BCM sent back (its
+ *  `decision`, or for older events no step), as the decisions say it. */
+export function raActivity(event: string, detail?: Record<string, unknown> | null) {
   const action = event.replace(/^ra\./, '')
+  if (action === 'assessment_returned' && detail && (detail.decision === 'reopened' || (!detail.decision && !detail.step))) {
+    return { label: 'Reopened', icon: 'i-lucide-rotate-ccw', tone: 'warning' as const }
+  }
   return RA_ACTIVITY[action] ?? { label: action.replaceAll('_', ' '), icon: 'i-lucide-dot', tone: 'neutral' as const }
 }
 
@@ -695,7 +702,9 @@ export function raActivityDetail(row: AuditEvent): string {
   if (typeof detail.rows === 'number') parts.push(`${detail.before ?? 0} → ${detail.rows} ${detail.rows === 1 ? 'row' : 'rows'}`)
   if (Array.isArray(detail.hazards) && detail.hazards.length) parts.push(`${detail.hazards.length} ${detail.hazards.length === 1 ? 'hazard' : 'hazards'}: ${detail.hazards.join(', ')}`)
   if (action === 'assessment_created' && detail.reason) parts.push(String(detail.reason).replaceAll('_', ' ').replace(/^\w/, (c) => c.toUpperCase()))
+  if (action === 'comment_added' && typeof detail.tab === 'string') parts.push(`On ${RA_COMMENT_TABS.find((item) => item.value === detail.tab)?.label ?? detail.tab}`)
   if (detail.step) parts.push(`Step ${String(detail.step).replaceAll('_', ' ')}`)
+  if (action === 'step_settings_changed' && Array.isArray(detail.comments_all_tabs)) parts.push(detail.comments_all_tabs[1] ? 'Comments on every tab: on' : 'Comments on every tab: off')
   if (detail.final) parts.push('Final')
   if (action === 'signer_changed' && (detail.from || detail.to)) parts.push(`${detail.from ?? '—'} → ${detail.to ?? '—'}`)
   if (action === 'approved_on_behalf' && detail.signer) parts.push(`for ${detail.signer}`)

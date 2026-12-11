@@ -138,9 +138,10 @@ test('Home shows each module in a tab: Waiting for me and In approval, and the O
   // SCCA's BCM also gets a link to the BCM Control Center (scca.control_center.view).
   await expect(admin.getByRole('link', { name: 'Open BCM Control Center' })).toHaveAttribute('href', '/scca/control-center')
 
-  // RA HO adds the buildings waiting for approval; BIA has its own tab.
+  // RA HO adds the buildings waiting for approval, and its own BCM Control Center; BIA has its
+  // own tab.
   await overview.getByRole('tab', { name: /RA HO/ }).click()
-  await expect(admin.getByRole('link', { name: 'Open BCM Control Center' })).toHaveCount(0)
+  await expect(admin.getByRole('link', { name: 'Open BCM Control Center' })).toHaveAttribute('href', '/ra/control-center')
   await expect(admin.getByRole('link', { name: 'Buildings waiting: 1' })).toHaveAttribute('href', '/tasks?module=ra&type=building')
   await overview.getByRole('tab', { name: /BIA/ }).click()
   await expect(cards.getByRole('link', { name: 'In approval: 1' })).toHaveAttribute('href', '/tasks?module=bia&view=approval')

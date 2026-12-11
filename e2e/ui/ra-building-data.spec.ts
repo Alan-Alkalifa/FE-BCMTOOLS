@@ -780,6 +780,47 @@ test('a saved building shows its capacity, and one saved without any shows 0', a
   await expect(page.getByRole('spinbutton', { name: 'On-site capacity' })).toHaveValue('0', { timeout: 60_000 })
 })
 
+test('the evacuees a building can receive sit next to its capacity and never exceed it', async ({ page }) => {
+  const { log } = await mocks(page)
+  await page.goto(NEW_BUILDING)
+  const capacity = page.getByRole('spinbutton', { name: 'On-site capacity' })
+  const evacuees = page.getByRole('spinbutton', { name: 'Evacuees it can receive' })
+  // Empty by default (not set), on the same row as the capacity, as a number input.
+  await expect(evacuees).toHaveValue('', { timeout: 60_000 })
+  const [capacityBox, evacueesBox] = [await capacity.boundingBox(), await evacuees.boundingBox()]
+  expect(Math.abs((capacityBox?.y ?? 0) - (evacueesBox?.y ?? 1))).toBeLessThan(2)
+  await fillNewBuilding(page)
+  await page.getByRole('button', { name: 'Add head office' }).click()
+  await expect.poll(() => log.created.length).toBe(1)
+  expect(log.created[0]).toMatchObject({ evacuee_allowance: null })
+
+  // Above the capacity: refused on the field, nothing sent.
+  await page.goto(NEW_BUILDING)
+  await capacity.fill('100', { timeout: 60_000 })
+  await evacuees.fill('120')
+  await fillNewBuilding(page)
+  await page.getByRole('button', { name: 'Add head office' }).click()
+  await expect(page.getByText('Can\'t be more than the on-site capacity (100).')).toBeVisible()
+  expect(log.created).toHaveLength(1)
+  // Within it: sent.
+  await evacuees.fill('80')
+  await page.getByRole('button', { name: 'Add head office' }).click()
+  await expect.poll(() => log.created.length).toBe(2)
+  expect(log.created[1]).toMatchObject({ onsite_capacity: 100, evacuee_allowance: 80 })
+})
+
+test('a saved building shows the evacuees it can receive and saves a change', async ({ page }) => {
+  await mocks(page)
+  await building(page, { province: 'DKI Jakarta', city: 'Jakarta Selatan', district: 'Setiabudi', zip_code: '12920', address: 'Jl. Sudirman', ...ORGANIZATION, onsite_capacity: 250, evacuee_allowance: 60 })
+  await page.goto('/admin/buildings/1')
+  const evacuees = page.getByRole('spinbutton', { name: 'Evacuees it can receive' })
+  await expect(evacuees).toHaveValue('60', { timeout: 60_000 })
+  await evacuees.fill('90')
+  const sent = page.waitForRequest((request) => request.method() === 'PUT' && /\/api\/ra\/locations\/1$/.test(request.url()))
+  await page.getByRole('button', { name: 'Save head office' }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ evacuee_allowance: 90 })
+})
+
 async function openHyspace(page: Page) {
   await page.goto(NEW_BUILDING)
   await page.getByRole('combobox', { name: 'Hyspace Available?' }).click({ timeout: 60_000 })

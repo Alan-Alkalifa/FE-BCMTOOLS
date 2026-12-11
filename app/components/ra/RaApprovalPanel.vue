@@ -8,7 +8,7 @@ import type { RaCheckTab } from '~/utils/ra-checks'
 /**
  * The RA's Approval card, as SCCA's (SccaApprovalPanel): the status and the step it waits for,
  * what still blocks Submit, the actions (the assessor submits; the waiting step's signer approves
- * or rejects it; BCM approves on the signer's behalf, changes the signer or returns it; BCM
+ * or rejects it; BCM approves on the signer's behalf, changes the signer or rejects it; BCM
  * reopens a final RA) and the history, newest first. The buttons follow the API's can_* flags.
  * `actions: false` (Monitoring) shows the status and history, and BCM's Reopen of a final RA. In Approval it sits above the
  * tabs (as SCCA's), so the signer decides from any tab; the history's Excel is on the report
@@ -156,10 +156,12 @@ async function reject() {
   if (ok) await returned(note.value.trim(), 'Rejected and returned to draft')
 }
 
-/** BCM returns it, or reopens a final RA: the comment is asked in a dialog. */
+/** BCM rejects it (in approval) or reopens a final RA, as the decisions say it: the comment is
+ *  asked in a dialog worded like the signer's Reject. Same action: back to draft. */
 async function sendBack() {
-  const comment = await returnModal.open({ reopen: props.assessment.status === 'approved' }).result
-  if (comment) await returned(comment)
+  const reopen = props.assessment.status === 'approved'
+  const comment = await returnModal.open({ reopen }).result
+  if (comment) await returned(comment, reopen ? 'Reopened and returned to draft' : 'Rejected and returned to draft')
 }
 
 /** BCM: change the signer of the waiting step, or approve it on their behalf. */
@@ -181,7 +183,7 @@ async function actForSigner(dialog: 'change' | 'on_behalf') {
 
 // --- history -----------------------------------------------------------------------------------
 
-type EventKind = RaSignoffEvent['action'] | 'approved_on_behalf' | 'finalised'
+type EventKind = RaSignoffEvent['action'] | 'approved_on_behalf' | 'finalised' | 'reopened'
 
 /** SCCA's labels and looks, for RA's events. */
 const EVENTS: Record<EventKind, { label: string, icon: string, tone: string }> = {
@@ -190,6 +192,7 @@ const EVENTS: Record<EventKind, { label: string, icon: string, tone: string }> =
   approved_on_behalf: { label: 'Approved on behalf', icon: 'i-lucide-user-check', tone: 'bg-success/10 text-success ring-success/25' },
   finalised: { label: 'Final: all steps approved', icon: 'i-lucide-badge-check', tone: 'bg-success/10 text-success ring-success/25' },
   returned: { label: 'Rejected', icon: 'i-lucide-circle-x', tone: 'bg-error/10 text-error ring-error/25' },
+  reopened: { label: 'Reopened', icon: 'i-lucide-rotate-ccw', tone: 'bg-warning/10 text-warning ring-warning/25' },
   accepted: { label: 'Accepted the revision', icon: 'i-lucide-check', tone: 'bg-info/10 text-info ring-info/25' },
   reassigned: { label: 'Step reassigned by BCM', icon: 'i-lucide-arrow-left-right', tone: 'bg-info/10 text-info ring-info/25' },
 }
@@ -202,7 +205,7 @@ interface TimelineEvent extends Omit<RaSignoffEvent, 'action'> {
 const history = computed<TimelineEvent[]>(() => {
   const events: TimelineEvent[] = props.assessment.signoff_history.map((event) => ({
     ...event,
-    kind: event.on_behalf ? 'approved_on_behalf' : event.action,
+    kind: event.on_behalf ? 'approved_on_behalf' : raIsReopen(event) ? 'reopened' : event.action,
   }))
   const { status, approved_at: approvedAt } = props.assessment
   if (status === 'approved' && approvedAt && events.length) {
@@ -417,8 +420,8 @@ const history = computed<TimelineEvent[]>(() => {
             v-if="assessment.can_return"
             color="error"
             variant="soft"
-            icon="i-lucide-undo-2"
-            label="Return for changes"
+            icon="i-lucide-circle-x"
+            label="Reject"
             :loading="busy"
             @click="sendBack"
           />
@@ -430,8 +433,8 @@ const history = computed<TimelineEvent[]>(() => {
         <UButton
           color="neutral"
           variant="outline"
-          icon="i-lucide-undo-2"
-          label="Reopen assessment"
+          icon="i-lucide-rotate-ccw"
+          label="Reopen"
           :loading="busy"
           @click="sendBack"
         />

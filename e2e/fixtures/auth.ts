@@ -34,6 +34,8 @@ export const ALL_PERMISSIONS = [
   'ra.migrate',
   'ra.window.exception',
   'ra_branch.window.exception',
+  'ra.control_center.view',
+  'ra_branch.control_center.view',
   'admin.users.manage',
   'admin.roles.manage',
   'admin.menus.manage',
@@ -128,6 +130,8 @@ const MENUS = [
   { code: 'bcp.manage', label: 'Manage', icon: 'i-lucide-list-checks', route: '/bcp/manage', parent: 'bcp', permission: 'bcp.access' },
   // Added last so the ids of the menus above stay as the menu tests expect.
   { code: 'scca.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/scca/control-center', parent: 'scca', permission: 'scca.control_center.view' },
+  { code: 'ra.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/ra/control-center', parent: 'ra', permission: 'ra.control_center.view' },
+  { code: 'ra_branch.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/ra-branch/control-center', parent: 'ra_branch', permission: 'ra_branch.control_center.view' },
 ] as const
 
 /** GET /api/me/menu for these permissions, built the way the backend builds it. */

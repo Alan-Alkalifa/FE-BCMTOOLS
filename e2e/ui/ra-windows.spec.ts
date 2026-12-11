@@ -327,8 +327,10 @@ for (const module of [{ base: '/ra', kind: 'head_office', title: 'RA HO' }, { ba
       }
       return route.fulfill({ status: 404, json: { error: 'not_found' } })
     })
+    // The old page opens the Window exceptions tab of the module's BCM Control Center.
     await page.goto(`${module.base}/window-exceptions`)
-    await expect(page.getByRole('heading', { name: `${module.title} window exceptions` })).toBeVisible({ timeout: 60_000 })
+    await expect(page).toHaveURL(new RegExp(`${module.base}/control-center\\?tab=exceptions$`), { timeout: 60_000 })
+    await expect(page.getByRole('tab', { name: 'Window exceptions', selected: true })).toBeVisible()
     await expect(page.getByText('Audit finding: review now')).toBeVisible()
     expect(calls[0]!.query).toContain(`kind=${module.kind}`)
 

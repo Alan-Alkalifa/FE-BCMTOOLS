@@ -35,6 +35,9 @@ export interface RaSignoffStep {
   report_box: number | null
   /** always, or building_pending: signs only an RA whose building is new and waiting. */
   condition?: RaStepCondition
+  /** The signer of this step comments on every tab, not only Sign-off (as SCCA's); the live
+   *  setting of RA configuration > Sign-off steps overrides it. */
+  comments_all_tabs?: boolean
 }
 
 export interface RaFormula {
@@ -149,9 +152,24 @@ export interface RaAttachmentRef {
   url: string
 }
 
+/** The RA's tabs a review comment can be on (as SCCA's comment tabs). */
+export type RaCommentTab = 'details' | 'hazards' | 'summary' | 'signoff'
+
+/** A review comment on one tab, written while the RA was in approval; kept after a rejection. */
+export interface RaComment {
+  id: number
+  tab: RaCommentTab
+  body: string
+  author: string | null
+  /** The step the author signs (the current step for a tab only it comments on), or `admin`. */
+  author_role: string | null
+  created_at: string
+}
+
 export interface RaSignoffEvent {
   /** `reassigned`: BCM changed the signer of the waiting step. `accepted`: the assessor accepted
-   *  a return for revision. */
+   *  a return for revision. `returned` with a role is a rejection; without one, BCM's reopen of
+   *  a final RA (raIsReopen). */
   action: 'submitted' | 'approved' | 'returned' | 'accepted' | 'reassigned'
   role: RaSignoffRole | null
   /** Who acted (BCM, for an approval on behalf or a signer change). */
@@ -202,6 +220,12 @@ export interface RaWorkflow {
   /** The signed-in user is the assessor of a Need revision RA. */
   can_accept_revision?: boolean
   signoff_history: RaSignoffEvent[]
+  /** The tabs the signed-in user may comment on now (none outside approval and none for the
+   *  assessor and the LICOM). Optional until the backend that sends it is everywhere. */
+  permissions?: { comment_tabs: RaCommentTab[] }
+  comments?: RaComment[]
+  /** assessor or licom: they read the review comments but don't add them. */
+  my_role?: RaMyRole | null
 }
 
 export interface RaOccupant {
@@ -672,6 +696,8 @@ export interface RaLocation extends RaLocationRef {
   district_code?: string | null
   /** How many people the building can hold on site. */
   onsite_capacity?: number | null
+  /** How many evacuees from other buildings it can receive; null is not set (receives nobody). */
+  evacuee_allowance?: number | null
   /** The building has a Hyspace, then on which floor and for how many people. */
   hyspace_available?: boolean
   hyspace_floor?: string | null
@@ -877,6 +903,7 @@ export interface RaLocationInput {
   regency_code?: string | null
   district_code?: string | null
   onsite_capacity?: number | null
+  evacuee_allowance?: number | null
   /** With true, the Hyspace floor and capacity are required; with false they are cleared. */
   hyspace_available?: boolean
   hyspace_floor?: string | null
@@ -1594,7 +1621,8 @@ export function useRaPastDisasters(locationId: MaybeRefOrGetter<number>, years: 
 export interface RaPastColumn {
   key: string
   label: string
-  type: 'text' | 'month' | 'datetime' | 'number' | 'link'
+  /** year: a number shown as it is; month: 1–12, shown by name. */
+  type: 'text' | 'year' | 'month' | 'datetime' | 'number' | 'link'
 }
 
 export type RaPastRow = Record<string, string | number | null>
@@ -1850,6 +1878,9 @@ export const raApi = {
     $fetch<RaAssessment>(`${BASE}/${id}/approve`, { method: 'POST', body: { comment } }),
   returnToDraft: (id: number, comment: string) =>
     $fetch<RaAssessment>(`${BASE}/${id}/return`, { method: 'POST', body: { comment } }),
+  /** A review comment on one tab while the RA is in approval. */
+  comment: (id: number, tab: RaCommentTab, body: string) =>
+    $fetch<RaAssessment>(`${BASE}/${id}/comments`, { method: 'POST', body: { tab, body } }),
   /** BCM: give the waiting step to another signer; `sent` is whether they were emailed. */
   changeSigner: (id: number, userId: number, reason: string) =>
     $fetch<RaActionResult>(`${BASE}/${id}/change-signer`, { method: 'POST', body: { user_id: userId, reason } }),
@@ -1975,9 +2006,11 @@ export interface RaSignoffWaiting extends RaAssessmentRef {
 }
 
 /** My history's Decision, in SCCA's words: the user's view of each event. */
-export type RaHistoryKind = 'approved' | 'rejected' | 'approved_on_behalf' | 'reassigned' | 'submitted' | 'signer_changed' | 'accepted'
+export type RaHistoryKind = 'approved' | 'rejected' | 'reopened' | 'approved_on_behalf' | 'reassigned' | 'submitted' | 'signer_changed' | 'accepted' | 'comment'
 
-export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role'> {
+export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role' | 'action'> {
+  /** A sign-off action, or `comment` for a review comment the user wrote (My comments). */
+  action: RaSignoffEvent['action'] | 'comment'
   role: string | null
   /** Who signs the role, e.g. "Location Incident Coordinator (LIC)". */
   role_title?: string | null
@@ -1989,6 +2022,8 @@ export interface RaHistoryRow extends Omit<RaSignoffEvent, 'role'> {
   /** Who acted, when it wasn't the user (BCM). */
   by?: string | null
   note?: string | null
+  /** A review comment (My comments): the tab it is on. */
+  tab?: RaCommentTab | null
   assessment: RaAssessmentRef & { location: RaLocationRef }
 }
 

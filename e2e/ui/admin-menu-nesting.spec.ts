@@ -63,10 +63,11 @@ test('an error the server returns for a field the form has not is shown, not los
 
 test('an item is moved into the group above it and back out, without opening the form', async ({ page }) => {
   const { orders } = await openMenus(page, (body) => ({ status: 201, json: body }))
-  // RA Branch (17) goes to the end of RA HO (13), which holds 14, 15 and 16.
+  // RA Branch (17) goes to the end of RA HO (13), which holds 14, 15, 16 and its BCM Control
+  // Center (66, added last to the menu list so the other ids stay).
   await page.getByRole('button', { name: 'Move RA Branch into the group above' }).click()
   await expect.poll(() => orders.length).toBe(1)
-  expect(orders[0]).toEqual([14, 15, 16, 17].map((id, i) => ({ id, parent_id: 13, sort_order: (i + 1) * 10 })))
+  expect(orders[0]).toEqual([14, 15, 16, 66, 17].map((id, i) => ({ id, parent_id: 13, sort_order: (i + 1) * 10 })))
 
   // Disaster (23) leaves Sites (21) and lands right after it, at the top level.
   await page.getByRole('button', { name: 'Move Disaster out of its group' }).click()

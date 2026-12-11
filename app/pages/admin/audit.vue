@@ -530,11 +530,11 @@ const tabs = [
             <template #event-cell="{ row }">
               <p class="flex items-center gap-1.5 font-medium text-highlighted">
                 <UIcon
-                  :name="raActivity(row.original.event).icon"
+                  :name="raActivity(row.original.event, row.original.detail as Record<string, unknown> | null).icon"
                   class="size-4 shrink-0"
-                  :class="TONE_CLASS[raActivity(row.original.event).tone]"
+                  :class="TONE_CLASS[raActivity(row.original.event, row.original.detail as Record<string, unknown> | null).tone]"
                 />
-                {{ raActivity(row.original.event).label }}
+                {{ raActivity(row.original.event, row.original.detail as Record<string, unknown> | null).label }}
               </p>
               <p
                 v-if="raActivityDetail(row.original)"

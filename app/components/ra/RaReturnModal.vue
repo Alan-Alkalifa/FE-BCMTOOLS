@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { z } from 'zod'
 
-/** Asks why the assessment goes back to draft. Closes with the comment, or false. */
+/** BCM's Reject (in approval) or Reopen (a final RA), worded like the signer's Reject: asks why it
+ *  goes back to draft. Closes with the comment, or false. */
 const props = withDefaults(defineProps<{ reopen?: boolean }>(), { reopen: false })
 const emit = defineEmits<{ close: [comment: string | false] }>()
 
 const schema = z.object({
   comment: z.string().trim()
-    .min(1, 'Say what needs to change.')
+    .min(1, props.reopen ? 'Give a reason for reopening.' : 'Give a reason for the rejection.')
     .max(TEXT_LIMITS.long, `Keep it under ${TEXT_LIMITS.long} characters.`),
 })
 const state = reactive({ comment: '' })
@@ -19,7 +20,7 @@ function onSubmit() {
 
 <template>
   <UModal
-    :title="props.reopen ? 'Reopen the approved assessment?' : 'Return for changes?'"
+    :title="props.reopen ? 'Reopen this RA?' : 'Reject this RA?'"
     :description="props.reopen
       ? 'It goes back to draft and every approval is cleared. The signers stay assigned.'
       : 'It goes back to draft so it can be changed. Approvals given so far are cleared. The signers stay assigned.'"
@@ -33,10 +34,10 @@ function onSubmit() {
         @submit="onSubmit"
       >
         <UFormField
-          label="Comment"
+          label="Note"
           name="comment"
           required
-          help="Shown on the assessment until it is submitted again."
+          help="Shown on the RA until it is submitted again."
           eager-validation
         >
           <template #hint>
@@ -68,7 +69,7 @@ function onSubmit() {
           type="submit"
           form="ra-return-form"
           color="error"
-          :label="props.reopen ? 'Reopen' : 'Return to draft'"
+          :label="props.reopen ? 'Reopen' : 'Reject'"
         />
       </div>
     </template>
