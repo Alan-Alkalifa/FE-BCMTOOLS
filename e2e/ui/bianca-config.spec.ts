@@ -706,7 +706,8 @@ test('administrators configure BIA email templates, toggle summary fields, previ
   await expect(page.getByText('[Revision Required] Amendment Needed — BIA-2026-0022')).toBeVisible()
 
   await page.getByRole('button', { name: 'Save Configuration' }).click()
-  await expect(page.getByText('Email configuration saved')).toBeVisible()
+  // The toast says it twice: shown, and announced to screen readers.
+  await expect(page.getByText('Email configuration saved').first()).toBeVisible()
 
   const sentTemplates = savedBody?.templates as Record<string, { subject: string, heading: string, body: string, fields: string[] }>
   expect(sentTemplates.returned?.subject).toBe('[Revision Required] Amendment Needed — [BIA Reference No.]')
