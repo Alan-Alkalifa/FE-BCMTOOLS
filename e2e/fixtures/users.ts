@@ -41,7 +41,8 @@ export async function mockUserSearch(page: Page, users: readonly MockUser[]) {
   function matching(params: URLSearchParams, except?: FilterKey) {
     const levels = params.get('levels')?.split(',')
     return users.filter((user) =>
-      (!levels || levels.includes(user.org_level ?? ''))
+      // `none` keeps the users with no level recorded, as the backend does.
+      (!levels || levels.includes(user.org_level ?? '') || (levels.includes('none') && !user.org_level))
       && (Object.keys(FILTERS) as FilterKey[]).every((key) =>
         key === except || !params.get(key) || user[key] === params.get(key)))
   }

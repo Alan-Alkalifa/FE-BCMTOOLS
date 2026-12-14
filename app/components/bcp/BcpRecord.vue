@@ -170,21 +170,39 @@ const missingItems = computed(() => {
 })
 const stepTitle = (code: string | null) =>
   plan.value?.signoffs.find((row) => row.code === code)?.title ?? plan.value?.steps.find((row) => row.code === code)?.title ?? 'the next step'
+// The first thing still missing, in the order of the tabs, so Submit can take the coordinator
+// there instead of only listing it (the tab badges and lists show the rest).
+const firstMissing = computed(() => {
+  const value = plan.value
+  if (!value) return null
+  for (const item of tabs.value) {
+    const found = bcpMissingItems(value, item.value)[0]
+    if (found) return { tab: item.value, label: item.label, item: found }
+  }
+  return null
+})
+async function showFirstMissing() {
+  const first = firstMissing.value
+  if (!first) return
+  const count = missingItems.value.length
+  toast.add({
+    title: count === 1 ? '1 thing to fill in before Submit' : `${count} things to fill in before Submit`,
+    description: `Opened the first one: ${first.label}: ${first.item.text}`,
+    color: 'warning',
+    icon: 'i-lucide-list-checks',
+    duration: 10000,
+  })
+  await selectTab(first.tab)
+  if (tab.value !== first.tab) return
+  await nextTick()
+  if (first.item.field) await focusBcpField(first.item.field)
+  else await focusBcpElement(bcpMissingListId(first.tab))
+}
 async function submitPlan() {
   const value = plan.value
   if (!value) return
   if (missingItems.value.length) {
-    const shown = missingItems.value.slice(0, 4)
-    const more = missingItems.value.length - shown.length
-    toast.add({
-      title: 'Not ready yet',
-      description: [...shown, ...(more > 0 ? [`and ${more} more`] : [])].join('\n'),
-      color: 'error',
-      icon: 'i-lucide-circle-alert',
-      duration: 10000,
-      // One line per item: the tab badges show the rest.
-      ui: { description: 'whitespace-pre-line' },
-    })
+    await showFirstMissing()
     return
   }
   const ok = await confirm({
@@ -379,7 +397,20 @@ const statusMessage = computed(() => {
         :title="dirty ? 'Save your changes first' : undefined"
         :loading="submitting"
         @click="submitPlan"
-      />
+      >
+        <!-- How much is left, so nobody finds out only by trying (the click opens the first). -->
+        <template
+          v-if="missingItems.length"
+          #trailing
+        >
+          <UBadge
+            color="warning"
+            variant="subtle"
+            size="sm"
+            :label="`${missingItems.length} to fill in`"
+          />
+        </template>
+      </UButton>
     </template>
 
     <SkeletonGroup

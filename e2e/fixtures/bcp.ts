@@ -49,14 +49,14 @@ export function bcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
     },
     escalation: { director: {}, cct_head: {} },
     proposal: { rational: '', changes: [] },
-    people: [{ id: 301, team: 'rtf', crisis_role: 'lead', user_id: 41, name: 'Rudi RTF', position: 'Trade Ops Head', phone_mobile: '0811', phone_office: '' }],
+    people: [{ id: 301, team: 'rtf', crisis_role: 'lead', user_id: 41, name: 'Rudi RTF', position: 'Trade Ops Head', phone_mobile: '0811', phone_office: '', org_level: 'D-2' }],
     contacts: [{ id: 401, kind: 'internal', name: 'Bernard Budidharma', organization: 'Business Continuity Management', service: '', phone_mobile: '0817', phone_office: '021', fax: '', email: '', source: 'config' }],
     readiness: [{ id: 501, kind: 'need', category: 'applications', item: 'Aplikasi', note: 'Murex', quantity: '', source: 'config' }],
     history: [{ id: 601, version_label: '1.0', date: '2026-11-28', changed_sections: 'Dokumen baru', revised_by: 'Test User' }],
     needs_fill: false,
     crisis_roles: {
-      imt: [{ code: 'lead', label: 'Ketua', min_level: 'D2', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D2/D3', required: true, min_count: 1 }],
-      rtf: [{ code: 'lead', label: 'Ketua', min_level: 'D3', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D3/D4', required: true, min_count: 1 }],
+      imt: [{ code: 'lead', label: 'Ketua', min_level: 'D2', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D2/D3', required: true, min_count: 1 }, { code: 'member', label: 'Anggota', min_level: null, required: false, min_count: 0 }],
+      rtf: [{ code: 'lead', label: 'Ketua', min_level: 'D3', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D3/D4', required: true, min_count: 1 }, { code: 'member', label: 'Anggota', min_level: null, required: false, min_count: 0 }],
     },
     cmt: { members: [{ code: 'vice_otaa', title: 'Vice Chairman (OTAA)', name: 'Rico Usthavia Frans' }], secretary: { code: 'cmt_secretary', title: 'Head of OTAA Risk Control Unit', name: 'Daniel Liunando' } },
     images: {},
@@ -121,9 +121,10 @@ export const MOVE_PREVIEW: BcpMovePreview = {
 export const BEHIND = { reasons: ['newer_bia' as const], bia: { id: 31, ref_no: 'BIA-2026-0031', finalised_at: '2026-11-27T02:00:00Z' }, apps: 0 }
 
 export const BCP_USERS = [
-  { id: 41, display_name: 'Rudi RTF', email: 'rudi@example.com', job_title: 'Trade Ops Head', department: 'Trade Operations' },
-  { id: 43, display_name: 'Sari Signer', email: 'sari@example.com', job_title: 'Trade Finance Head', department: 'Trade Operations' },
+  { id: 41, display_name: 'Rudi RTF', email: 'rudi@example.com', job_title: 'Trade Ops Head', department: 'Trade Operations', org_level: 'D-2' },
+  { id: 43, display_name: 'Sari Signer', email: 'sari@example.com', job_title: 'Trade Finance Head', department: 'Trade Operations', mobile_phone: '0812-1111-2222', business_phones: ['021-2997-2400'], org_level: 'D-2' },
   { id: 44, display_name: 'Nina Noprofile', email: 'nina@example.com', job_title: null, department: null },
+  { id: 45, display_name: 'Tono Team', email: 'tono@example.com', job_title: 'Trade Ops Officer', department: 'Trade Operations', org_level: 'D-4' },
 ]
 
 export const ELIGIBLE: BcpEligible = {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PickedUser } from '~/components/UserPicker.vue'
-import type { BcpPerson, BcpPlan, BcpSignoff } from '~/composables/useBcp'
+import type { BcpPerson, BcpPlan, BcpSignoff, BcpStep } from '~/composables/useBcp'
 
 /**
  * The Summary BIA tab, as the production BCP: Reference (BIA), Request information (the BCP name
@@ -45,6 +45,17 @@ const signoffStatus = bcpSignoffStatus
 const error = ref<string | null>(null)
 
 const nameError = ref<string | null>(null)
+// What Submit still needs here (useBcpMissing): the name while it is empty, and a signer step's
+// problem until another signer is picked. The server's text starts with the step's title.
+const { text: missingText, whileEmpty } = useBcpMissing(() => props.plan, 'summary')
+const nameIssue = computed(() => nameError.value ?? whileEmpty('summary.name', name.value, 'Enter the BCP name.'))
+function signerIssue(step: BcpStep) {
+  const found = missingText(`signer.${step.code}`)
+  if (!found) return undefined
+  if (step.pickable && signers.value[step.code] !== (signersOf(props.plan)[step.code] ?? null)) return undefined
+  const prefix = `${step.title}: `
+  return found.startsWith(prefix) ? bcpInlineText(found.slice(prefix.length)) : 'Choose the signer.'
+}
 async function submit() {
   if (!props.plan.permissions.can_edit) return
   nameError.value = name.value.trim() ? null : 'Enter the BCP name.'
@@ -180,15 +191,17 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
             <dd>{{ plan.config.code }}</dd>
           </dl>
           <UFormField
+            :id="bcpFieldId('summary.name')"
             label="BCP name"
             name="name"
             required
-            :error="nameError ?? undefined"
+            :error="nameIssue"
           >
             <UInput
               v-model="name"
               class="w-full"
               maxlength="255"
+              placeholder="e.g. BCP Trade Operations 2026"
               aria-label="BCP name"
             />
             <template #hint>
@@ -371,17 +384,22 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                   class="text-xs text-muted"
                 >(optional)</span>
               </td>
-              <td class="px-4 py-2 align-top">
+              <td
+                :id="bcpFieldId(`signer.${step.code}`)"
+                class="px-4 py-2 align-top"
+              >
                 <template v-if="step.pickable">
-                  <UserPicker
-                    v-model="signers[step.code]"
-                    :endpoint="bcpSignerEndpoint(step.bcm_role)"
-                    permission="bcp.access"
-                    :selected="people[step.code]"
-                    :disabled="!plan.permissions.can_edit"
-                    :aria-label="`Signer of ${step.title}`"
-                    @pick="(user) => (people[step.code] = user)"
-                  />
+                  <UFormField :error="signerIssue(step)">
+                    <UserPicker
+                      v-model="signers[step.code]"
+                      :endpoint="bcpSignerEndpoint(step.bcm_role)"
+                      permission="bcp.access"
+                      :selected="people[step.code]"
+                      :disabled="!plan.permissions.can_edit"
+                      :aria-label="`Signer of ${step.title}`"
+                      @pick="(user) => (people[step.code] = user)"
+                    />
+                  </UFormField>
                   <p class="mt-1 text-xs text-muted">
                     {{ [
                       'Only users with BCP access.',
@@ -408,6 +426,17 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                   <p>{{ step.name || '—' }}</p>
                   <p class="text-xs text-muted">
                     {{ step.position ? `${step.position} · ` : '' }}Fixed signer, set by BCM in the BCP configuration.
+                  </p>
+                  <p
+                    v-if="signerIssue(step)"
+                    class="mt-1 flex items-start gap-1 text-sm text-error"
+                  >
+                    <UIcon
+                      name="i-lucide-circle-alert"
+                      class="mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    {{ signerIssue(step) }}
                   </p>
                 </template>
               </td>

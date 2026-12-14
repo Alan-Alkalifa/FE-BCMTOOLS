@@ -188,6 +188,8 @@ export interface BcpPlan {
   steps: BcpStep[]
   /** What each tab still misses before Submit ("summary" and each condition code). */
   missing: Record<string, string[]>
+  /** The same, each with the input it is about (newer backends only). */
+  missing_items?: Record<string, BcpMissingItem[]>
   can_submit: boolean
   can_decide: boolean
   can_board_act: boolean
@@ -327,7 +329,20 @@ export function useBcpPlan(id: MaybeRefOrGetter<number>, options: { readOnly?: b
 
 export interface BcpSite { location_id?: number | null, building: string, floor_room: string, address: string, phone: string, ext: string, fax: string, mode: string | null }
 export interface BcpLocations { main: BcpSite, alt: BcpSite, assembly_note_main: string, assembly_note_alt: string, layout_note: string }
-export interface BcpPersonRow { id?: number, team?: string, crisis_role: string | null, user_id: number | null, name: string, position: string, phone_mobile: string, phone_office: string }
+/** One thing a tab misses; `field` is the key of the input to fix (see `utils/bcp-missing.ts`). */
+export interface BcpMissingItem { text: string, field: string | null }
+export interface BcpPersonRow {
+  id?: number
+  team?: string
+  crisis_role: string | null
+  user_id: number | null
+  name: string
+  position: string
+  phone_mobile: string
+  phone_office: string
+  /** The picked user's organization level (D101); in the plan only, never sent back. */
+  org_level?: string | null
+}
 export interface BcpEscalationPerson { user_id?: number | null, name?: string, position?: string, phone?: string }
 export interface BcpContactRow { id?: number, kind?: 'internal' | 'external' | 'emergency', name: string, organization: string, service: string, phone_mobile: string, phone_office: string, fax: string, email: string, source: 'config' | 'bia' | 'manual' }
 export interface BcpReadinessRow { id?: number, kind?: 'need' | 'checklist', category: string | null, item: string, note: string, quantity: string, source: 'config' | 'bia' | 'manual' }

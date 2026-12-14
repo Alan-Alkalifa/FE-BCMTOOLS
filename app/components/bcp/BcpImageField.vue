@@ -13,6 +13,9 @@ const busy = ref(false)
 const error = ref<string | null>(null)
 const current = computed(() => props.plan.images[props.purpose] ?? null)
 const editable = computed(() => props.plan.permissions.can_edit)
+// Submit needs this image (useBcpMissing on any tab: the images sit on Locations and Readiness).
+const field = computed(() => `image.${props.purpose}`)
+const missing = computed(() => !current.value && Object.values(props.plan.missing_items ?? {}).some((items) => items.some((item) => item.field === field.value)))
 
 async function onPicked(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
@@ -44,7 +47,10 @@ async function remove() {
 </script>
 
 <template>
-  <div class="space-y-2">
+  <div
+    :id="bcpFieldId(field)"
+    class="space-y-2"
+  >
     <p class="text-sm font-medium text-highlighted">
       {{ label }}<span
         v-if="required"
@@ -71,6 +77,17 @@ async function remove() {
       :alt="label"
       class="max-h-48 rounded-md border border-default object-contain"
     >
+    <p
+      v-else-if="missing"
+      class="flex items-center gap-1 text-sm text-error"
+    >
+      <UIcon
+        name="i-lucide-circle-alert"
+        class="size-4"
+        aria-hidden="true"
+      />
+      Upload this image before Submit.
+    </p>
     <p
       v-else
       class="text-sm text-muted"

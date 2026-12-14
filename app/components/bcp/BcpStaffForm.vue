@@ -8,7 +8,7 @@ const props = defineProps<{ plan: BcpPlan }>()
 const emit = defineEmits<{ saved: [plan: BcpPlan] }>()
 
 interface Row { function_id: number, min_staff: number | null, skills: string, staff_note: string }
-const strip = ({ id: _id, team: _team, ...row }: BcpPersonRow) => ({ ...row, crisis_role: null }) as BcpPersonRow
+const strip = (row: BcpPersonRow): BcpPersonRow => ({ ...bcpPersonDraft(row), crisis_role: null })
 function from(plan: BcpPlan): { alt: BcpPersonRow[], main: BcpPersonRow[], functions: Row[] } {
   return {
     alt: plan.people.filter((p) => p.team === 'staff_alt').map(strip),
@@ -22,6 +22,10 @@ function from(plan: BcpPlan): { alt: BcpPersonRow[], main: BcpPersonRow[], funct
   }
 }
 const { draft, error, submit } = useBcpSection(() => props.plan, 'staff', from, { title: 'Staff saved', emit: (plan) => emit('saved', plan) })
+// Submit needs one person at the alternate location: said under the empty table (utils/bcp-missing.ts).
+const altIssue = computed(() => (bcpMissingItems(props.plan, 'staff').some((item) => item.field === 'staff.staff_alt') ? 'Add at least one staff member at the alternate location.' : undefined))
+const { whileEmpty } = useBcpMissing(() => props.plan, 'staff')
+const functionIssue = (row: Row, column: 'min_staff' | 'skills') => whileEmpty(`staff.${row.function_id}`, row[column], 'Required.')
 const fn = (id: number) => props.plan.functions.find((row) => row.id === id)
 const number = (value: string | number) => (value === '' || value === null ? null : Number(value))
 const body = (value: ReturnType<typeof from>) => ({
@@ -60,6 +64,8 @@ const body = (value: ReturnType<typeof from>) => ({
         v-model="draft.alt"
         label="Staff at the alternate location"
         :disabled="!plan.permissions.can_edit"
+        field="staff.staff_alt"
+        :empty-issue="altIssue"
       />
     </UCard>
     <UCard>
@@ -124,24 +130,35 @@ const body = (value: ReturnType<typeof from>) => ({
                 </p>
               </td>
               <td class="px-3 py-2 align-top">
-                <UInput
-                  :model-value="String(row.min_staff ?? '')"
-                  type="number"
-                  min="0"
-                  class="w-24"
-                  :aria-label="`Minimum staff of ${fn(row.function_id)?.name}`"
-                  @update:model-value="(value) => (row.min_staff = number(value))"
-                />
+                <UFormField
+                  :id="bcpFieldId(`staff.${row.function_id}.min_staff`)"
+                  :error="functionIssue(row, 'min_staff')"
+                >
+                  <UInput
+                    :model-value="String(row.min_staff ?? '')"
+                    type="number"
+                    min="0"
+                    class="w-24"
+                    placeholder="e.g. 3"
+                    :aria-label="`Minimum staff of ${fn(row.function_id)?.name}`"
+                    @update:model-value="(value) => (row.min_staff = number(value))"
+                  />
+                </UFormField>
               </td>
               <td class="px-3 py-2 align-top">
-                <UTextarea
-                  v-model="row.skills"
-                  class="w-full"
-                  :rows="2"
-                  autoresize
-                  placeholder="e.g. Knows SIBS/ETP, BDS and SKN"
-                  :aria-label="`Skills needed for ${fn(row.function_id)?.name}`"
-                />
+                <UFormField
+                  :id="bcpFieldId(`staff.${row.function_id}.skills`)"
+                  :error="functionIssue(row, 'skills')"
+                >
+                  <UTextarea
+                    v-model="row.skills"
+                    class="w-full"
+                    :rows="2"
+                    autoresize
+                    placeholder="e.g. Knows SIBS/ETP, BDS and SKN"
+                    :aria-label="`Skills needed for ${fn(row.function_id)?.name}`"
+                  />
+                </UFormField>
               </td>
               <td class="px-3 py-2 align-top">
                 <UTextarea
@@ -149,6 +166,7 @@ const body = (value: ReturnType<typeof from>) => ({
                   class="w-full"
                   :rows="2"
                   autoresize
+                  placeholder="e.g. Two of them from Trade Finance"
                   :aria-label="`Note on the staff of ${fn(row.function_id)?.name}`"
                 />
               </td>

@@ -17,13 +17,30 @@ function from(plan: BcpPlan) {
   }
 }
 const { draft, error, submit } = useBcpSection(() => props.plan, 'readiness', from, { title: 'Readiness saved', emit: (plan) => emit('saved', plan) })
+// Submit needs a need, a checklist item and the applications listed in the Applications need
+// (useBcpMissing). The server names the first Applications row without a description; every
+// such row is marked until it is filled in.
+const { text, fields } = useBcpMissing(() => props.plan, 'readiness')
+const savedIds = shallowRef(new WeakMap<object, number>())
+watch(() => draft.value, (value) => {
+  savedIds.value = bcpSavedIds([[value.needs, props.plan.readiness.filter((r) => r.kind === 'need')]])
+}, { immediate: true })
+const appsFlagged = computed(() => [...fields.value.keys()].some((field) => /^readiness\.\d+\.note$/.test(field)))
+function needKey(row: Row, key: string) {
+  const id = savedIds.value.get(toRaw(row))
+  return id && key === 'note' && row.category === 'applications' ? `readiness.${id}.note` : undefined
+}
+function needIssue(row: Row, key: string) {
+  if (key !== 'note' || row.category !== 'applications' || !appsFlagged.value) return undefined
+  return bcpBlank(row.note) ? 'List the applications.' : undefined
+}
 const blank = (): Row => ({ category: null, item: '', note: '', quantity: '', source: 'manual' })
 const NEEDS: BcpColumn[] = [
-  { key: 'item', label: 'Item', required: true, width: 'w-56' },
-  { key: 'note', label: 'Description', kind: 'textarea' },
-  { key: 'quantity', label: 'Quantity', width: 'w-32' },
+  { key: 'item', label: 'Item', required: true, width: 'w-56', placeholder: 'e.g. Laptop' },
+  { key: 'note', label: 'Description', kind: 'textarea', placeholder: 'e.g. With Murex and SIBS installed' },
+  { key: 'quantity', label: 'Quantity', width: 'w-32', placeholder: 'e.g. 5 units' },
 ]
-const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
+const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true, placeholder: 'e.g. Access cards to the alternate site are ready' }]
 </script>
 
 <template>
@@ -59,6 +76,10 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
         add-label="Add need"
         :disabled="!plan.permissions.can_edit"
         :row-label="(row) => String(row.item || 'need')"
+        field="readiness.needs"
+        :empty-issue="text('readiness.needs')"
+        :issue="needIssue"
+        :field-key="needKey"
       />
     </UCard>
     <UCard>
@@ -79,6 +100,8 @@ const CHECKLIST: BcpColumn[] = [{ key: 'item', label: 'Item', required: true }]
         add-label="Add checklist item"
         :disabled="!plan.permissions.can_edit"
         :row-label="(row) => String(row.item || 'item')"
+        field="readiness.checklist"
+        :empty-issue="text('readiness.checklist')"
       />
     </UCard>
     <UCard>

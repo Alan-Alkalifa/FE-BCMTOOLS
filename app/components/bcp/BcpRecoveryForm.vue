@@ -23,6 +23,10 @@ const { draft, error, submit } = useBcpSection(() => props.plan, 'recovery', fro
 const name = (id: number) => props.plan.functions.find((fn) => fn.id === id)?.name ?? '—'
 const mtd = (id: number) => props.plan.functions.find((fn) => fn.id === id)?.expected_mtd ?? '—'
 const number = (value: string | number) => (value === '' || value === null ? null : Number(value))
+// Submit needs the priority, order and unit of every critical function (useBcpMissing): each empty
+// one of a flagged function is marked until it is filled in.
+const { whileEmpty } = useBcpMissing(() => props.plan, 'recovery')
+const issue = (row: Row, column: keyof Row) => whileEmpty(`recovery.${row.function_id}`, row[column], 'Required.')
 const category = (value: string | null) => (value && value in biaCategory ? value : 'na') as keyof typeof biaCategory
 </script>
 
@@ -83,39 +87,57 @@ const category = (value: string | null) => (value && value in biaCategory ? valu
               v-for="row in draft.rows"
               :key="row.function_id"
             >
-              <td class="px-4 py-2">
-                <UInput
-                  :model-value="String(row.recovery_priority ?? '')"
-                  type="number"
-                  min="1"
-                  class="w-20"
-                  :aria-label="`Priority of ${name(row.function_id)}`"
-                  @update:model-value="(value) => (row.recovery_priority = number(value))"
-                />
+              <td class="px-4 py-2 align-top">
+                <UFormField
+                  :id="bcpFieldId(`recovery.${row.function_id}.recovery_priority`)"
+                  :error="issue(row, 'recovery_priority')"
+                >
+                  <UInput
+                    :model-value="String(row.recovery_priority ?? '')"
+                    type="number"
+                    min="1"
+                    class="w-20"
+                    placeholder="1"
+                    :aria-label="`Priority of ${name(row.function_id)}`"
+                    @update:model-value="(value) => (row.recovery_priority = number(value))"
+                  />
+                </UFormField>
               </td>
-              <td class="px-3 py-2">
-                <UInput
-                  :model-value="String(row.recovery_order ?? '')"
-                  type="number"
-                  min="1"
-                  class="w-20"
-                  :aria-label="`Order of ${name(row.function_id)}`"
-                  @update:model-value="(value) => (row.recovery_order = number(value))"
-                />
+              <td class="px-3 py-2 align-top">
+                <UFormField
+                  :id="bcpFieldId(`recovery.${row.function_id}.recovery_order`)"
+                  :error="issue(row, 'recovery_order')"
+                >
+                  <UInput
+                    :model-value="String(row.recovery_order ?? '')"
+                    type="number"
+                    min="1"
+                    class="w-20"
+                    placeholder="1"
+                    :aria-label="`Order of ${name(row.function_id)}`"
+                    @update:model-value="(value) => (row.recovery_order = number(value))"
+                  />
+                </UFormField>
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 align-top">
                 {{ name(row.function_id) }}
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 align-top">
                 {{ mtd(row.function_id) }}
               </td>
-              <td class="px-3 py-2">
-                <UInput
-                  v-model="row.recovery_unit"
-                  class="w-full"
-                  maxlength="255"
-                  :aria-label="`Unit recovering ${name(row.function_id)}`"
-                />
+              <td class="px-3 py-2 align-top">
+                <UFormField
+                  :id="bcpFieldId(`recovery.${row.function_id}.recovery_unit`)"
+                  :error="issue(row, 'recovery_unit')"
+                >
+                  <UInput
+                    v-model="row.recovery_unit"
+                    class="w-full"
+                    maxlength="255"
+                    placeholder="e.g. Trade Operations"
+                    :aria-label="`Unit recovering ${name(row.function_id)}`"
+                  />
+                </UFormField>
               </td>
             </tr>
           </tbody>

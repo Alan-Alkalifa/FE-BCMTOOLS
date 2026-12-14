@@ -25,12 +25,12 @@ const SITES = [
   { key: 'alt', title: 'Alternate location', part: 'Chapter 3.2' },
 ] as const
 const FIELDS = [
-  { key: 'building', label: 'Building' },
-  { key: 'floor_room', label: 'Floor and room' },
-  { key: 'address', label: 'Address' },
-  { key: 'phone', label: 'Telephone' },
-  { key: 'ext', label: 'Ext.' },
-  { key: 'fax', label: 'Fax' },
+  { key: 'building', label: 'Building', placeholder: 'e.g. Menara Contoh' },
+  { key: 'floor_room', label: 'Floor and room', placeholder: 'e.g. 12th floor, room 1203' },
+  { key: 'address', label: 'Address', placeholder: 'e.g. Jl. Contoh Raya No. 1, Jakarta Selatan 12190' },
+  { key: 'phone', label: 'Telephone', placeholder: BCP_EXAMPLES.office },
+  { key: 'ext', label: 'Ext.', placeholder: 'e.g. 1234' },
+  { key: 'fax', label: 'Fax', placeholder: 'e.g. 021-2997-8889' },
 ] as const
 // D88: the BIA's mode decides what a location needs. Work From Home has no building, so no
 // address, map, floor layout or assembly area; Hyspace without a site still needs its building.
@@ -43,6 +43,13 @@ const hyspaceOf = (key: 'main' | 'alt') => props.plan.locations?.[key]?.mode ===
 const fromMaster = (key: 'main' | 'alt') => !!props.plan.locations?.[key]?.location_id
 const LOCKED = new Set(['building', 'address'])
 const locked = (key: 'main' | 'alt', field: string) => fromMaster(key) && LOCKED.has(field)
+// Submit needs the building and address of each location that is not Work From Home
+// (useBcpMissing): marked while empty.
+const { whileEmpty } = useBcpMissing(() => props.plan, 'locations')
+function siteIssue(key: 'main' | 'alt', field: string) {
+  if (field !== 'building' && field !== 'address') return undefined
+  return whileEmpty(`locations.${key}`, draft.value[key][field], field === 'building' ? 'Enter the building.' : 'Enter the address.')
+}
 const altHome = computed(() => homeOf('alt'))
 const mainHome = computed(() => homeOf('main'))
 </script>
@@ -107,10 +114,12 @@ const mainHome = computed(() => homeOf('main'))
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField
             v-for="field in FIELDS"
+            :id="bcpFieldId(`locations.${site.key}.${field.key}`)"
             :key="field.key"
             :label="field.label"
             :required="(field.key === 'building' || field.key === 'address') && !homeOf(site.key)"
             :class="field.key === 'address' ? 'sm:col-span-2' : ''"
+            :error="siteIssue(site.key, field.key)"
           >
             <UInput
               v-model="draft[site.key][field.key]"
@@ -118,6 +127,7 @@ const mainHome = computed(() => homeOf('main'))
               maxlength="255"
               :readonly="locked(site.key, field.key)"
               :variant="locked(site.key, field.key) ? 'soft' : undefined"
+              :placeholder="locked(site.key, field.key) ? undefined : field.placeholder"
               :aria-label="`${field.label} of the ${site.key === 'main' ? 'main' : 'alternate'} location`"
             />
           </UFormField>

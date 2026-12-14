@@ -28,6 +28,8 @@ export interface PickedUser {
   city?: string | null
   district?: string | null
   mobile_phone?: string | null
+  /** Office numbers from the directory (sent by newer backends only). */
+  business_phones?: string[] | null
 }
 
 // The attributes (class, id …) belong to the select, with or without the filters around it.

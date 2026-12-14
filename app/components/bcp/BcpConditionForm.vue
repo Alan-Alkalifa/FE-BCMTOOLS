@@ -69,6 +69,11 @@ watch(changed, (value) => {
 }, { immediate: true })
 
 const critical = computed(() => props.plan.functions.filter((fn) => fn.critical))
+// What Submit still needs here (useBcpMissing): a procedure, and each required field of a
+// critical function, marked while empty.
+const { text: missingText, whileEmpty } = useBcpMissing(() => props.plan, () => props.condition.code)
+const procedureIssue = computed(() => (rows.value.length ? undefined : missingText(`condition.${props.condition.code}.procedures`)))
+const fieldIssue = (fnId: number, col: Column) => whileEmpty(`condition.${props.condition.code}.${fnId}.${col.code}`, fields.value[fnId]?.[col.code], 'Required.')
 const category = (value: string | null) => (value && value in biaCategory ? value : 'na') as keyof typeof biaCategory
 const functionName = (id: number) => props.plan.functions.find((fn) => fn.id === id)?.name
 function coverage(row: BcpWorkaroundRow) {
@@ -292,8 +297,20 @@ async function submit() {
       >
         No procedure for this condition.
       </p>
+      <p
+        v-if="procedureIssue"
+        class="flex items-center justify-center gap-1 pb-4 text-sm text-error"
+      >
+        <UIcon
+          name="i-lucide-circle-alert"
+          class="size-4"
+          aria-hidden="true"
+        />
+        {{ procedureIssue }}
+      </p>
       <div
         v-if="plan.permissions.can_edit"
+        :id="bcpFieldId(`condition.${condition.code}.procedures`)"
         class="border-t border-default p-4"
       >
         <UButton
@@ -395,16 +412,21 @@ async function submit() {
                 :key="col.code"
                 class="px-3 py-2 align-top"
               >
-                <UTextarea
+                <UFormField
                   v-if="applies(col, fn)"
-                  v-model="fields[fn.id]![col.code]"
-                  class="w-full"
-                  :rows="2"
-                  autoresize
-                  :placeholder="col.example ? `e.g. ${col.example}` : undefined"
-                  :aria-label="`${col.label} of ${fn.name}`"
-                  :aria-required="required(col, fn) || undefined"
-                />
+                  :id="bcpFieldId(`condition.${condition.code}.${fn.id}.${col.code}`)"
+                  :error="fieldIssue(fn.id, col)"
+                >
+                  <UTextarea
+                    v-model="fields[fn.id]![col.code]"
+                    class="w-full"
+                    :rows="2"
+                    autoresize
+                    :placeholder="col.example ? `e.g. ${col.example}` : undefined"
+                    :aria-label="`${col.label} of ${fn.name}`"
+                    :aria-required="required(col, fn) || undefined"
+                  />
+                </UFormField>
                 <span
                   v-else
                   class="text-muted"

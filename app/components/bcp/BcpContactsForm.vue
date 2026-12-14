@@ -19,26 +19,29 @@ function from(plan: BcpPlan) {
 const { draft, error, submit } = useBcpSection(() => props.plan, 'contacts', from, { title: 'Contacts saved', emit: (plan) => emit('saved', plan) })
 const blank = (): Row => ({ name: '', organization: '', service: '', phone_mobile: '', phone_office: '', fax: '', email: '', source: 'manual' })
 const INTERNAL: BcpColumn[] = [
-  { key: 'name', label: 'Name', required: true },
+  { key: 'name', label: 'Name', kind: 'person', required: true, width: 'w-64', fill: { organization: 'organization', phone_mobile: 'phone_mobile', phone_office: 'phone_office', email: 'email' } },
   { key: 'organization', label: 'Division / department' },
-  { key: 'service', label: 'Service' },
-  { key: 'phone_mobile', label: 'Mobile', width: 'w-40' },
-  { key: 'phone_office', label: 'Office', width: 'w-40' },
-  { key: 'email', label: 'Email' },
+  { key: 'service', label: 'Service', placeholder: 'e.g. Incident reporting' },
+  { key: 'phone_mobile', label: 'Mobile', width: 'w-40', placeholder: BCP_EXAMPLES.mobile },
+  { key: 'phone_office', label: 'Office', width: 'w-40', placeholder: BCP_EXAMPLES.office },
+  { key: 'email', label: 'Email', placeholder: 'e.g. name@example.co.id' },
 ]
 const EXTERNAL: BcpColumn[] = [
-  { key: 'name', label: 'Company', required: true },
-  { key: 'service', label: 'Service provided' },
-  { key: 'organization', label: 'Contact person' },
-  { key: 'phone_office', label: 'Office', width: 'w-36' },
-  { key: 'phone_mobile', label: 'Mobile', width: 'w-36' },
-  { key: 'fax', label: 'Fax', width: 'w-32' },
+  { key: 'name', label: 'Company', required: true, placeholder: 'e.g. PT Mitra Data Nusantara' },
+  { key: 'service', label: 'Service provided', placeholder: 'e.g. Data centre colocation' },
+  { key: 'organization', label: 'Contact person', placeholder: 'e.g. Account manager' },
+  { key: 'phone_office', label: 'Office', width: 'w-36', placeholder: BCP_EXAMPLES.office },
+  { key: 'phone_mobile', label: 'Mobile', width: 'w-36', placeholder: BCP_EXAMPLES.mobile },
+  { key: 'fax', label: 'Fax', width: 'w-32', placeholder: 'e.g. 021-2997-8889' },
 ]
 const EMERGENCY: BcpColumn[] = [
-  { key: 'name', label: 'Public service', required: true },
-  { key: 'phone_office', label: 'Telephone', width: 'w-48' },
+  { key: 'name', label: 'Public service', required: true, placeholder: 'e.g. Police' },
+  { key: 'phone_office', label: 'Telephone', width: 'w-48', placeholder: 'e.g. 110' },
   { key: 'fax', label: 'Fax', width: 'w-48' },
 ]
+// Submit needs an internal contact, an emergency number and, when the BIA depends on outsourced
+// parties, those parties: said under the empty list (useBcpMissing).
+const { text } = useBcpMissing(() => props.plan, 'contacts')
 const LISTS = [
   { key: 'internal', title: 'Internal parties', part: 'Appendix 6', help: 'Defaults from BCP configuration: BCM, IT Servicedesk, Incident & Monitoring, IT SOC, Core Support.', columns: INTERNAL, add: 'Add internal contact' },
   { key: 'external', title: 'External parties', part: 'Appendix 7', help: 'Starts from the outsourced parties of the BIA; complete the service and numbers.', columns: EXTERNAL, add: 'Add external party' },
@@ -82,6 +85,8 @@ const LISTS = [
         :add-label="list.add"
         :disabled="!plan.permissions.can_edit"
         :row-label="(row) => String(row.name || 'contact')"
+        :field="`contacts.${list.key}`"
+        :empty-issue="text(`contacts.${list.key}`)"
       />
     </UCard>
   </form>

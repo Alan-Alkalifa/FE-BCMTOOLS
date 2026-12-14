@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { ALL_PERMISSIONS } from '../fixtures/auth'
+import { typeName } from '../fixtures/users'
 import { BCP_USER_PERMISSIONS, BEHIND, ELIGIBLE, bcpPlan, bcpSummary, finalBcpPlan, mockBcp, renewalBcpPlan } from '../fixtures/bcp'
 
 test.describe.configure({ timeout: 60000 })
@@ -220,16 +221,41 @@ test('picks signers and saves the summary', async ({ page }) => {
   expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ signoff_users: { head_of: 43 } })
 })
 
-test('tabs show what is missing and submit lists it', async ({ page }) => {
+test('submit says how much is missing and opens the first one', async ({ page }) => {
   await mockBcp(page, { plan: bcpPlan({ missing: { summary: ['Choose the signer for Approval by: Head of terkait.'], k1_main_site: [], k2_system_network: ['Core System (A) of Kliring is required.', 'Other System (B) of Kliring is required.'], teams: ['Enter the director of the unit (Appendix 5).'] } }) })
   await page.goto('/bcp/manage/7')
   await expect(page.getByRole('tab', { name: /Kondisi 2\s*2/ })).toBeVisible({ timeout: 30000 })
-  await page.getByRole('button', { name: 'Submit for approval' }).click()
-  await expect(page.getByText('Not ready yet', { exact: true })).toBeVisible()
+  // The button says how much is left before anyone tries.
+  const submit = page.getByRole('button', { name: /Submit for approval/ })
+  await expect(submit).toContainText('4 to fill in')
+  await page.getByRole('tab', { name: /Kondisi 2/ }).click()
+  await submit.click()
+  // Submit opens the first thing missing, in tab order: here the Summary BIA, whose item points
+  // at no single input, so its list takes the focus.
   const toast = page.getByRole('region', { name: /Notifications/ })
-  await expect(toast.getByText('Kondisi 2: Core System (A) of Kliring is required.')).toBeVisible()
-  // A template tab is named by its label, not its code.
-  await expect(toast.getByText('Crisis teams: Enter the director of the unit (Appendix 5).')).toBeVisible()
+  await expect(toast.getByText('4 things to fill in before Submit')).toBeVisible()
+  await expect(toast.getByText('Opened the first one: Summary BIA: Choose the signer for Approval by: Head of terkait.')).toBeVisible()
+  await expect(page).not.toHaveURL(/tab=/)
+  await expect(page.locator('#bcp-missing-summary')).toBeFocused()
+})
+
+test('submit opens the field of the first thing missing on another tab', async ({ page }) => {
+  const plan = bcpPlan()
+  plan.functions = plan.functions.map((fn) => (fn.id === 21 ? { ...fn, recovery_unit: '' } : fn))
+  plan.missing = { ...plan.missing, recovery: ['Set the priority, order and unit of Kliring.'], document: ['Enter the rationale of the Proposal for Approval.'] }
+  plan.missing_items = {
+    recovery: [{ text: 'Set the priority, order and unit of Kliring.', field: 'recovery.21.recovery_unit' }],
+    document: [{ text: 'Enter the rationale of the Proposal for Approval.', field: 'document.rational' }],
+  }
+  await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7')
+  const submit = page.getByRole('button', { name: /Submit for approval/ })
+  await expect(submit).toContainText('2 to fill in', { timeout: 30000 })
+  await submit.click()
+  await expect(page).toHaveURL(/tab=recovery/)
+  await expect(page.getByRole('textbox', { name: 'Unit recovering Kliring' })).toBeFocused()
+  // An empty field shows an example of what goes in it.
+  await expect(page.getByRole('textbox', { name: 'Unit recovering Kliring' })).toHaveAttribute('placeholder', 'e.g. Trade Operations')
 })
 
 test('a tab lists what it still misses at its top', async ({ page }) => {
@@ -411,14 +437,134 @@ test('crisis teams pick a user and save', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7?tab=teams')
   await expect(page.getByRole('heading', { name: 'Incident Management Team (IMT)' })).toBeVisible({ timeout: 30000 })
-  await page.getByRole('button', { name: 'Add a user' }).first().click()
-  await pickUser(page, 'Person 1 in Incident Management Team (IMT)', 'Sari Signer')
-  await page.getByRole('textbox', { name: 'Director of the unit' }).fill('Direktur Operations')
+  await pickUser(page, 'Ketua Alternatif of Incident Management Team (IMT)', 'Sari Signer')
+  await expect(page.getByRole('textbox', { name: 'Mobile of the Ketua Alternatif of Incident Management Team (IMT)' })).toHaveValue('0812-1111-2222')
+  await typeName(page, 'Director of the unit', 'Direktur Operations')
   await page.getByRole('button', { name: 'Save crisis teams' }).click()
   await expect.poll(() => calls.find((call) => call.path.endsWith('/sections/teams'))?.body).toMatchObject({
-    imt: [{ user_id: 43, name: 'Sari Signer', position: 'Trade Finance Head', crisis_role: 'alternate' }],
-    director: { name: 'Direktur Operations' },
+    imt: [{ user_id: 43, name: 'Sari Signer', position: 'Trade Finance Head', crisis_role: 'alternate', phone_mobile: '0812-1111-2222', phone_office: '021-2997-2400' }],
+    director: { user_id: null, name: 'Direktur Operations' },
   })
+})
+
+test('the ketua has a slot of their own and only the other members are in the table', async ({ page }) => {
+  const { calls, searches } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=teams')
+  await expect(page.getByRole('heading', { name: 'Incident Management Team (IMT)' })).toBeVisible({ timeout: 30000 })
+  // The Ketua signs: the slot searches only users with BCP access.
+  await pickUser(page, 'Ketua of Incident Management Team (IMT)', 'Rudi RTF')
+  expect(searches.at(-1)?.permission).toBe('bcp.access')
+  // A member can be anyone in Users, and the table can't make a second Ketua.
+  await page.getByRole('button', { name: 'Add a user' }).first().click()
+  await pickUser(page, 'Person 1 in Incident Management Team (IMT)', 'Sari Signer')
+  expect(searches.at(-1)?.permission).toBeUndefined()
+  await page.getByRole('combobox', { name: 'Crisis role of person 1 in Incident Management Team (IMT)' }).click()
+  await expect(page.getByRole('option', { name: 'Anggota', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Ketua', exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Save crisis teams' }).click()
+  await expect.poll(() => (calls.find((call) => call.path.endsWith('/sections/teams'))?.body as { imt?: unknown[] } | undefined)?.imt).toMatchObject([
+    { user_id: 41, name: 'Rudi RTF', crisis_role: 'lead' },
+    { user_id: 43, name: 'Sari Signer', crisis_role: 'member' },
+  ])
+})
+
+test('a missing item links to its field, which says what to fix until it is fixed', async ({ page }) => {
+  const plan = bcpPlan()
+  plan.people = [{ ...plan.people[0]!, phone_mobile: '' }]
+  plan.missing = { ...plan.missing, teams: ['RTF, Ketua Rudi RTF: enter the mobile number.', 'IMT: at least 1 Ketua.'] }
+  plan.missing_items = { teams: [
+    { text: 'RTF, Ketua Rudi RTF: enter the mobile number.', field: 'person.301.phone_mobile' },
+    { text: 'IMT: at least 1 Ketua.', field: 'teams.imt.lead' },
+  ] }
+  await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7?tab=teams')
+  await page.getByRole('link', { name: 'RTF, Ketua Rudi RTF: enter the mobile number.' }).click({ timeout: 30000 })
+  const mobile = page.getByRole('textbox', { name: 'Mobile of the Ketua of Recovery Task Force (RTF)' })
+  await expect(mobile).toBeFocused()
+  await expect(mobile).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByText('Enter the mobile number.', { exact: true })).toBeVisible()
+  await mobile.fill('0811-2222')
+  await expect(page.getByText('Enter the mobile number.', { exact: true })).toHaveCount(0)
+  // A role nobody holds yet is marked on its empty slot.
+  await expect(page.getByText('Pick the Ketua.', { exact: true })).toBeVisible()
+})
+
+test('the escalation director and cct head are picked from users with their details', async ({ page }) => {
+  const { calls } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=teams')
+  await expect(page.getByRole('heading', { name: 'Escalation' })).toBeVisible({ timeout: 30000 })
+  await pickUser(page, 'Director of the unit', 'Sari Signer')
+  await expect(page.getByRole('textbox', { name: 'Director\'s position' })).toHaveValue('Trade Finance Head')
+  await pickUser(page, 'CCT Head of the unit', 'Sari Signer')
+  await expect(page.getByRole('textbox', { name: 'CCT Head\'s mobile' })).toHaveValue('0812-1111-2222')
+  await page.getByRole('button', { name: 'Save crisis teams' }).click()
+  await expect.poll(() => calls.find((call) => call.path.endsWith('/sections/teams'))?.body).toMatchObject({
+    director: { user_id: 43, name: 'Sari Signer', position: 'Trade Finance Head' },
+    cct_head: { user_id: 43, name: 'Sari Signer', phone: '0812-1111-2222' },
+  })
+})
+
+test('an internal contact picked from users brings their numbers and email', async ({ page }) => {
+  const { calls } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=contacts')
+  await expect(page.getByRole('heading', { name: 'Internal parties' })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Add internal contact' }).click()
+  const rows = await page.getByRole('button', { name: /^Name of / }).count()
+  await pickUser(page, `Name of contact`, 'Sari Signer')
+  await page.getByRole('button', { name: 'Save contacts' }).click()
+  await expect.poll(() => (calls.find((call) => call.path.endsWith('/sections/contacts'))?.body as { internal?: unknown[] } | undefined)?.internal?.[rows - 1]).toMatchObject({
+    name: 'Sari Signer', organization: 'Trade Operations', phone_mobile: '0812-1111-2222', phone_office: '021-2997-2400', email: 'sari@example.com',
+  })
+})
+
+test('an empty list that submit needs says so and its link goes to the add button', async ({ page }) => {
+  const plan = bcpPlan()
+  plan.contacts = []
+  plan.missing = { ...plan.missing, contacts: ['Add at least one internal contact.'] }
+  plan.missing_items = { contacts: [{ text: 'Add at least one internal contact.', field: 'contacts.internal' }] }
+  await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7?tab=contacts')
+  await page.getByRole('link', { name: 'Add at least one internal contact.' }).click({ timeout: 30000 })
+  await expect(page.getByRole('button', { name: 'Add internal contact' })).toBeFocused()
+  // The list itself says it too, until a contact is added.
+  await expect(page.locator('#bcp-field-contacts-internal').getByText('Add at least one internal contact.')).toBeVisible()
+  await page.getByRole('button', { name: 'Add internal contact' }).click()
+  await expect(page.locator('#bcp-field-contacts-internal').getByText('Add at least one internal contact.')).toHaveCount(0)
+})
+
+test('a recovery cell submit needs is marked, linked and cleared once filled', async ({ page }) => {
+  const plan = bcpPlan()
+  plan.functions = plan.functions.map((fn) => (fn.id === 21 ? { ...fn, recovery_unit: '' } : fn))
+  plan.missing = { ...plan.missing, recovery: ['Set the priority, order and unit of Kliring.'] }
+  plan.missing_items = { recovery: [{ text: 'Set the priority, order and unit of Kliring.', field: 'recovery.21.recovery_unit' }] }
+  await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7?tab=recovery')
+  await page.getByRole('link', { name: 'Set the priority, order and unit of Kliring.' }).click({ timeout: 30000 })
+  const unit = page.getByRole('textbox', { name: 'Unit recovering Kliring' })
+  await expect(unit).toBeFocused()
+  await expect(unit).toHaveAttribute('aria-invalid', 'true')
+  // Only the empty column of the function is marked, not the filled priority and order.
+  await expect(page.getByText('Required.', { exact: true })).toHaveCount(1)
+  await unit.fill('Trade Operations')
+  await expect(page.getByText('Required.', { exact: true })).toHaveCount(0)
+})
+
+test('a condition field and a signer that submit needs are marked where they are', async ({ page }) => {
+  const plan = bcpPlan()
+  plan.missing = { ...plan.missing, k2_system_network: ['Core System (A) of Kliring is required.'], summary: ['Kaji ulang: Business Continuity Management Head: Bernard Budidharma has no access to BCP, so can\'t open the approval.'] }
+  plan.missing_items = {
+    k2_system_network: [{ text: 'Core System (A) of Kliring is required.', field: 'condition.k2_system_network.21.core_banking' }],
+    summary: [{ text: 'Kaji ulang: Business Continuity Management Head: Bernard Budidharma has no access to BCP, so can\'t open the approval.', field: 'signer.bcm_head' }],
+  }
+  await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7?tab=k2_system_network')
+  await page.getByRole('link', { name: 'Core System (A) of Kliring is required.' }).click({ timeout: 30000 })
+  await expect(page.getByRole('textbox', { name: 'Core System (A) of Kliring' })).toBeFocused()
+  await expect(page.getByText('Required.', { exact: true })).toBeVisible()
+  await page.goto('/bcp/manage/7')
+  // The fixed signer's row says what is wrong, without the step title the row already shows.
+  await expect(page.getByText('Bernard Budidharma has no access to BCP, so can\'t open the approval.', { exact: true })).toBeVisible({ timeout: 30000 })
 })
 
 test('recovery priority saves the order', async ({ page }) => {
@@ -499,17 +645,55 @@ test('sign-off shows ketua from crisis teams', async ({ page }) => {
   await expect(page).toHaveURL(/tab=teams/)
 })
 
+test('a ketua slot lists only users at its minimum level or with no level recorded', async ({ page }) => {
+  const { searches } = await mockBcp(page)
+  await page.goto('/bcp/manage/7?tab=teams')
+  await expect(page.getByRole('heading', { name: 'Incident Management Team (IMT)' })).toBeVisible({ timeout: 30000 })
+  // IMT Ketua is min. D2: D-1 and D-2, and the users HR has no level for.
+  await page.getByRole('button', { name: 'Ketua of Incident Management Team (IMT)' }).click()
+  await expect(page.getByRole('option', { name: /^Sari Signer/ })).toBeVisible()
+  expect(searches.map((search) => search.levels)).toContain('D-1,D-2,none')
+  await expect(page.getByRole('option', { name: /^Tono Team/ })).toHaveCount(0)
+  await page.getByRole('option', { name: /^Nina Noprofile/ }).click()
+  // A user with no level recorded can be picked, with a warning, not a block.
+  await expect(page.getByText('No level recorded for Nina Noprofile: check they are D2 or above.')).toBeVisible()
+  // RTF Ketua Alternatif is min. D3/D4: down to D-4.
+  await page.getByRole('button', { name: 'Ketua Alternatif of Recovery Task Force (RTF)' }).click()
+  await expect(page.getByRole('option', { name: /^Tono Team/ })).toBeVisible()
+  expect(searches.map((search) => search.levels)).toContain('D-1,D-2,D-3,D-4,none')
+})
+
+test('a saved ketua below the minimum level is warned about and the level is not sent back', async ({ page }) => {
+  const plan = bcpPlan()
+  plan.people = [...plan.people, { id: 302, team: 'imt', crisis_role: 'lead', user_id: 45, name: 'Tono Team', position: 'Trade Ops Officer', phone_mobile: '0813', phone_office: '', org_level: 'D-4' }]
+  const { calls } = await mockBcp(page, { plan })
+  await page.goto('/bcp/manage/7?tab=teams')
+  const warning = page.getByText('Tono Team is D-4; Ketua should be D2 or above.')
+  await expect(warning).toBeVisible({ timeout: 30000 })
+  // The warning describes the picker, so a screen reader hears it with the field.
+  const describedBy = await page.getByRole('button', { name: 'Ketua of Incident Management Team (IMT)' }).getAttribute('aria-describedby')
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText('Tono Team is D-4; Ketua should be D2 or above.')
+  // The RTF Ketua (D-2, min. D3) meets the minimum: no warning there.
+  await expect(page.getByText(/Rudi RTF is D-2/)).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Office phone of the Ketua of Incident Management Team (IMT)' }).fill('021')
+  await page.getByRole('button', { name: 'Save crisis teams' }).click()
+  await expect.poll(() => calls.find((call) => call.path.endsWith('/sections/teams'))?.body).toBeTruthy()
+  const body = calls.find((call) => call.path.endsWith('/sections/teams'))!.body as { imt: Record<string, unknown>[], rtf: Record<string, unknown>[] }
+  expect([...body.imt, ...body.rtf].some((row) => 'org_level' in row || 'id' in row)).toBe(false)
+})
+
 test('a new team member is not ketua by default and takes the new user details', async ({ page }) => {
   const { calls } = await mockBcp(page)
   await page.goto('/bcp/manage/7?tab=teams')
   await expect(page.getByRole('heading', { name: 'Recovery Task Force (RTF)' })).toBeVisible({ timeout: 30000 })
   await page.getByRole('button', { name: 'Add a user' }).nth(1).click()
-  const field = 'Person 2 in Recovery Task Force (RTF)'
+  // The Ketua is in their slot: the table starts with the new member.
+  const field = 'Person 1 in Recovery Task Force (RTF)'
   await pickUser(page, field, 'Sari Signer')
   await pickUser(page, field, 'Nina Noprofile')
   await page.getByRole('button', { name: 'Save crisis teams' }).click()
   await expect.poll(() => (calls.find((call) => call.path.endsWith('/sections/teams'))?.body as { rtf?: unknown[] } | undefined)?.rtf?.[1]).toMatchObject({
-    user_id: 44, name: 'Nina Noprofile', position: '', crisis_role: 'alternate',
+    user_id: 44, name: 'Nina Noprofile', position: '', crisis_role: 'member',
   })
 })
 
