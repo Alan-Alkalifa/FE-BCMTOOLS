@@ -150,7 +150,7 @@ const windowNote = computed(() => {
 function onComments(rows: BiancaComment[]) {
   if (saved.value) saved.value = { ...saved.value, comments: rows }
 }
-const failure = ref<string | null>(null) 
+const failure = ref<string | null>(null)
 const dirty = ref(false)
 // Asks before leaving with unsaved edits; an in-app tab switch keeps them (docs/tabs.md).
 // Asks before leaving only a form that can be edited: a read-only BIA (in approval, final) has
