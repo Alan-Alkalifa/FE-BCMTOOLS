@@ -392,8 +392,11 @@ export interface BiancaOrg {
 }
 
 /** One BIA a Group a period: the BIA the Group already has this period (GET /api/bianca/org-period). */
+/** One BIA a Group a period: the run of the assessment window a BIA started today would be in,
+ *  or the calendar year; null while its window is closed (period.py). */
 export interface BiancaOrgPeriod {
-  period: string
+  period: string | null
+  period_detail: { key: string, label: string, starts_on: string, ends_on: string, window: string | null } | null
   taken: { id: number, ref_no: string | null, status: BiancaStatus } | null
   message: string | null
 }
