@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import type { RaDibiRecordFilters } from '~/composables/useRaConfigAdmin'
+import type { RaDibiAreaDetail, RaDibiRecordFilters } from '~/composables/useRaConfigAdmin'
 
 /**
  * RA configuration > Past disasters, one area opened: what happened there under the table's
- * search and filters, grouped by Type of Hazard, Name of Hazard and Year, each value as stored
- * from BNPB. Read when the area is opened.
+ * search and filters, grouped by Type of Hazard, Name of Hazard, Year and Month, each value as
+ * stored from BNPB. Read when the area is opened.
+ *
+ * The rows come newest year and month first. A column header sorts them here (the area's records
+ * are few): Year or Month sorts by year, then month; any other column by itself, then the newest
+ * year and month.
  */
 const props = defineProps<{
   areaKey: string
@@ -20,6 +24,57 @@ const { data, status, error, refresh } = useAsyncData(
   () => raLiveSourcesApi.dibiArea(props.areaKey, props.filters),
   { watch: [() => JSON.stringify(props.filters), () => props.version] },
 )
+
+type Row = RaDibiAreaDetail['records'][number]
+type Column = 'event_type' | 'hazard_type' | 'hazard' | 'year' | 'month' | 'times'
+type Dir = 'asc' | 'desc'
+const COLUMNS: { key: Column, label: string, end?: boolean, first: Dir }[] = [
+  { key: 'event_type', label: 'Type of event', first: 'asc' },
+  { key: 'hazard_type', label: 'Type of hazard', first: 'asc' },
+  { key: 'hazard', label: 'Name of hazard', first: 'asc' },
+  { key: 'year', label: 'Year', end: true, first: 'desc' },
+  { key: 'month', label: 'Month', end: true, first: 'desc' },
+  { key: 'times', label: 'Times', end: true, first: 'desc' },
+]
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** Newest year first, as the server sends them, until a header is clicked. */
+const sort = ref<{ key: Column, dir: Dir }>({ key: 'year', dir: 'desc' })
+function sortBy(column: (typeof COLUMNS)[number]) {
+  const current = sort.value
+  sort.value = current.key === column.key
+    ? { key: column.key, dir: current.dir === 'asc' ? 'desc' : 'asc' }
+    : { key: column.key, dir: column.first }
+}
+function sortedBy(key: Column): Dir | null {
+  return sort.value.key === key ? sort.value.dir : null
+}
+function ariaSort(key: Column) {
+  const dir = sortedBy(key)
+  return dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined
+}
+
+function eventLabel(row: Row) {
+  return row.event_type ? RA_CRISIS_TYPES[row.event_type].label : ''
+}
+function when(row: Row) {
+  return row.year * 100 + (row.month ?? 0)
+}
+const rows = computed(() => {
+  const records = (data.value?.records ?? []).map((row, index) => ({ row, index }))
+  const { key, dir } = sort.value
+  const sign = dir === 'asc' ? 1 : -1
+  const byColumn = (a: Row, b: Row) => {
+    if (key === 'year' || key === 'month') return sign * (when(a) - when(b))
+    if (key === 'times') return sign * (a.times - b.times)
+    const [x, y] = key === 'event_type' ? [eventLabel(a), eventLabel(b)] : [a[key], b[key]]
+    return sign * x.localeCompare(y, 'en')
+  }
+  // Ties: the newest year and month, then the server's order (type and name of hazard).
+  return records
+    .sort((a, b) => byColumn(a.row, b.row) || when(b.row) - when(a.row) || a.index - b.index)
+    .map(({ row }) => row)
+})
 </script>
 
 <template>
@@ -62,47 +117,33 @@ const { data, status, error, refresh } = useAsyncData(
           What happened in {{ area || 'the records without an area' }}
         </caption>
         <thead>
-          <tr class="border-b border-default text-left text-xs tracking-wide text-muted uppercase">
+          <tr class="border-b border-default text-left">
             <th
+              v-for="column in COLUMNS"
+              :key="column.key"
               scope="col"
-              class="py-1.5 pe-4 font-semibold"
+              class="py-1 pe-4 font-normal last:pe-0"
+              :class="{ 'text-right': column.end }"
+              :aria-sort="ariaSort(column.key)"
             >
-              Type of Event
-            </th>
-            <th
-              scope="col"
-              class="py-1.5 pe-4 font-semibold"
-            >
-              Type of Hazard
-            </th>
-            <th
-              scope="col"
-              class="py-1.5 pe-4 font-semibold"
-            >
-              Name of Hazard
-            </th>
-            <th
-              scope="col"
-              class="py-1.5 pe-4 text-right font-semibold"
-            >
-              Year
-            </th>
-            <th
-              scope="col"
-              class="py-1.5 text-right font-semibold"
-            >
-              Times
+              <SortHeader
+                :label="column.label"
+                :direction="sortedBy(column.key)"
+                :end="column.end"
+                state-on-header
+                @sort="sortBy(column)"
+              />
             </th>
           </tr>
         </thead>
         <tbody class="tabular-nums">
           <tr
-            v-for="row in data.records"
-            :key="`${row.hazard_type}|${row.hazard}|${row.year}`"
+            v-for="row in rows"
+            :key="`${row.hazard_type}|${row.hazard}|${row.year}|${row.month}`"
             class="border-b border-default last:border-b-0"
           >
             <td class="py-1.5 pe-4">
-              {{ row.event_type ? RA_CRISIS_TYPES[row.event_type].label : '' }}
+              {{ eventLabel(row) }}
             </td>
             <td class="py-1.5 pe-4">
               {{ row.hazard_type }}
@@ -112,6 +153,9 @@ const { data, status, error, refresh } = useAsyncData(
             </td>
             <td class="py-1.5 pe-4 text-right">
               {{ row.year }}
+            </td>
+            <td class="py-1.5 pe-4 text-right">
+              {{ MONTHS[row.month - 1] ?? '' }}
             </td>
             <td class="py-1.5 text-right">
               {{ formatNumber(row.times, 0) }}

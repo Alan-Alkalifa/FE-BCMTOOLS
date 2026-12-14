@@ -97,7 +97,7 @@ async function mockAdmin(page: Page) {
   await signIn(page)
   const users = [
     adminUser(1, 'Test User', { roles: [{ id: 1, code: 'administrator', name: 'Administrator' }] }),
-    adminUser(2, 'Rina Analyst', { is_locked: true }),
+    adminUser(2, 'Rina Analyst', { is_locked: true, office_location: 'Menara Sentraya' }),
     adminUser(3, 'Budi Baru', { has_password: false, last_login_at: null, roles: [] }),
   ]
   const calls: { method: string, url: string, body: unknown, raw: unknown }[] = []
@@ -301,6 +301,26 @@ test('Import from HR file previews the rows, then applies them', async ({ page }
   expect(calls.some((call) => call.url === '/api/admin/users/import')).toBe(true)
   await dialog.getByRole('button', { name: 'Apply (2 changes)' }).click()
   await expect(page.getByText('Imported: 1 new, 1 updated', { exact: true })).toBeVisible()
+})
+
+test('the user form shows the user\'s location, edits and saves it', async ({ page }) => {
+  const { calls } = await mockAdmin(page)
+  await page.goto('/admin/users')
+  await page.getByRole('button', { name: 'Actions for Rina Analyst' }).click({ timeout: 30_000 })
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit Rina Analyst' })
+  const location = dialog.getByLabel('Location', { exact: true })
+  await expect(location).toHaveValue('Menara Sentraya')
+  // In HR's column order: after Organization level, before Town or city.
+  const labels = await dialog.locator('label').allTextContents()
+  const at = (text: string) => labels.findIndex((label) => label.trim().startsWith(text))
+  expect(at('Organization level')).toBeLessThan(at('Location'))
+  expect(at('Location')).toBeLessThan(at('Town or city'))
+  await location.fill('Griya CIMB Niaga 2')
+  await dialog.getByRole('button', { name: 'Save user' }).click()
+  await expect(page.getByText('User saved', { exact: true })).toBeVisible()
+  const save = calls.find((call) => call.method === 'PUT' && call.url === '/api/admin/users/2')!
+  expect(save.body).toMatchObject({ office_location: 'Griya CIMB Niaga 2' })
 })
 
 test('a locked user is unlocked from the row menu', async ({ page }) => {

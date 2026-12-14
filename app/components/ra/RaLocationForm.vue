@@ -84,7 +84,7 @@ const schema = computed(() => z.object({
   district: z.string().trim().min(1, 'Enter the district.'),
   zip_code: z.string().trim().min(1, 'Enter the zip code.').max(10, 'At most 10 characters.').regex(/^[0-9A-Za-z -]*$/, 'Use digits and letters only.'),
   onsite_capacity: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
-  // Evacuees from other buildings it can receive: empty is not set (it receives nobody).
+  // Evacuees from other buildings it can receive: 0 (it receives nobody) when left empty.
   evacuee_allowance: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
   hyspace_available: z.boolean(),
   // The floor after the fixed "Lantai" (its length is checked below, with the stored text).
@@ -150,7 +150,7 @@ function fromLocation(location?: RaLocationDetail): State {
     district_code: location?.district_code ?? null,
     // 0 until someone says: a new building starts at 0.
     onsite_capacity: location?.onsite_capacity ?? 0,
-    evacuee_allowance: location?.evacuee_allowance ?? null,
+    evacuee_allowance: location?.evacuee_allowance ?? 0,
     hyspace_available: location?.hyspace_available ?? false,
     // Shown after the fixed "Lantai": "Lantai 12" is 12.
     hyspace_floor: raHyspaceFloorShown(location?.hyspace_floor),
@@ -354,7 +354,7 @@ function payload() {
     // Never empty: cleared, the capacity is 0.
     onsite_capacity: state.onsite_capacity ?? 0,
     // Cleared, it is not set (null).
-    evacuee_allowance: state.evacuee_allowance ?? null,
+    evacuee_allowance: state.evacuee_allowance ?? 0,
     // Without a Hyspace its floor and capacity are cleared; the floor is saved as "Lantai 12".
     hyspace_floor: state.hyspace_available ? raHyspaceFloorStored(state.hyspace_floor) : null,
     hyspace_capacity: state.hyspace_available ? state.hyspace_capacity ?? null : null,
@@ -596,7 +596,9 @@ async function onSubmit() {
                   :min="0"
                   :max="100000"
                   :step="1"
+                  placeholder="0"
                   class="w-full"
+                  @blur="state.evacuee_allowance ??= 0"
                 />
               </UFormField>
               <UFormField
