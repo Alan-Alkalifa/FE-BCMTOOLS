@@ -13,6 +13,7 @@ const BIANCA_PERMISSIONS = [
   'bianca.approval.manage',
   'bianca.settings.manage',
   'bianca.config.view',
+  'bianca.control_center.view',
 ]
 
 function makeLookups() {
@@ -1038,7 +1039,12 @@ test('Approval Inbox, History, BCM Board exports and Return/Approve flow', async
   await page.getByRole('tab', { name: 'My history' }).click()
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/approvals/history.xlsx')
 
-  await page.getByRole('tab', { name: 'BCM board' }).click()
+  // BIA > Approval has no BCM board tab: it is a tab of BIA > BCM Control Center (14 Dec 2026),
+  // and the old link opens it there.
+  await expect(page.getByRole('tab', { name: 'BCM board' })).toHaveCount(0)
+  await page.goto('/bianca/approval?tab=board')
+  await expect(page).toHaveURL(/\/bianca\/control-center\?tab=board/)
+  await expect(page.getByRole('heading', { name: 'BCM Control Center' })).toBeVisible({ timeout: 45_000 })
   const boardPanel = page.getByRole('tabpanel', { name: 'BCM board' })
   await expect(boardPanel.getByRole('columnheader', { name: 'Assess since' })).toBeVisible()
   await expect(boardPanel.getByRole('columnheader', { name: 'Assess days' })).toBeVisible()

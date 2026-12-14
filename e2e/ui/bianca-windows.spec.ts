@@ -10,6 +10,7 @@ const permissions = [
   'bianca.config.manage',
   'bianca.config.publish',
   'bianca.window.exception',
+  'bianca.control_center.view',
 ]
 
 function payload(): BiancaConfigPayload {
@@ -152,9 +153,12 @@ test('administrators configure BIANCA assessment windows, manage window exceptio
     })
   })
 
+  // The old page opens the Window exceptions tab of BIA > BCM Control Center (14 Dec 2026).
   await page.goto('/bianca/window-exceptions')
-  await expect(page.getByRole('heading', { name: 'Window exceptions' })).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('button', { name: 'Grant exception' }).click()
+  await expect(page).toHaveURL(/\/bianca\/control-center\?tab=exceptions/)
+  const exceptionsPanel = page.getByRole('tabpanel', { name: 'Window exceptions' })
+  await expect(exceptionsPanel.getByRole('button', { name: 'Grant exception' })).toBeVisible({ timeout: 30_000 })
+  await exceptionsPanel.getByRole('button', { name: 'Grant exception' }).click()
   await expect(page.getByText('Grant a window exception')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
 
