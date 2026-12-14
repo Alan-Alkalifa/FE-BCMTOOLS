@@ -153,7 +153,7 @@ export const EMPTY_LOCATION = {
   recovery_team: [],
   call_tree: [],
   onsite_capacity: 0,
-  evacuee_allowance: null as number | null,
+  evacuee_allowance: 0,
   created_by: 'Test User',
   updated_by: 'Test User',
 }
