@@ -219,8 +219,11 @@ export interface BiancaSummary {
   edit_until?: string | null
   window_phase?: 'open' | 'grace' | 'closed' | null
   status: BiancaStatus
-  /** Why the BIA is invalid: the organization change that ended its unit (newer backends). */
+  /** Why the BIA was cancelled: the organization change that closed its unit. */
   invalid_reason?: string | null
+  needs_update?: boolean
+  needs_update_reason?: string | null
+  needs_update_at?: string | null
   pending_role: string | null
   in_revision: boolean
   input_method: 'web' | 'excel'
@@ -264,6 +267,9 @@ export interface BiancaAssessment extends Omit<BiancaSummary, 'functions'>, Bian
   renewal_due?: string | null
   can_renew?: boolean
   renewal?: { id: number, ref_no: string | null, status: BiancaStatus } | null
+  update_draft?: { id: number, ref_no: string | null, status: BiancaStatus } | null
+  can_start_update?: boolean
+  can_manage_need_update?: boolean
   submitted_at: string | null
   finalised_at: string | null
   /** The signed-in user signs the step the BIA waits on now. */
@@ -369,8 +375,6 @@ export interface BiancaPage<T> { items: T[], page: number, per_page: number, tot
 export interface BiancaListQuery {
   q?: string
   status?: BiancaStatus
-  /** With `status: 'draft'`: the invalid BIAs too (Manage). Older backends ignore it. */
-  include?: 'invalid'
   mine?: '1'
   /** Manage: your drafts and your Group's. */
   scope?: 'manage'
@@ -392,9 +396,20 @@ export interface BiancaOrg {
 }
 
 /** One BIA a Group a period: the BIA the Group already has this period (GET /api/bianca/org-period). */
+/** One BIA a Group a period: the run of the assessment window a BIA started today would be in,
+ *  or the calendar year; null while its window is closed (period.py). */
 export interface BiancaOrgPeriod {
-  period: string
-  taken: { id: number, ref_no: string | null, status: BiancaStatus } | null
+  period: string | null
+  period_detail: { key: string, label: string, starts_on: string, ends_on: string, window: string | null } | null
+  taken: {
+    id: number
+    ref_no: string | null
+    status: BiancaStatus
+    /** Who started it: whom to ask when the user can't delete it. */
+    created_by?: string | null
+    /** The user may delete it (a draft of theirs, its window open). */
+    can_delete?: boolean
+  } | null
   message: string | null
 }
 
@@ -580,6 +595,9 @@ export const biancaApi = {
     query: { assessment_id: assessmentId },
   }),
   renew: (id: number) => $fetch<BiancaAssessment>(`${BASE}/${id}/renew`, { method: 'POST' }),
+  startUpdate: (id: number) => $fetch<BiancaAssessment>(`${BASE}/${id}/start-update`, { method: 'POST' }),
+  setNeedUpdate: (id: number, body: { needs_update: boolean, reason?: string }) =>
+    $fetch<{ id: number, ref_no: string | null, needs_update: boolean, needs_update_reason: string | null, needs_update_at: string | null }>(`/api/bianca/monitoring/assessments/${id}/need-update`, { method: 'POST', body }),
   addComment: (id: number, tab: BiancaCommentTab, body: string) => $fetch<{ items: BiancaComment[], can_comment: boolean }>(`${BASE}/${id}/comments`, { method: 'POST', body: { tab, body } }),
 }
 

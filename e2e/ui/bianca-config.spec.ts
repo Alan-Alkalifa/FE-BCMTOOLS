@@ -715,3 +715,59 @@ test('administrators configure BIA email templates, toggle summary fields, previ
   expect(sentTemplates.returned?.body).toContain('[Directorate]')
   expect(sentTemplates.returned?.fields).toEqual(['org_group', 'ref_no', 'directorate'])
 })
+
+test('New BIA stays locked while the Group has a BIA this period, until its draft is deleted', async ({ page }) => {
+  await signIn(page, { permissions })
+  await page.route('**/api/users?*', (route) => route.fulfill({ json: { items: [] } }))
+  let deleted = false
+  await page.route('**/api/bianca/**', (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname
+    if (path.endsWith('/lookups')) {
+      const config = payload()
+      return route.fulfill({
+        json: {
+          ...config,
+          personnel_grades: config.staff_grades,
+          staff_grades: {},
+          config_version_id: 2,
+          config_version: 'V2',
+          organisation: { directorate: 'Dir A', sub_directorate: 'Sub A', org_group: 'Group A' },
+          can_pick_group: false,
+        },
+      })
+    }
+    if (path.endsWith('/org-period')) {
+      return route.fulfill({
+        json: {
+          period: '2026',
+          period_detail: { key: 'year:2026', label: '2026', starts_on: '2026-01-01', ends_on: '2026-12-31', window: null },
+          taken: deleted ? null : { id: 7, ref_no: 'BIA-2026-0007', status: 'draft', created_by: 'Test User', can_delete: true },
+          message: deleted ? null : 'Group A already has a BIA for 2026: BIA-2026-0007 (a draft). Continue that draft, or delete it to start a new one.',
+        },
+      })
+    }
+    if (path.endsWith('/assessments/7') && route.request().method() === 'DELETE') {
+      deleted = true
+      return route.fulfill({ status: 204, body: '' })
+    }
+    if (path.endsWith('/org-options')) return route.fulfill({ json: { directorates: [], sub_directorates: [], groups: [] } })
+    if (path.endsWith('/calculate')) return route.fulfill({ json: { functions: [], total_staff: 0, loss_totals: [0, 0], loss_alerts: [false, false] } })
+    if (path.endsWith('/locations')) return route.fulfill({ json: { items: [] } })
+    return route.fulfill({ json: { items: [] } })
+  })
+  await page.goto('/bianca/manage/new')
+  await expect(page.getByText('The form opens once that draft is deleted.')).toBeVisible({ timeout: 45000 })
+  // Nothing can be typed, saved or uploaded.
+  await expect(page.getByRole('combobox', { name: 'Main location type' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Create draft' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Upload Excel' })).toHaveCount(0)
+  if (process.env.SHOT) await page.screenshot({ path: 'test-results/bianca-new-locked.png' })
+
+  await page.getByRole('button', { name: 'Delete BIA-2026-0007' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('BIA-2026-0007 deleted', { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Main location type' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Create draft' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Upload Excel' })).toBeVisible()
+})

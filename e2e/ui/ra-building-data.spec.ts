@@ -785,14 +785,14 @@ test('the evacuees a building can receive sit next to its capacity and never exc
   await page.goto(NEW_BUILDING)
   const capacity = page.getByRole('spinbutton', { name: 'On-site capacity' })
   const evacuees = page.getByRole('spinbutton', { name: 'Evacuees it can receive' })
-  // Empty by default (not set), on the same row as the capacity, as a number input.
-  await expect(evacuees).toHaveValue('', { timeout: 60_000 })
+  // 0 by default (receives nobody), on the same row as the capacity, as a number input.
+  await expect(evacuees).toHaveValue('0', { timeout: 60_000 })
   const [capacityBox, evacueesBox] = [await capacity.boundingBox(), await evacuees.boundingBox()]
   expect(Math.abs((capacityBox?.y ?? 0) - (evacueesBox?.y ?? 1))).toBeLessThan(2)
   await fillNewBuilding(page)
   await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
-  expect(log.created[0]).toMatchObject({ evacuee_allowance: null })
+  expect(log.created[0]).toMatchObject({ evacuee_allowance: 0 })
 
   // Above the capacity: refused on the field, nothing sent.
   await page.goto(NEW_BUILDING)
@@ -807,6 +807,16 @@ test('the evacuees a building can receive sit next to its capacity and never exc
   await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(2)
   expect(log.created[1]).toMatchObject({ onsite_capacity: 100, evacuee_allowance: 80 })
+
+  // Cleared, it can't stay empty: it saves as 0.
+  await page.goto(NEW_BUILDING)
+  await evacuees.fill('', { timeout: 60_000 })
+  await evacuees.blur()
+  await expect(evacuees).toHaveValue('0')
+  await fillNewBuilding(page)
+  await page.getByRole('button', { name: 'Add head office' }).click()
+  await expect.poll(() => log.created.length).toBe(3)
+  expect(log.created[2]).toMatchObject({ evacuee_allowance: 0 })
 })
 
 test('a saved building shows the evacuees it can receive and saves a change', async ({ page }) => {

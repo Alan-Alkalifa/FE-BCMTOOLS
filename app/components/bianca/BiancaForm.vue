@@ -45,7 +45,21 @@ const { $posthog } = useNuxtApp()
 const { data: lookups } = useBiancaLookups(() => props.assessment?.id)
 
 provide('bianca-guides', computed(() => lookups.value?.guides))
-const editable = computed(() => !props.assessment || props.assessment.can_edit)
+/** The user may change this BIA (a new one, or a draft of theirs). */
+const canEdit = computed(() => !props.assessment || props.assessment.can_edit)
+/**
+ * One BIA a Group a period (MoM 8 Dec): the BIA the picked Group already has, said before anything
+ * is typed (the API refuses the save, the upload and the submit too).
+ */
+const periodTaken = ref<BiancaOrgPeriod | null>(null)
+/**
+ * A new BIA of someone who can't pick another Group, whose Group already has one this period: the
+ * form (and Upload Excel) stays locked until that BIA is deleted (MoM 14 Dec).
+ */
+const periodLocked = computed(() =>
+  !props.assessment && lookups.value?.can_pick_group === false && !!periodTaken.value?.taken,
+)
+const editable = computed(() => canEdit.value && !periodLocked.value)
 const saved = ref<BiancaAssessment | null>(props.assessment ?? null)
 const saving = ref(false)
 const submitting = ref(false)
@@ -55,6 +69,31 @@ const uploading = ref(false)
 const activityOpen = ref(false)
 const pdf = useBiancaPdf()
 const renewing = ref(false)
+const startingUpdate = ref(false)
+/** A final BIA flagged as Need Update: create an update draft with the latest Master Data path. */
+async function startUpdate() {
+  if (!saved.value || startingUpdate.value) return
+  if (!await confirm({
+    title: 'Create BIA update draft?',
+    description: `Creates an editable update draft (${saved.value.ref_no ?? `#${saved.value.id}`}-R…) copied from this BIA with the latest Master Data organization path. The existing Final BIA stays active until approved.`,
+    confirmLabel: 'Update BIA',
+  })) return
+  startingUpdate.value = true
+  try {
+    const draft = await biancaApi.startUpdate(saved.value.id)
+    toast.add({
+      title: `${draft.ref_no ?? 'Update draft'} created`.trim(),
+      description: 'Review and submit the updated unit and coordinator details in Manage.',
+      color: 'warning',
+      icon: 'i-lucide-refresh-cw',
+    })
+    await navigateTo(biancaPath(draft.id))
+  } catch (err) {
+    toast.add({ title: 'Could not start BIA update', description: apiErrorMessage(err), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    startingUpdate.value = false
+  }
+}
 /** A final BIA: start its renewal (a draft copied from it, for its owner) and open the draft. */
 async function startRenewal() {
   if (!saved.value) return
@@ -123,7 +162,7 @@ const orgTabBadge = computed(() => {
   if (!current) return undefined
   const count = current.org_changes?.length ?? 0
   if (count > 0) return count
-  if (current.status === 'invalid' || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
+  if (current.status === 'cancelled' || current.needs_update || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
     return '!'
   }
   return undefined
@@ -474,16 +513,14 @@ function onOrgPicked(picked: BiancaOrg) {
  * only when the Group has none there. The API applies the same rule when it saves.
  */
 const masterDescription = ref<string | null>(null)
-/**
- * One BIA a Group a period (MoM 8 Dec): the BIA the picked Group already has, said before anything
- * is typed (the API refuses the save, the upload and the submit too).
- */
-const periodTaken = ref<BiancaOrgPeriod | null>(null)
 let periodLookup = 0
-watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group, saved.value?.id, saved.value?.status] as const, async ([directorate, subDirectorate, group, id, status]) => {
+async function lookUpPeriod() {
   const request = ++periodLookup
+  const { directorate, sub_directorate: subDirectorate, org_group: group } = org.value
+  const id = saved.value?.id
   let found: BiancaOrgPeriod | null = null
-  if (editable.value && (!id || status === 'draft') && directorate && subDirectorate && group) {
+  // `canEdit`, not `editable`: the lock this sets must not stop the next look-up.
+  if (canEdit.value && (!id || saved.value?.status === 'draft') && directorate && subDirectorate && group) {
     try {
       found = await biancaApi.orgPeriod({ directorate, sub_directorate: subDirectorate, org_group: group }, id)
     } catch {
@@ -491,7 +528,55 @@ watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_gro
     }
   }
   if (request === periodLookup) periodTaken.value = found?.taken ? found : null
-}, { immediate: true })
+}
+watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group, saved.value?.id, saved.value?.status] as const, lookUpPeriod, { immediate: true })
+/** What the one-BIA-a-period alert says: the API's reason, and what this user can do about it. */
+const periodNote = computed(() => {
+  const found = periodTaken.value
+  if (!found?.taken) return undefined
+  const parts = [found.message ?? '']
+  if (found.taken.status === 'draft' && !found.taken.can_delete) {
+    parts.push(`Only ${found.taken.created_by ?? 'its owner'} or its BCM Coordinators can continue or delete it.`)
+  }
+  if (periodLocked.value) {
+    parts.push(found.taken.status === 'draft' && found.taken.can_delete
+      ? 'The form opens once that draft is deleted.'
+      : 'The form stays locked until then.')
+  }
+  return parts.filter(Boolean).join(' ')
+})
+const periodActions = computed(() => {
+  const taken = periodTaken.value?.taken
+  if (!taken) return []
+  const name = taken.ref_no ?? 'that BIA'
+  return [
+    { label: `Open ${name}`, color: 'warning' as const, variant: 'outline' as const, to: biancaPath(taken.id) },
+    ...(taken.status === 'draft' && taken.can_delete
+      ? [{ label: `Delete ${name}`, color: 'error' as const, variant: 'solid' as const, icon: 'i-lucide-trash-2', loading: deletingTaken.value, onClick: deleteTaken }]
+      : []),
+  ]
+})
+const deletingTaken = ref(false)
+async function deleteTaken() {
+  const taken = periodTaken.value?.taken
+  if (!taken || deletingTaken.value) return
+  if (!await confirm({
+    title: `Delete ${taken.ref_no ?? 'that draft'}?`,
+    description: 'This draft is deleted for good. Then you can start the new BIA here.',
+    confirmLabel: 'Delete',
+    destructive: true,
+  })) return
+  deletingTaken.value = true
+  try {
+    await biancaApi.remove(taken.id)
+    toast.add({ title: `${taken.ref_no ?? 'Draft'} deleted`, color: 'success', icon: 'i-lucide-circle-check' })
+    await lookUpPeriod()
+  } catch (error) {
+    toast.add({ title: formError(error), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    deletingTaken.value = false
+  }
+}
 let descriptionLookup = 0
 watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group] as const, async (path) => {
   const request = ++descriptionLookup
@@ -1499,10 +1584,10 @@ const people = [
       v-if="periodTaken?.taken"
       color="warning"
       variant="subtle"
-      icon="i-lucide-calendar-x"
-      :title="`One BIA a Group for ${periodTaken.period}`"
-      :description="periodTaken.message ?? undefined"
-      :actions="[{ label: `Open ${periodTaken.taken.ref_no ?? 'that BIA'}`, color: 'warning', variant: 'outline', to: biancaPath(periodTaken.taken.id) }]"
+      :icon="periodLocked ? 'i-lucide-lock' : 'i-lucide-calendar-x'"
+      :title="`One BIA a Group for ${periodTaken.period_detail?.window ?? periodTaken.period}`"
+      :description="periodNote"
+      :actions="periodActions"
     />
     <UAlert
       v-if="saved?.renewal_of"
@@ -1555,12 +1640,12 @@ const people = [
       :ui="{ description: 'whitespace-pre-line' }"
     />
     <UAlert
-      v-if="saved?.status === 'invalid'"
-      color="error"
+      v-if="saved?.status === 'cancelled'"
+      color="neutral"
       variant="subtle"
-      icon="i-lucide-octagon-x"
-      title="Invalid after an organization change"
-      :description="`${formatSentence(saved.invalid_reason ?? 'Its unit changed in the organization structure.')} It stays read-only for reference; start a new BIA for the unit.`"
+      icon="i-lucide-ban"
+      :title="saved.invalid_reason && !saved.invalid_reason.startsWith('Organization change:') ? 'Cancelled' : 'Cancelled after an organization change'"
+      :description="`${formatSentence(saved.invalid_reason ?? 'Its unit was closed in the organization structure.')} It stays read-only for reference.`"
     />
     <UAlert
       v-else-if="!editable && saved"
@@ -1569,6 +1654,14 @@ const people = [
       :icon="saved.window?.phase === 'closed' ? 'i-lucide-calendar-x' : 'i-lucide-lock'"
       :title="saved.window?.phase === 'closed' ? `Read only: its assessment window closed${saved.window.edit_until ? ` (last day ${formatDate(saved.window.edit_until)})` : ''}` : 'This BIA can\'t be edited'"
       :description="saved.window?.phase === 'closed' ? 'It can be changed and submitted again when the next window opens, or when BCM Admin grants a window exception for this Group.' : 'Only a draft you created can be edited.'"
+    />
+    <UAlert
+      v-if="saved?.status === 'draft' && saved?.needs_update"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-refresh-cw"
+      title="Draft flagged as Need Update"
+      :description="saved.needs_update_reason || 'An organization change affected this draft. Review the Organization tab and align the unit details before submitting.'"
     />
 
     <!-- What blocks the submit, and apart from it what is only worth a look (it doesn't block) -->
@@ -3269,6 +3362,11 @@ const people = [
         v-if="saved"
         :status="saved.status"
         :invalid-reason="saved.invalid_reason"
+        :needs-update="saved.needs_update"
+        :needs-update-reason="saved.needs_update_reason"
+        :can-start-update="saved.can_start_update"
+        :starting-update="startingUpdate"
+        :update-draft="saved.update_draft"
         :recorded-group="{
           directorate: org.directorate,
           sub_directorate: org.sub_directorate,
@@ -3279,6 +3377,7 @@ const people = [
         :org-changes="saved.org_changes"
         :can-manage-organization="canManageOrganization"
         spacing-class="space-y-3.5"
+        @start-update="startUpdate"
       />
       <UCard v-else>
         <div class="space-y-2 py-2 text-sm text-muted">

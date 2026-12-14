@@ -3,6 +3,7 @@ import type { TableColumn } from '@nuxt/ui'
 import type { LocationQueryRaw } from 'vue-router'
 import type { RaCrisisType } from '~/composables/useRa'
 import type { RaDibiArea, RaDibiSort } from '~/composables/useRaConfigAdmin'
+import DibiBuildings from '~/components/admin/ra-config/DibiBuildings.vue'
 
 /**
  * RA configuration > Past disasters: the stored DIBI records by area, with how many times
@@ -15,6 +16,11 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const { can } = useAuth()
+const buildingsDialog = useOverlay().create(DibiBuildings)
+/** The area's buildings, in a dialog with a table. */
+function openBuildings(area: RaDibiArea) {
+  buildingsDialog.open({ areaKey: area.area_key, area: area.area, count: area.affected_buildings ?? 0 })
+}
 const perPage = useRowsPerPage()
 
 /** A query parameter as it is: a stored value may start or end with a space. */
@@ -386,21 +392,16 @@ function counted(number: number, one: string) {
           <!-- Always an element, empty without buildings: an empty slot would show the 0. -->
           <span>
             <template v-if="row.original.affected_buildings">
-              <UPopover v-if="can('sites.master')">
-                <UButton
-                  color="primary"
-                  variant="link"
-                  class="p-0 tabular-nums"
-                  :label="formatNumber(row.original.affected_buildings, 0) ?? ''"
-                  :aria-label="`${counted(row.original.affected_buildings, 'affected building')} in ${areaName(row.original)}`"
-                />
-                <template #content>
-                  <AdminRaConfigDibiBuildings
-                    :area-key="row.original.area_key"
-                    :area="row.original.area"
-                  />
-                </template>
-              </UPopover>
+              <UButton
+                v-if="can('sites.master')"
+                color="primary"
+                variant="link"
+                class="p-0 tabular-nums"
+                aria-haspopup="dialog"
+                :label="formatNumber(row.original.affected_buildings, 0) ?? ''"
+                :aria-label="`${counted(row.original.affected_buildings, 'affected building')} in ${areaName(row.original)}`"
+                @click="openBuildings(row.original)"
+              />
               <span
                 v-else
                 class="tabular-nums"

@@ -27,6 +27,11 @@ export interface BiancaOrganizationUnitInfo {
 const props = withDefaults(defineProps<{
   status?: string | null
   invalidReason?: string | null
+  needsUpdate?: boolean
+  needsUpdateReason?: string | null
+  canStartUpdate?: boolean
+  startingUpdate?: boolean
+  updateDraft?: { id: number, ref_no?: string | null, status: string } | null
   recordedGroup: {
     directorate?: string | null
     sub_directorate?: string | null
@@ -40,11 +45,20 @@ const props = withDefaults(defineProps<{
 }>(), {
   status: null,
   invalidReason: null,
+  needsUpdate: false,
+  needsUpdateReason: null,
+  canStartUpdate: false,
+  startingUpdate: false,
+  updateDraft: null,
   organizationUnit: null,
   orgChanges: () => [],
   canManageOrganization: false,
   spacingClass: 'mt-3 space-y-3.5',
 })
+
+const emit = defineEmits<{
+  'start-update': []
+}>()
 
 const DETAIL_CARD_UI = { header: 'px-3.5 py-2.5 sm:px-4', body: 'p-3.5 sm:p-4' }
 const TABLE_CARD_UI = { header: 'px-3.5 py-2.5 sm:px-4', body: 'p-0 sm:p-0' }
@@ -69,6 +83,8 @@ const ORG_LEVEL_LABELS: Record<UnitLevel, string> = {
   sub_directorate: 'Sub directorate',
   org_group: 'Group',
 }
+
+const isFinalStatus = computed(() => props.status === 'approved' || props.status === 'final')
 
 const recordedPathLabel = computed(() =>
   [props.recordedGroup.directorate, props.recordedGroup.sub_directorate, props.recordedGroup.name]
@@ -104,18 +120,58 @@ function orgUnitPathLabel(unit: { directorate?: string | null, sub_directorate?:
     org_group: unit.org_group ?? undefined,
   })
 }
+
+function updateDraftTo(draft: { id: number, status: string }) {
+  return draft.status === 'draft' ? biaPath('manage', draft.id) : `/bianca/monitoring/${draft.id}`
+}
 </script>
 
 <template>
   <div :class="spacingClass">
     <UAlert
-      v-if="status === 'invalid'"
-      color="error"
+      v-if="status === 'cancelled'"
+      color="neutral"
       variant="subtle"
-      icon="i-lucide-triangle-alert"
-      title="Assessment marked Invalid due to organization structure changes"
-      :description="invalidReason || 'This Group was renamed, moved, or closed before this BIA was finalised; it is kept read-only for reference.'"
+      icon="i-lucide-ban"
+      title="Assessment cancelled due to organization unit closure"
+      :description="invalidReason || 'This Group was closed in Master Data before this BIA was finalised; it stays read-only for reference.'"
     />
+    <UAlert
+      v-else-if="needsUpdate"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-refresh-cw"
+      :title="isFinalStatus ? 'Final BIA flagged as Need Update' : 'BIA flagged as Need Update'"
+      :description="needsUpdateReason || (isFinalStatus
+        ? 'Organization or unit details changed after approval. Create an update draft using the latest Master Data path; this Final BIA stays active until approved.'
+        : 'Organization or unit details changed while this BIA is open. Review and align unit details as needed.')"
+    >
+      <template
+        v-if="isFinalStatus && (canStartUpdate || updateDraft)"
+        #actions
+      >
+        <UButton
+          v-if="canStartUpdate"
+          color="warning"
+          variant="solid"
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          label="Update BIA"
+          :loading="startingUpdate"
+          :disabled="startingUpdate"
+          @click="emit('start-update')"
+        />
+        <UButton
+          v-else-if="updateDraft"
+          :to="updateDraftTo(updateDraft)"
+          color="warning"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-arrow-up-right"
+          :label="`Open ${updateDraft.ref_no || `#${updateDraft.id}`}`"
+        />
+      </template>
+    </UAlert>
     <UAlert
       v-else-if="organizationUnit?.path_changed"
       color="warning"
@@ -235,9 +291,9 @@ function orgUnitPathLabel(unit: { directorate?: string | null, sub_directorate?:
           class="grid grid-cols-3 gap-3 py-2"
         >
           <dt class="text-muted">
-            Invalidation reason
+            Cancellation reason
           </dt>
-          <dd class="col-span-2 font-medium text-error">
+          <dd class="col-span-2 font-medium text-default">
             {{ invalidReason }}
           </dd>
         </div>

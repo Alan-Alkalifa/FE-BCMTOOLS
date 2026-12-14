@@ -1,40 +1,19 @@
 <script setup lang="ts">
-import type { DropdownMenuItem, TableColumn } from '@nuxt/ui'
-import type {
-  BiancaBoardRow,
-  BiancaHistoryAction,
-  BiancaHistoryRow,
-  BiancaWaitLevel,
-  BiancaWaiting,
-} from '~/composables/useBiancaApproval'
-import BiancaApprovalBoardCard from '~/components/bianca/BiancaApprovalBoardCard.vue'
-import BiancaOnBehalfDialog from '~/components/bianca/BiancaOnBehalfDialog.vue'
-import BiancaReassignDialog from '~/components/bianca/BiancaReassignDialog.vue'
+import type { BiancaStatus } from '~/utils/bianca'
+import type { TableColumn } from '@nuxt/ui'
+import type { BiancaHistoryAction, BiancaHistoryRow, BiancaWaiting } from '~/composables/useBiancaApproval'
 
 /**
  * BIANCA Approval, as SCCA's and RA's: my inbox (BIAs whose current sign-off step is mine, with
- * those coming to me later), my history (what I submitted, approved or returned), and for BCM,
- * the BCM board (every BIA in approval; Administrators can assign any pending step except on
- * BIAs they created, coordinate, or alternate).
+ * those coming to me later) and my history (what I submitted, approved or returned). The BCM
+ * board is a tab of BIA > BCM Control Center since 14 Dec 2026 (`?tab=board` links land there).
  */
 const route = useRoute()
 const router = useRouter()
-const toast = useToast()
-const confirm = useConfirm()
-const { can, hasRole } = useAuth()
-const reassignDialog = useOverlay().create(BiancaReassignDialog)
-const onBehalfDialog = useOverlay().create(BiancaOnBehalfDialog)
 
-const bcm = computed(() => can('bianca.approval.manage'))
-const isAdmin = computed(() => hasRole('administrator'))
-type ApprovalTab = 'inbox' | 'history' | 'board'
+type ApprovalTab = 'inbox' | 'history'
 const tab = computed<ApprovalTab>({
-  get: () => {
-    const value = route.query.tab
-    if (value === 'history') return 'history'
-    if (value === 'board' && bcm.value) return 'board'
-    return 'inbox'
-  },
+  get: () => (route.query.tab === 'history' ? 'history' : 'inbox'),
   set: (value) => router.replace({ query: { tab: value === 'inbox' ? undefined : value } }),
 })
 
@@ -71,16 +50,18 @@ const waitingColumns: TableColumn<BiancaWaiting>[] = [
   { accessorKey: 'submitted_by', header: 'Submitted by' },
   { accessorKey: 'working_days_waiting', header: 'Waiting' },
 ]
-const comingColumns: TableColumn<BiancaWaiting>[] = [
-  { id: 'bia', header: 'BIA' },
-  { accessorKey: 'step', header: 'Now at' },
-  { accessorKey: 'signer', header: 'With' },
-  { accessorKey: 'my_step', header: 'My step' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
-]
 
-function openReview(_event: Event, row: { original: { id: number } }) {
-  navigateTo(biancaApprovalPath(row.original.id))
+function openReview(_event: Event, row: { original: { id: number, kind?: 'bia' | 'shared' } }) {
+  navigateTo(biancaApprovalPath(row.original.id, row.original.kind))
+}
+
+function sharedStatusBadge(status: string): { label: string, color: 'success' | 'error' | 'info' | 'neutral' } {
+  if (status === 'active') return { label: 'Shared', color: 'success' }
+  if (status === 'rejected') return { label: 'Returned', color: 'error' }
+  if (status === 'pending_approval') return { label: 'In approval', color: 'info' }
+  if (status === 'closed_only') return { label: 'Closed only', color: 'neutral' }
+  if (status === 'unlinked') return { label: 'Unlinked', color: 'neutral' }
+  return { label: status, color: 'neutral' }
 }
 
 // --- my history -----------------------------------------------------------------------------
@@ -112,18 +93,10 @@ watch(() => route.query.tab, () => {
   clearTimeout(searchTimer)
   search.value = text('q') ?? ''
 })
-const filtered = computed(() => Boolean(
-  text('q') || text('action') || text('step') || text('level') || text('category') || text('approver'),
-))
+const filtered = computed(() => Boolean(text('q') || text('action')))
 function clearFilters() {
   search.value = ''
-  router.replace({
-    query: {
-      tab: route.query.tab,
-      sort: route.query.sort,
-      dir: route.query.dir,
-    },
-  })
+  router.replace({ query: { tab: route.query.tab } })
 }
 
 const historyPage = computed(() => (tab.value === 'history' ? number('page') : 1))
@@ -141,191 +114,9 @@ const historyColumns: TableColumn<BiancaHistoryRow>[] = [
   { id: 'status_now', header: 'Status now' },
 ]
 
-// --- BCM board ------------------------------------------------------------------------------
-
-const { header: boardSortHeader, query: sortQuery, sorting } = useTableSort(
-  ['waiting_since', 'working_days_waiting', 'reminders_sent', 'escalated_at'],
-  { ariaSort: true },
-)
-const boardPage = computed(() => (tab.value === 'board' ? number('page') : 1))
-const boardStep = computed<string>({
-  get: () => text('step') ?? 'all',
-  set: (value) => setQuery({ step: value === 'all' ? undefined : value, page: undefined }),
-})
-const boardLevel = computed<BiancaWaitLevel | 'all'>({
-  get: () => {
-    const value = route.query.level
-    return value === 'ok' || value === 'reminder' || value === 'escalated' ? value : 'all'
-  },
-  set: (value) => setQuery({ level: value === 'all' ? undefined : value, page: undefined }),
-})
-const categoryFilter = computed<string>({
-  get: () => text('category') ?? 'all',
-  set: (value) => setQuery({ category: value === 'all' ? undefined : value, page: undefined }),
-})
-const boardApprover = computed<number | null>({
-  get: () => (Number(route.query.approver) > 0 ? Number(route.query.approver) : null),
-  set: (value) => setQuery({ approver: value || undefined, page: undefined }),
-})
-
-const board = bcm.value
-  ? useBiancaBoard(computed(() => ({
-      step: boardStep.value === 'all' ? undefined : boardStep.value,
-      level: boardLevel.value === 'all' ? undefined : boardLevel.value,
-      category: categoryFilter.value === 'all' ? undefined : categoryFilter.value,
-      approver_id: boardApprover.value ?? undefined,
-      q: tab.value === 'board' ? text('q') : undefined,
-      page: boardPage.value,
-      per_page: perPage.value,
-      ...(tab.value === 'board' ? sortQuery.value : {}),
-    })))
-  : null
-
-const boardRows = computed(() => board?.data.value?.items ?? [])
-const stepItems = computed(() => {
-  const fromConfig = board?.data.value?.steps ?? []
-  const seen = new Map<string, string>()
-  for (const s of fromConfig) {
-    if (s.code && !seen.has(s.code)) seen.set(s.code, s.title || s.code)
-  }
-  for (const row of boardRows.value) {
-    if (row.step && !seen.has(row.step)) seen.set(row.step, row.step_title || row.step)
-  }
-  if (boardStep.value !== 'all' && !seen.has(boardStep.value)) {
-    seen.set(boardStep.value, boardStep.value)
-  }
-  return [
-    { label: 'All steps', value: 'all' },
-    ...[...seen.entries()].map(([value, label]) => ({ label, value })),
-  ]
-})
-const levelItems = [
-  { label: 'All waiting times', value: 'all' as const },
-  { label: 'On track', value: 'ok' as const },
-  { label: 'Reminder due', value: 'reminder' as const },
-  { label: 'Escalated', value: 'escalated' as const },
-]
-const categoryItems = [
-  { label: 'All categories', value: 'all' },
-  ...Object.keys(BIANCA_CATEGORY).map((value) => ({ label: value, value })),
-]
-
-const boardColumns: TableColumn<BiancaBoardRow>[] = [
-  { id: 'select', header: '' },
-  { accessorKey: 'org_group', header: boardSortHeader('Group', 'org_group'), meta: { class: { th: 'min-w-44', td: 'min-w-44' } } },
-  { accessorKey: 'ref_no', header: boardSortHeader('BIA ref. no.', 'ref_no'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
-  { accessorKey: 'highest_category', header: boardSortHeader('Category', 'highest_category'), meta: { class: { th: 'min-w-24', td: 'min-w-24' } } },
-  { accessorKey: 'step_title', header: boardSortHeader('Current approval step', 'step_title'), meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
-  { accessorKey: 'approver', header: boardSortHeader('Approver', 'approver'), meta: { class: { th: 'min-w-36', td: 'min-w-36' } } },
-  { accessorKey: 'level', header: boardSortHeader('Status', 'level'), meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
-  { accessorKey: 'waiting_since', header: boardSortHeader('Assess since', 'waiting_since'), meta: { class: { th: 'min-w-28', td: 'min-w-28' } } },
-  { accessorKey: 'working_days_waiting', header: boardSortHeader('Assess days', 'working_days_waiting', true), meta: { class: { th: 'min-w-28', td: 'min-w-28' } } },
-  { accessorKey: 'reminders_sent', header: boardSortHeader('Reminders sent', 'reminders_sent', true), meta: { class: { th: 'min-w-24', td: 'min-w-24' } } },
-  { accessorKey: 'escalated_at', header: boardSortHeader('Escalated on', 'escalated_at'), meta: { class: { th: 'min-w-28', td: 'min-w-28' } } },
-  { id: 'actions', header: '' },
-]
-const allColumns: TableColumn<BiancaBoardRow>[] = [
-  ...boardColumns.slice(0, 6),
-  { id: 'steps', header: 'Sign-off steps', meta: { class: { th: 'min-w-52', td: 'min-w-52' } } },
-  ...boardColumns.slice(6),
-]
-
-const picked = ref<Set<number>>(new Set())
-watch(boardRows, () => (picked.value = new Set()))
-const pickedRows = computed(() => boardRows.value.filter((row) => picked.value.has(row.id)))
-const allPicked = computed<boolean | 'indeterminate'>({
-  get: () => {
-    if (!boardRows.value.length || !pickedRows.value.length) return false
-    return pickedRows.value.length === boardRows.value.length ? true : 'indeterminate'
-  },
-  set: (value) => (picked.value = new Set(value ? boardRows.value.map((row) => row.id) : [])),
-})
-function pick(row: BiancaBoardRow, value: boolean | 'indeterminate') {
-  const next = new Set(picked.value)
-  if (value === true) next.add(row.id)
-  else next.delete(row.id)
-  picked.value = next
-}
-
-const nudgingBulk = ref(false)
-async function refreshAll() {
-  await Promise.all([inbox.refresh(), upcoming.refresh(), history.refresh(), board?.refresh()])
-}
-
-async function nudgeMany() {
-  const rows = pickedRows.value
-  if (!rows.length) return
-  const ok = await confirm({
-    title: `Send a reminder to ${rows.length} approver${rows.length === 1 ? '' : 's'}?`,
-    description: 'Each current approver gets an email asking them to review the BIA. Approvers already reminded today are skipped. Each counts as a reminder.',
-    confirmLabel: `Send reminder (${rows.length})`,
-  })
-  if (!ok) return
-  nudgingBulk.value = true
-  try {
-    const result = await biancaBoardApi.nudgeMany(rows.map((row) => row.id))
-    const sent = result.sent.length
-    const skipped = result.skipped.length
-    const failed = result.failed.length
-    toast.add({
-      title: `Sent ${sent} · skipped ${skipped} · failed ${failed}`,
-      description: [
-        ...result.skipped.map((row) => `${row.ref_no ?? `#${row.id}`}: ${row.reason}`),
-        ...(failed ? ['Failed emails are in Audit log > Email outbox.'] : []),
-      ].slice(0, 4).join(' · ') || undefined,
-      color: failed ? 'warning' : sent ? 'success' : 'neutral',
-      icon: failed ? 'i-lucide-mail-x' : 'i-lucide-mail-check',
-    })
-    picked.value = new Set()
-    await refreshAll()
-  } catch (failure) {
-    toast.add({ title: apiErrorMessage(failure), color: 'error', icon: 'i-lucide-circle-alert' })
-  } finally {
-    nudgingBulk.value = false
-  }
-}
-
-async function nudge(row: BiancaBoardRow) {
-  const ok = await confirm({
-    title: `Remind ${row.approver ?? 'the approver'} now?`,
-    description: `They get an email asking them to review ${row.ref_no ?? `#${row.id}`} (${row.step_title || row.step || 'current step'}). It counts as a reminder.`,
-    confirmLabel: 'Send reminder',
-  })
-  if (!ok) return
-  try {
-    const result = await biancaBoardApi.nudge(row.id)
-    toast.add(result.email_sent
-      ? { title: 'Reminder sent', color: 'success', icon: 'i-lucide-mail-check' }
-      : { title: 'The reminder email could not be sent', description: 'See Audit log > Email outbox.', color: 'warning', icon: 'i-lucide-mail-x' })
-    await refreshAll()
-  } catch (failure) {
-    const message = (failure as { data?: { message?: string } }).data?.message
-    toast.add({ title: message ?? apiErrorMessage(failure), color: 'error', icon: 'i-lucide-circle-alert' })
-  }
-}
-
-async function reassign(row: BiancaBoardRow) {
-  if (await reassignDialog.open({ row }).result) await refreshAll()
-}
-
-async function onBehalf(row: BiancaBoardRow) {
-  if (await onBehalfDialog.open({ row }).result) await refreshAll()
-}
-
-function boardActions(row: BiancaBoardRow): DropdownMenuItem[] {
-  const actAllowed = row.can_act
-  return [
-    { label: 'Open', icon: 'i-lucide-folder-open', to: biancaApprovalPath(row.id) },
-    { label: 'Send a reminder now', icon: 'i-lucide-bell-ring', onSelect: () => nudge(row) },
-    { label: isAdmin.value ? 'Assign / Reassign approver' : 'Reassign the step', icon: 'i-lucide-user-round-cog', disabled: !actAllowed, onSelect: () => reassign(row) },
-    { label: 'Approve on behalf', icon: 'i-lucide-badge-check', disabled: !actAllowed, onSelect: () => onBehalf(row) },
-  ]
-}
-
 const tabs = computed(() => [
   { label: 'My inbox', value: 'inbox', icon: 'i-lucide-inbox', slot: 'inbox' as const, badge: inbox.data.value?.total || undefined },
   { label: 'My history', value: 'history', icon: 'i-lucide-history', slot: 'history' as const },
-  ...(bcm.value ? [{ label: 'BCM board', value: 'board', icon: 'i-lucide-kanban', slot: 'board' as const }] : []),
 ])
 </script>
 
@@ -375,15 +166,30 @@ const tabs = computed(() => [
               :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
             >
               <template #bia-cell="{ row }">
-                <NuxtLink
-                  :to="biancaApprovalPath(row.original.id)"
-                  class="font-medium text-primary hover:underline"
-                >
-                  {{ row.original.org_group ?? 'BIA' }}
-                </NuxtLink>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <NuxtLink
+                    :to="biancaApprovalPath(row.original.id, row.original.kind)"
+                    class="font-medium text-primary hover:underline"
+                  >
+                    {{ row.original.org_group ?? 'BIA' }}
+                  </NuxtLink>
+                  <UBadge
+                    v-if="row.original.kind === 'shared'"
+                    color="info"
+                    variant="soft"
+                    size="xs"
+                  >
+                    Shared BIA
+                  </UBadge>
+                </div>
                 <p class="text-xs text-muted">
                   <span class="font-mono">{{ row.original.ref_no ?? `#${row.original.id}` }}</span>
-                  · {{ row.original.functions }} {{ row.original.functions === 1 ? 'function' : 'functions' }}
+                  <template v-if="row.original.kind === 'shared' && row.original.target_ref_no">
+                    · → {{ row.original.target_ref_no }}
+                  </template>
+                  <template v-else>
+                    · {{ row.original.functions }} {{ row.original.functions === 1 ? 'function' : 'functions' }}
+                  </template>
                 </p>
               </template>
               <template #highest_category-cell="{ row }">
@@ -428,54 +234,72 @@ const tabs = computed(() => [
 
           <UCard :ui="{ body: 'p-0 sm:p-0' }">
             <template #header>
-              <h2 class="text-lg font-semibold">
+              <h2 class="font-semibold text-highlighted">
                 Coming up
               </h2>
               <p class="text-sm text-muted">
-                BIAs in approval where you sign a later step.
+                In approval, with your step later in the order.
               </p>
             </template>
-            <UTable
-              :data="upcoming.data.value?.items ?? []"
-              :columns="comingColumns"
-              :loading="upcoming.status.value === 'pending'"
-              class="cursor-pointer"
-              :on-select="openReview"
-              :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+            <div
+              v-if="!upcoming.data.value?.total"
+              class="py-8 text-center"
             >
-              <template #bia-cell="{ row }">
+              <UIcon
+                name="i-lucide-calendar-clock"
+                class="size-6 text-dimmed"
+              />
+              <p class="mt-2 text-sm text-muted">
+                {{ upcoming.status.value === 'pending' ? 'Loading…' : 'Nothing coming up: no BIA in approval has a later step for you.' }}
+              </p>
+            </div>
+            <ul
+              v-else
+              class="divide-y divide-default"
+              data-testid="bianca-coming-up"
+            >
+              <li
+                v-for="item in upcoming.data.value.items"
+                :key="item.id"
+                class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6"
+              >
                 <NuxtLink
-                  :to="biancaApprovalPath(row.original.id)"
-                  class="font-medium text-primary hover:underline"
+                  :to="biancaApprovalPath(item.id, item.kind)"
+                  class="min-w-0"
                 >
-                  {{ row.original.org_group ?? 'BIA' }}
+                  <span class="font-medium text-highlighted hover:underline">{{ item.org_group ?? 'BIA' }}</span>
+                  <UBadge
+                    v-if="item.kind === 'shared'"
+                    color="info"
+                    variant="soft"
+                    size="xs"
+                    class="ms-1.5"
+                  >
+                    Shared BIA
+                  </UBadge>
+                  <span class="block text-xs text-muted">
+                    {{ item.ref_no ?? `#${item.id}` }}
+                    <template v-if="item.kind === 'shared' && item.target_ref_no">
+                      → {{ item.target_ref_no }}
+                    </template>
+                    · now at {{ item.step_title ?? '—' }}
+                  </span>
                 </NuxtLink>
-                <p class="font-mono text-xs text-muted">
-                  {{ row.original.ref_no ?? `#${row.original.id}` }}
-                </p>
-              </template>
-              <template #step-cell="{ row }">
-                {{ row.original.step_title ?? '—' }}
-              </template>
-              <template #signer-cell="{ row }">
-                {{ row.original.signer ?? '—' }}
-              </template>
-              <template #my_step-cell="{ row }">
-                {{ row.original.my_step_title ?? '—' }}
-              </template>
-              <template #working_days_waiting-cell="{ row }">
-                {{ biancaWaiting(row.original.working_days_waiting) }}
-              </template>
-              <template #empty>
-                <p class="py-6 text-center text-sm text-muted">
-                  Nothing is on its way to you.
-                </p>
-              </template>
-            </UTable>
+                <span
+                  v-if="item.my_step_title"
+                  class="text-sm text-muted"
+                >
+                  Your step: <span class="font-medium text-highlighted">{{ item.my_step_title }}</span><template v-if="item.steps_before_mine != null">,
+                    {{ item.steps_before_mine }} step{{ item.steps_before_mine === 1 ? '' : 's' }} away
+                  </template>
+                </span>
+              </li>
+            </ul>
             <TablePagination
+              v-if="upcoming.data.value?.total"
               :per-page="COMING_PER_PAGE"
               :page="comingPage"
-              :total="upcoming.data.value?.total ?? 0"
+              :total="upcoming.data.value.total"
               :to="comingTo"
               label="Coming up"
             />
@@ -529,14 +353,27 @@ const tabs = computed(() => [
               <span class="whitespace-nowrap">{{ formatDateTime(row.original.at) }}</span>
             </template>
             <template #bia-cell="{ row }">
-              <NuxtLink
-                :to="biancaApprovalPath(row.original.assessment.id)"
-                class="font-medium text-primary hover:underline"
-              >
-                {{ row.original.assessment.org_group ?? 'BIA' }}
-              </NuxtLink>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <NuxtLink
+                  :to="biancaApprovalPath(row.original.assessment.id, row.original.assessment.kind)"
+                  class="font-medium text-primary hover:underline"
+                >
+                  {{ row.original.assessment.org_group ?? 'BIA' }}
+                </NuxtLink>
+                <UBadge
+                  v-if="row.original.assessment.kind === 'shared'"
+                  color="info"
+                  variant="soft"
+                  size="xs"
+                >
+                  Shared BIA
+                </UBadge>
+              </div>
               <p class="font-mono text-xs text-muted">
                 {{ row.original.assessment.ref_no ?? `#${row.original.assessment.id}` }}
+                <template v-if="row.original.assessment.target_ref_no">
+                  → {{ row.original.assessment.target_ref_no }}
+                </template>
               </p>
             </template>
             <template #role-cell="{ row }">
@@ -556,9 +393,18 @@ const tabs = computed(() => [
               </p>
             </template>
             <template #status_now-cell="{ row }">
+              <UBadge
+                v-if="row.original.assessment.kind === 'shared'"
+                :color="sharedStatusBadge(row.original.assessment.status).color"
+                variant="soft"
+                size="sm"
+              >
+                {{ sharedStatusBadge(row.original.assessment.status).label }}
+              </UBadge>
               <StatusBadge
+                v-else
                 :scale="biancaStatus"
-                :value="biancaStatusKey(row.original.assessment)"
+                :value="biancaStatusKey({ status: row.original.assessment.status as BiancaStatus, in_revision: row.original.assessment.in_revision })"
                 size="sm"
               />
             </template>
@@ -577,50 +423,6 @@ const tabs = computed(() => [
             label="History"
           />
         </UCard>
-      </template>
-
-      <template
-        v-if="board"
-        #board
-      >
-        <BiancaApprovalBoardCard
-          v-model:search="search"
-          v-model:step="boardStep"
-          v-model:level="boardLevel"
-          v-model:category="categoryFilter"
-          v-model:approver="boardApprover"
-          :mode="isAdmin ? 'all' : 'board'"
-          :rows="board.data.value?.items ?? []"
-          :total="board.data.value?.total ?? 0"
-          :loading="board.status.value === 'pending'"
-          :page="boardPage"
-          :per-page="perPage"
-          :filtered="filtered"
-          :columns="isAdmin ? allColumns : boardColumns"
-          :step-items="stepItems"
-          :level-items="levelItems"
-          :category-items="categoryItems"
-          :export-url="biancaApprovalExportUrl('board', {
-            step: boardStep === 'all' ? undefined : boardStep,
-            level: boardLevel === 'all' ? undefined : boardLevel,
-            category: categoryFilter === 'all' ? undefined : categoryFilter,
-            approver_id: boardApprover ?? undefined,
-            q: text('q'),
-            ...sortQuery,
-          })"
-          :sorting="sorting"
-          :sorting-options="SERVER_SORTING"
-          :nudging-bulk="nudgingBulk"
-          :picked="picked"
-          :all-picked="allPicked"
-          :page-to="pageTo"
-          :actions-for="boardActions"
-          @clear="clearFilters"
-          @nudge-many="nudgeMany"
-          @pick="pick"
-          @update:all-picked="allPicked = $event"
-          @update:per-page="perPage = $event"
-        />
       </template>
     </UTabs>
   </AppPage>
