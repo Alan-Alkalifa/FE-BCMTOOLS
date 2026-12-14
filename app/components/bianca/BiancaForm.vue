@@ -1500,7 +1500,7 @@ const people = [
       color="warning"
       variant="subtle"
       icon="i-lucide-calendar-x"
-      :title="`One BIA a Group for ${periodTaken.period}`"
+      :title="`One BIA a Group for ${periodTaken.period_detail?.window ?? periodTaken.period}`"
       :description="periodTaken.message ?? undefined"
       :actions="[{ label: `Open ${periodTaken.taken.ref_no ?? 'that BIA'}`, color: 'warning', variant: 'outline', to: biancaPath(periodTaken.taken.id) }]"
     />
