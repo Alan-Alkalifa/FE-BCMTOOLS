@@ -18,6 +18,8 @@ const MODULE_TEXT: Record<string, string> = {
     'Users, roles and permissions, menus, email settings and the audit log.',
   bianca:
     'Business impact analysis for every Group: monitor every BIA, manage yours, and sign off what waits for you.',
+  bcp:
+    'Business continuity plan for every Group with a critical function in its BIA: monitor every BCP, write and renew yours, and sign off what waits for you.',
 }
 
 /** A group's pages, with those of its own groups (Sites › Disaster › Monitoring as "Disaster
@@ -46,7 +48,7 @@ const modules = computed(() =>
 )
 
 /**
- * The overview, one tab per module the user's roles open (SCCA, RA HO, RA Branch, BIA, Sites),
+ * The overview, one tab per module the user's roles open (SCCA, RA HO, RA Branch, BIA, BCP, Sites),
  * with the same cards as its Task Management tab (`taskCards`): Waiting for me and In approval
  * for everyone, and above them, for the module's BCM, the Overview Administrator (stuck
  * sign-offs, overdue renewals, and in RA HO and RA Branch the buildings waiting for approval).

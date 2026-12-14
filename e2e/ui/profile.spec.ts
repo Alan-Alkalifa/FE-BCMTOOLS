@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { USER, signIn } from '../fixtures/auth'
+import { ALL_PERMISSIONS, USER, signIn } from '../fixtures/auth'
 
 const PROFILE = {
   id: 1,
@@ -127,6 +127,14 @@ test('slow loads show one announced skeleton region, then the content', async ({
   release()
   await expect(page.getByRole('heading', { name: 'Test User' })).toBeVisible()
   await expect(page.getByRole('status')).toHaveCount(0)
+})
+
+test('home describes the BCP module like the others', async ({ page }) => {
+  await signIn(page, { permissions: [...ALL_PERMISSIONS, 'bcp.access'] })
+  await page.route('**/api/tasks/summary', (route) => route.fulfill({ json: { modules: [] } }))
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'BCP', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/^Business continuity plan for every Group with a critical function in its BIA/)).toBeVisible()
 })
 
 test('fast loads never flash a skeleton', async ({ page }) => {

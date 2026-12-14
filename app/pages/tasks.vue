@@ -4,7 +4,7 @@ import { canSeeModuleAdminTasks, type Task, type TaskCardFilter, type TaskLevelF
 
 /**
  * Task Management: one tab per module the user's roles open — SCCA, RA HO, RA Branch (with
- * their buildings waiting for approval), BIA and Sites (disasters and incidents waiting for
+ * their buildings waiting for approval), BIA, BCP and Sites (disasters and incidents waiting for
  * approval, for their approvers). In a tab the module's BCM sees every task; everyone else what
  * waits for them (the approvals and sign-off steps they sign), what they started that is in
  * approval and the renewals of what they look after. The cards are the same as on Home
@@ -14,13 +14,13 @@ import { canSeeModuleAdminTasks, type Task, type TaskCardFilter, type TaskLevelF
  * Branch the buildings waiting). Each task is done on its own page. Nothing is reminded from
  * here.
  */
-definePageMeta({ permission: ['scca.access', 'ra.access', 'ra_branch.access', 'bianca.access'] })
+definePageMeta({ permission: ['scca.access', 'ra.access', 'ra_branch.access', 'bianca.access', 'bcp.access'] })
 
 const route = useRoute()
 const router = useRouter()
 const perPage = useRowsPerPage()
 
-const MODULES: TaskModule[] = ['scca', 'ra', 'ra_branch', 'bia', 'sites']
+const MODULES: TaskModule[] = ['scca', 'ra', 'ra_branch', 'bia', 'bcp', 'sites']
 const VIEWS: TaskView[] = ['mine', 'approval']
 const TYPES: TaskType[] = ['signoff', 'renewal', 'building', 'disaster', 'incident']
 const LEVELS: TaskLevelFilter[] = ['stuck', 'overdue', 'due']

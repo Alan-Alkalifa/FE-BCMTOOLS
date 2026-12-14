@@ -3,7 +3,7 @@ import { signIn, type TestUser } from '../fixtures/auth'
 
 test.setTimeout(90_000)
 
-type Module = 'scca' | 'ra' | 'ra_branch' | 'bia' | 'sites'
+type Module = 'scca' | 'ra' | 'ra_branch' | 'bia' | 'bcp' | 'sites'
 
 const BASE = {
   detail: null, kind: null, assignee: null, requested_by: null, since: null, working_days_waiting: null, hours_waiting: null,
@@ -15,6 +15,7 @@ const TASKS = [
   { ...BASE, key: 'ra_signoff-9', module: 'ra', type: 'signoff', id: 9, title: 'Griya CIMB Niaga 2', ref: 'RA-2026-0009', detail: 'Business Continuity Management Head', assignee: 'Test User', working_days_waiting: 8, level: 'escalated', escalated: true, mine: true, url: '/ra/manage/9?tab=signoff' },
   { ...BASE, key: 'ra_renewal-3', module: 'ra_branch', type: 'renewal', id: 3, title: 'KCP Bintaro', ref: 'RAB-2025-0003', detail: 'Renewal not started', assignee: 'Budi', due_date: '2026-10-01', days_left: -32, level: 'overdue', mine: true, url: '/ra-branch/manage/new?location_id=3' },
   { ...BASE, key: 'bia_signoff-21', module: 'bia', type: 'signoff', id: 21, title: 'Treasury Operations', ref: 'BIA-2026-0021', detail: 'Group Head / IMT', assignee: 'Gina Group Head', requested_by: 'Rina Kartika', working_days_waiting: 3, level: 'reminder', involved: true, url: '/bianca/monitoring/21' },
+  { ...BASE, key: 'bcp_signoff-31', module: 'bcp', type: 'signoff', id: 31, title: 'Trade Operations', ref: 'BCP-2026-0031', detail: 'RCU Head', assignee: 'Test User', requested_by: 'Rina Kartika', working_days_waiting: 9, level: 'escalated', escalated: true, mine: true, url: '/bcp/approval/31' },
   { ...BASE, key: 'incident-7', module: 'sites', type: 'disaster', id: 7, title: 'Disaster DS-2026-0007 at Menara Sentraya', ref: 'DS-2026-0007', detail: 'Flood/ Flash Flood', assignee: 'Approvers', requested_by: 'Rina Kartika', hours_waiting: 5.2, reminders_sent: 3, level: 'escalated', escalated: true, mine: true, url: '/disasters/7' },
   { ...BASE, key: 'building-12', module: 'ra', type: 'building', id: 12, title: 'New building: Menara Sentraya', ref: 'HO-0012', detail: 'New', kind: 'head_office', assignee: 'Approvers', requested_by: 'Rina Kartika', working_days_waiting: 1, mine: false, url: '/admin/buildings/12' },
 ]
@@ -26,7 +27,7 @@ async function mockTasks(page: Page, options: { bcm?: boolean, roles?: TestUser[
   await signIn(page, bcm
     ? (options.roles ? { roles: options.roles } : {})
     : { permissions: ['ra.access', 'ra_branch.access'] })
-  const tabs: Module[] = bcm ? ['scca', 'ra', 'ra_branch', 'bia', 'sites'] : ['ra', 'ra_branch']
+  const tabs: Module[] = bcm ? ['scca', 'ra', 'ra_branch', 'bia', 'bcp', 'sites'] : ['ra', 'ra_branch']
   const visible = TASKS.filter((row) => tabs.includes(row.module as Module) && (bcm || row.mine || row.involved))
   const calls: string[] = []
   await page.route(/\/api\/tasks/, async (route) => {
@@ -39,6 +40,7 @@ async function mockTasks(page: Page, options: { bcm?: boolean, roles?: TestUser[
             { module: 'ra', oversees: true, mine: 1, in_approval: 1, stuck: 1, overdue_renewals: 0, due_renewals: 0, building: 1 },
             { module: 'ra_branch', oversees: true, mine: 0, in_approval: 0, stuck: 0, overdue_renewals: 1, due_renewals: 0, building: 0 },
             { module: 'bia', oversees: true, mine: 0, in_approval: 1, stuck: 0, overdue_renewals: 2, due_renewals: 1 },
+            { module: 'bcp', oversees: true, mine: 1, in_approval: 1, stuck: 1, overdue_renewals: 0, due_renewals: 2 },
             { module: 'sites', oversees: true, mine: 1, in_approval: 1, stuck: 1 },
           ]
         : [
@@ -125,7 +127,7 @@ test('Home shows each module in a tab: Waiting for me and In approval, and the O
   await mockTasks(page)
   await page.goto('/')
   const overview = page.getByRole('region', { name: 'Overview', exact: true })
-  await expect(overview.getByRole('tab')).toHaveText([/SCCA/, /RA HO/, /RA Branch/, /BIA/, /Sites/], { timeout: 60_000 })
+  await expect(overview.getByRole('tab')).toHaveText([/SCCA/, /RA HO/, /RA Branch/, /BIA/, /BCP/, /Sites/], { timeout: 60_000 })
   await expect(overview.getByRole('tab', { name: /SCCA/ })).toHaveAttribute('aria-selected', 'true')
   const cards = overview.getByTestId('home-overview-cards')
   await expect(cards.getByRole('link')).toHaveCount(2)
@@ -147,6 +149,21 @@ test('Home shows each module in a tab: Waiting for me and In approval, and the O
   await expect(cards.getByRole('link', { name: 'In approval: 1' })).toHaveAttribute('href', '/tasks?module=bia&view=approval')
   await expect(admin.getByRole('link', { name: 'Overdue renewals: 2' })).toBeVisible()
   await expect(admin.getByRole('link', { name: /Buildings/ })).toHaveCount(0)
+  // BCP, next to BIA: the same cards as SCCA, opening the BCP tab of Task Management.
+  await overview.getByRole('tab', { name: /BCP/ }).click()
+  await expect(overview.getByRole('tab', { name: /BCP/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(cards.getByRole('link', { name: 'Waiting for me: 1' })).toHaveAttribute('href', '/tasks?module=bcp&view=mine')
+  await expect(cards.getByRole('link', { name: 'In approval: 1' })).toHaveAttribute('href', '/tasks?module=bcp&view=approval')
+  await expect(admin.getByTestId('home-overview-admin-cards').getByRole('link')).toHaveCount(2)
+  await expect(admin.getByRole('link', { name: 'Stuck sign-offs: 1' })).toHaveAttribute('href', '/tasks?module=bcp&level=stuck')
+  await expect(admin.getByRole('link', { name: 'Overdue renewals: 0' })).toHaveAttribute('href', '/tasks?module=bcp&type=renewal&level=overdue')
+  await expect(admin.getByText('2 more due within 90 days.')).toBeVisible()
+  await expect(admin.getByRole('link', { name: 'Open BCM Control Center' })).toHaveCount(0)
+  await admin.getByRole('link', { name: 'Stuck sign-offs: 1' }).click()
+  await expect(page).toHaveURL(/\/tasks\?module=bcp&level=stuck/)
+  await expect(page.getByRole('tab', { name: /BCP/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
+  await expect(page.getByRole('table').getByRole('row', { name: /Trade Operations/ })).toBeVisible()
+  await page.goto('/')
 
   await overview.getByRole('tab', { name: /SCCA/ }).click()
   await admin.getByRole('link', { name: 'Stuck sign-offs: 1' }).click()
@@ -190,7 +207,7 @@ test('Task Management has one tab per module, no My tasks / Everything, and noth
   await page.goto('/tasks')
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav.getByRole('link', { name: 'Task Management' })).toHaveAttribute('aria-current', 'page', { timeout: 60_000 })
-  await expect(page.getByRole('main').getByRole('tab')).toHaveText([/SCCA/, /RA HO/, /RA Branch/, /BIA/, /Sites/])
+  await expect(page.getByRole('main').getByRole('tab')).toHaveText([/SCCA/, /RA HO/, /RA Branch/, /BIA/, /BCP/, /Sites/])
   await expect(page.getByRole('tab', { name: 'My tasks' })).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Everything' })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Filter by module' })).toHaveCount(0)
@@ -250,7 +267,7 @@ test('Task Management has one tab per module, no My tasks / Everything, and noth
   expect(calls.some((call) => call.includes('/remind'))).toBe(false)
 })
 
-test('BIA Overview Administrator and Admin Task are hidden for non-admin roles and shown for BCM Administrator', async ({ page }) => {
+test('BIA and BCP Overview Administrator and Admin Task are hidden for non-admin roles and shown for BCM Administrator', async ({ page }) => {
   await mockTasks(page, { bcm: true, roles: [{ code: 'bcm_management', name: 'BCM Management' }] })
   await page.goto('/')
   const overview = page.getByRole('region', { name: 'Overview', exact: true })
@@ -262,6 +279,12 @@ test('BIA Overview Administrator and Admin Task are hidden for non-admin roles a
   await page.goto('/tasks?module=bia')
   await expect(page.getByRole('tab', { name: /BIA/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Admin Task' })).toHaveCount(0)
+  await page.goto('/tasks?module=bcp')
+  await expect(page.getByRole('tab', { name: /BCP/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Admin Task' })).toHaveCount(0)
+  await page.goto('/')
+  await overview.getByRole('tab', { name: /BCP/ }).click()
+  await expect(overview.getByRole('heading', { name: /Overview Administrator/ })).toHaveCount(0)
 
   await mockTasks(page, { bcm: true, roles: [{ code: 'bcm_admin', name: 'BCM Administrator' }] })
   await page.goto('/')
@@ -269,5 +292,8 @@ test('BIA Overview Administrator and Admin Task are hidden for non-admin roles a
   await expect(overview.getByRole('region', { name: /Overview Administrator/ })).toBeVisible()
   await page.goto('/tasks?module=bia')
   await expect(page.getByRole('tab', { name: /BIA/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Admin Task' })).toBeVisible()
+  await page.goto('/tasks?module=bcp')
+  await expect(page.getByRole('tab', { name: /BCP/ })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Admin Task' })).toBeVisible()
 })

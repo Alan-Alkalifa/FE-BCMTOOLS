@@ -1,10 +1,10 @@
 /**
- * Task Management: one tab per module the user's roles open (SCCA, RA HO, RA Branch, BIA,
+ * Task Management: one tab per module the user's roles open (SCCA, RA HO, RA Branch, BIA, BCP,
  * Sites). The module's BCM sees every task of it (`oversees`), everyone else what waits for them
  * and every record in approval they sign, created or submitted. Home shows the same cards per module (`useTaskSummary`, `taskCards`).
  * It sends no reminders.
  */
-export type TaskModule = 'scca' | 'ra' | 'ra_branch' | 'bia' | 'sites'
+export type TaskModule = 'scca' | 'ra' | 'ra_branch' | 'bia' | 'bcp' | 'sites'
 export type TaskType = 'signoff' | 'renewal' | 'building' | 'disaster' | 'incident'
 export type TaskLevel = 'ok' | 'reminder' | 'escalated' | 'overdue' | 'due_30' | 'due_90'
 /** The quick filters: stuck sign-offs, overdue or due renewals. */
@@ -108,6 +108,7 @@ export const TASK_MODULES: Record<TaskModule, string> = {
   ra: 'RA HO',
   ra_branch: 'RA Branch',
   bia: 'BIA',
+  bcp: 'BCP',
   sites: 'Sites',
 }
 
@@ -116,6 +117,7 @@ export const TASK_MODULE_ICONS: Record<TaskModule, string> = {
   ra: 'i-lucide-building-2',
   ra_branch: 'i-lucide-landmark',
   bia: 'i-lucide-file-spreadsheet',
+  bcp: 'i-lucide-life-buoy',
   sites: 'i-lucide-map-pinned',
 }
 
@@ -125,6 +127,7 @@ export const TASK_MODULE_TYPES: Record<TaskModule, TaskType[]> = {
   ra: ['signoff', 'renewal', 'building'],
   ra_branch: ['signoff', 'renewal', 'building'],
   bia: ['signoff', 'renewal'],
+  bcp: ['signoff', 'renewal'],
   sites: ['disaster', 'incident'],
 }
 
@@ -141,17 +144,18 @@ export interface TaskCard {
   filter: TaskCardFilter
 }
 
-const RECORD: Record<TaskModule, string> = { scca: 'SCCA', ra: 'RA', ra_branch: 'RA', bia: 'BIA', sites: 'disaster and incident' }
+const RECORD: Record<TaskModule, string> = { scca: 'SCCA', ra: 'RA', ra_branch: 'RA', bia: 'BIA', bcp: 'BCP', sites: 'disaster and incident' }
 const BIA_ADMIN_ROLES = ['administrator', 'bcm_admin'] as const
 
-/** On BIA, only Administrator and BCM Administrator see Overview Administrator / Admin Task. */
+/** On BIA and BCP, only Administrator and BCM Administrator see Overview Administrator / Admin
+ *  Task (BCM Management reads every BIA and BCP but doesn't oversee them). */
 export function canSeeModuleAdminTasks(
   module: TaskModule,
   oversees: boolean,
   hasRole: (...codes: string[]) => boolean,
 ): boolean {
   if (!oversees) return false
-  return module === 'bia' ? hasRole(...BIA_ADMIN_ROLES) : true
+  return module === 'bia' || module === 'bcp' ? hasRole(...BIA_ADMIN_ROLES) : true
 }
 
 /**
