@@ -88,12 +88,12 @@ async function decide() {
 <template>
   <div class="space-y-4">
     <UAlert
-      v-if="assessment.status === 'invalid'"
-      color="error"
+      v-if="assessment.status === 'cancelled'"
+      color="neutral"
       variant="subtle"
-      icon="i-lucide-octagon-x"
-      title="Invalid after an organization structure change"
-      :description="`${assessment.invalid_reason || 'This Group was renamed, moved, or closed before approval finished.'} It stays read-only for reference; start a new BIA for the unit.`"
+      icon="i-lucide-ban"
+      :title="assessment.invalid_reason && !assessment.invalid_reason.startsWith('Organization change:') ? 'Cancelled' : 'Cancelled after an organization structure change'"
+      :description="`${assessment.invalid_reason || 'This Group was closed in Organization Master Data before approval finished.'} It stays read-only for reference.`"
     />
     <UAlert
       v-else-if="assessment.can_decide && current"
@@ -144,7 +144,15 @@ async function decide() {
       :ui="{ description: 'whitespace-pre-line' }"
     />
     <UAlert
-      v-if="assessment.status !== 'invalid' && orgUnit?.path_changed"
+      v-if="assessment.status !== 'cancelled' && assessment.needs_update"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-refresh-cw"
+      title="Flagged as Need Update"
+      :description="assessment.needs_update_reason || 'This BIA is marked Need Update after an organization change.'"
+    />
+    <UAlert
+      v-if="assessment.status !== 'cancelled' && orgUnit?.path_changed"
       color="warning"
       variant="subtle"
       icon="i-lucide-git-compare-arrows"
@@ -152,7 +160,7 @@ async function decide() {
       :description="`Master Data now shows ${orgUnitLabel}. Review the Organization tab below before making an approval decision.`"
     />
     <UAlert
-      v-else-if="assessment.status !== 'invalid' && orgUnit && !orgUnit.is_active"
+      v-else-if="assessment.status !== 'cancelled' && orgUnit && !orgUnit.is_active"
       color="warning"
       variant="subtle"
       icon="i-lucide-archive-x"
@@ -160,7 +168,7 @@ async function decide() {
       description="This Group or one of its parent units is currently closed or inactive in Master Data. Review the Organization tab below before deciding."
     />
     <UAlert
-      v-else-if="assessment.status !== 'invalid' && orgChangesCount > 0"
+      v-else-if="assessment.status !== 'cancelled' && orgChangesCount > 0"
       color="neutral"
       variant="subtle"
       icon="i-lucide-network"

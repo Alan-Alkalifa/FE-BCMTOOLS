@@ -13,6 +13,7 @@ export const BCP_CONFIG_TABS = [
   { value: 'rules', label: 'Document rules', icon: 'i-lucide-settings-2', part: 'document' },
   // Live rules, not part of a version (Administration > BCP configuration > Reminders).
   { value: 'reminders', label: 'Reminders and escalation', icon: 'i-lucide-bell-ring' },
+  { value: 'email-templates', label: 'Email templates', icon: 'i-lucide-mails' },
   { value: 'changes', label: 'Changes', icon: 'i-lucide-git-compare' },
 ] as const
 

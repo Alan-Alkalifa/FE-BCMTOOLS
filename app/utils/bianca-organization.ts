@@ -121,10 +121,12 @@ export function emptyOrganizationPath(): OrganizationPath {
   return { directorate: '', sub_directorate: '', org_group: '' }
 }
 
-/** GET /masterdata/organization/impact: the running BIAs a rename, move or closing reaches. */
+/** GET /masterdata/organization/impact: the BIAs a rename, move or closing reaches. */
 export interface OrganizationImpact {
   total: number
   items: (OrganizationPath & { id: number, ref_no: string | null, status: 'draft' | 'in_approval', created_by: string | null })[]
+  final_total?: number
+  final_items?: (OrganizationPath & { id: number, ref_no: string | null, status: 'final', created_by: string | null })[]
 }
 
 // --- Import from HR (and later LDAP): a unit list, previewed, then confirmed ------------------

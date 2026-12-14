@@ -110,7 +110,7 @@ test('the structure reads as a tree, filters, and confirms a change to review in
   await expect(dialog.getByText('Found in the directory data (directory.csv)')).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Current sub directorate' })).toHaveValue('Infra')
   await expect(dialog.getByText('Moved', { exact: true })).toBeVisible()
-  await expect(dialog.getByText('2 running BIAs of this unit and the units under it will be invalid')).toBeVisible()
+  await expect(dialog.getByText('2 running BIAs of this unit and the units under it will be flagged Need Update')).toBeVisible()
   await dialog.getByRole('button', { name: 'Show the BIAs' }).click()
   await expect(dialog.getByText('BIA-2026-0012')).toBeVisible()
   await dialog.getByRole('textbox', { name: 'Reference' }).fill('SK-9')

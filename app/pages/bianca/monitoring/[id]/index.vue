@@ -2,6 +2,7 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { BiaDetailSection, BiaFunctionItem } from '~/composables/useBiaWorkflow'
 import type { BiancaGapTab } from '~/components/bianca/BiancaGapSummary.vue'
+import BiancaCancelShareModal from '~/components/bianca/BiancaCancelShareModal.vue'
 
 definePageMeta({ permission: 'bianca.access' })
 
@@ -45,6 +46,108 @@ async function startRenewal() {
     })
   } finally {
     startingRenewal.value = false
+  }
+}
+
+const startingUpdate = ref(false)
+async function startUpdate() {
+  if (!detail.value || startingUpdate.value) return
+  const ok = await confirm({
+    title: 'Create BIA update draft?',
+    description: `Creates an editable update draft (${detail.value.ref_no}-R…) copied from this BIA with the latest Master Data organization path. Your existing Final BIA stays active until the update is approved.`,
+    confirmLabel: 'Update BIA',
+  })
+  if (!ok) return
+  startingUpdate.value = true
+  try {
+    const draft = await biancaApi.startUpdate(detail.value.id)
+    await refreshNuxtData()
+    toast.add({
+      title: `${draft.ref_no || 'Update draft'} created`,
+      description: 'Review and submit the updated unit and coordinator details in Manage.',
+      color: 'warning',
+      icon: 'i-lucide-refresh-cw',
+    })
+    await navigateTo(biaPath('manage', draft.id))
+  } catch (err) {
+    toast.add({
+      title: 'Could not start BIA update',
+      description: apiErrorMessage(err),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  } finally {
+    startingUpdate.value = false
+  }
+}
+
+const needUpdateModalOpen = ref(false)
+const needUpdateReason = ref('')
+const savingNeedUpdate = ref(false)
+const cancelShareModalOpen = ref(false)
+
+async function onCancelledOrShared() {
+  await refreshNuxtData()
+}
+
+function openNeedUpdateModal() {
+  needUpdateReason.value = ''
+  needUpdateModalOpen.value = true
+}
+
+async function submitMarkNeedUpdate() {
+  if (!detail.value || savingNeedUpdate.value || !needUpdateReason.value.trim()) return
+  savingNeedUpdate.value = true
+  try {
+    await biancaApi.setNeedUpdate(detail.value.id, {
+      needs_update: true,
+      reason: needUpdateReason.value.trim(),
+    })
+    needUpdateModalOpen.value = false
+    await refreshNuxtData()
+    toast.add({
+      title: `${detail.value.ref_no} flagged as Need Update`,
+      color: 'warning',
+      icon: 'i-lucide-refresh-cw',
+    })
+  } catch (err) {
+    toast.add({
+      title: 'Could not flag Need Update',
+      description: apiErrorMessage(err),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  } finally {
+    savingNeedUpdate.value = false
+  }
+}
+
+async function clearNeedUpdate() {
+  if (!detail.value || savingNeedUpdate.value) return
+  const ok = await confirm({
+    title: 'Clear Need Update flag?',
+    description: `${detail.value.ref_no} will return to its normal Final status without requiring an update draft.`,
+    confirmLabel: 'Clear flag',
+  })
+  if (!ok) return
+  savingNeedUpdate.value = true
+  try {
+    await biancaApi.setNeedUpdate(detail.value.id, { needs_update: false })
+    await refreshNuxtData()
+    toast.add({
+      title: 'Need Update flag cleared',
+      color: 'success',
+      icon: 'i-lucide-circle-check',
+    })
+  } catch (err) {
+    toast.add({
+      title: 'Could not clear Need Update',
+      description: apiErrorMessage(err),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  } finally {
+    savingNeedUpdate.value = false
   }
 }
 
@@ -758,7 +861,7 @@ const orgTabBadge = computed(() => {
   if (!current) return undefined
   const count = current.org_changes?.length ?? 0
   if (count > 0) return count
-  if (current.status === 'invalid' || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
+  if (current.status === 'cancelled' || current.needs_update || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
     return '!'
   }
   return undefined
@@ -855,8 +958,8 @@ const statusGroupTooltip = computed(() => {
   if (group === 'in_renewal') {
     return 'Annual renewal BIA is currently in progress.'
   }
-  if (group === 'invalid' || current.status === 'invalid') {
-    return current.invalid_reason || 'Its unit was renamed, moved or closed before it was final; it is kept read-only for reference.'
+  if (current.status === 'cancelled') {
+    return current.invalid_reason || 'This BIA was cancelled after its unit was closed in Organization Master Data.'
   }
   if (current.is_returned || current.revision_state === 'need_revision' || current.revision_state === 'in_revision') {
     return 'Returned by an approver for revision before resubmission.'
@@ -871,6 +974,8 @@ const statusDetailTooltip = computed(() => {
   switch (current.status_detail) {
     case 'full_approved':
       return due ? `Fully approved and valid until the next annual renewal on ${due}.` : 'Fully approved and currently valid.'
+    case 'need_update':
+      return current.needs_update_reason || 'This Final BIA requires an update after an organization structure change.'
     case 'due_30':
     case 'due_60':
     case 'due_90':
@@ -881,8 +986,6 @@ const statusDetailTooltip = computed(() => {
       return 'This BIA belongs to a group that is no longer active or was renamed in Master Data.'
     case 'cancelled':
       return 'This BIA assessment was cancelled.'
-    case 'invalid':
-      return 'An organization change ended its unit; a new BIA is made for the new unit.'
     case 'waiting_approval':
       return current.current_step_title
         ? `Waiting for approval sign-off from ${current.current_step_title}.`
@@ -919,6 +1022,7 @@ const DISTINCT_STATUS_DETAILS = new Set([
   'due_30',
   'due_60',
   'due_90',
+  'need_update',
   'expired',
   'cancelled',
   'escalated',
@@ -1009,7 +1113,7 @@ const highestCategoryTooltip = computed(() => {
                 v-if="hasDistinctStatusDetail"
                 :color="detail.status_detail === 'overdue' || detail.status_detail === 'need_revision' || detail.status_detail === 'escalated'
                   ? 'error'
-                  : detail.status_detail === 'due_30' || detail.status_detail === 'in_revision'
+                  : detail.status_detail === 'due_30' || detail.status_detail === 'in_revision' || detail.status_detail === 'need_update'
                     ? 'warning'
                     : 'neutral'"
                 variant="subtle"
@@ -1068,6 +1172,47 @@ const highestCategoryTooltip = computed(() => {
           :label="detail.can_decide ? 'Decide in Approval' : 'Open in Approval'"
         />
         <UButton
+          v-if="detail.can_start_update"
+          size="xs"
+          color="warning"
+          variant="soft"
+          icon="i-lucide-refresh-cw"
+          label="Update BIA"
+          :loading="startingUpdate"
+          :disabled="startingUpdate"
+          @click="startUpdate"
+        />
+        <UButton
+          v-else-if="detail.update_draft"
+          :to="detail.update_draft.status === 'draft' ? biaPath('manage', detail.update_draft.id) : { path: `/bianca/monitoring/${detail.update_draft.id}`, query: origin ? { from: origin } : undefined }"
+          size="xs"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-arrow-up-right"
+          :label="`Update: ${detail.update_draft.ref_no}`"
+        />
+        <UButton
+          v-if="detail.can_manage_need_update && !detail.needs_update"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-flag"
+          label="Mark Need Update"
+          :disabled="savingNeedUpdate"
+          @click="openNeedUpdateModal"
+        />
+        <UButton
+          v-else-if="detail.can_manage_need_update && detail.needs_update"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-check-circle"
+          label="Clear Need Update"
+          :loading="savingNeedUpdate"
+          :disabled="savingNeedUpdate"
+          @click="clearNeedUpdate"
+        />
+        <UButton
           v-if="detail.can_renew"
           size="xs"
           color="primary"
@@ -1086,6 +1231,15 @@ const highestCategoryTooltip = computed(() => {
           variant="subtle"
           icon="i-lucide-arrow-up-right"
           :label="`Renewal: ${detail.open_renewal.ref_no}`"
+        />
+        <UButton
+          v-if="detail.can_cancel"
+          size="xs"
+          color="error"
+          variant="outline"
+          icon="i-lucide-ban"
+          label="Cancel BIA"
+          @click="cancelShareModalOpen = true"
         />
         <UButton
           v-if="detail.can_edit"
@@ -1116,6 +1270,98 @@ const highestCategoryTooltip = computed(() => {
         />
       </div>
     </div>
+
+    <UAlert
+      v-if="detail.shared_link"
+      class="mb-3"
+      :color="detail.shared_link.status === 'active' ? 'success' : detail.shared_link.status === 'pending_approval' ? 'info' : 'warning'"
+      variant="subtle"
+      icon="i-lucide-git-merge"
+      :title="`Cancelled BIA · ${detail.shared_link.status_label}`"
+      :description="[
+        detail.cancel_reason || detail.shared_link.cancel_reason || '',
+        detail.shared_link.target
+          ? `Shared BIA: ${detail.shared_link.target.ref_no || ''} (${detail.shared_link.target.org_group || ''})`
+          : 'Go to Monitoring > Cancelled & Shared to assign a Target Shared BIA or close out.',
+      ].filter(Boolean).join(' · ')"
+    >
+      <template #actions>
+        <UButton
+          v-if="detail.shared_link.status === 'pending_approval'"
+          :to="`/bianca/approval/shared/${detail.shared_link.id}`"
+          color="info"
+          variant="outline"
+          size="xs"
+          label="Open Shared BIA approval"
+        />
+        <UButton
+          v-else-if="detail.shared_link.target"
+          :to="`/bianca/monitoring/${detail.shared_link.target.id}`"
+          color="success"
+          variant="outline"
+          size="xs"
+          label="Open Target Shared BIA"
+        />
+        <UButton
+          v-else
+          to="/bianca/monitoring?tab=cancelled"
+          color="warning"
+          variant="outline"
+          size="xs"
+          label="Cancelled & Shared"
+        />
+      </template>
+    </UAlert>
+
+    <UAlert
+      v-if="detail.covered_groups?.length"
+      class="mb-3"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-git-merge"
+      :title="`Shared BIA: covers ${detail.covered_groups.length} additional ${detail.covered_groups.length === 1 ? 'group' : 'groups'}`"
+      :description="detail.covered_groups.map((g) => `${g.org_group || 'Group'} (${g.source_ref_no || `#${g.source_assessment_id}`})`).join(', ')"
+    />
+
+    <UAlert
+      v-if="detail.status === 'approved' && detail.needs_update"
+      class="mb-3"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-refresh-cw"
+      :title="detail.update_draft
+        ? `BIA update in progress (${detail.update_draft.ref_no})`
+        : 'This Final BIA requires an update (Need Update)'"
+      :description="detail.update_draft
+        ? `This Final BIA remains the Group's active reference until ${detail.update_draft.ref_no} completes approval.${detail.needs_update_reason ? ` Reason: ${detail.needs_update_reason}` : ''}`
+        : (detail.needs_update_reason || 'An organization structure change requires updating the unit and people details on this BIA. The current Final BIA remains active until the update is approved.')"
+    >
+      <template
+        v-if="detail.can_start_update || detail.update_draft"
+        #actions
+      >
+        <UButton
+          v-if="detail.can_start_update"
+          color="warning"
+          variant="solid"
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          label="Update BIA"
+          :loading="startingUpdate"
+          :disabled="startingUpdate"
+          @click="startUpdate"
+        />
+        <UButton
+          v-else-if="detail.update_draft"
+          :to="detail.update_draft.status === 'draft' ? biaPath('manage', detail.update_draft.id) : `/bianca/monitoring/${detail.update_draft.id}`"
+          color="warning"
+          variant="outline"
+          size="xs"
+          icon="i-lucide-arrow-up-right"
+          :label="`Open ${detail.update_draft.ref_no}`"
+        />
+      </template>
+    </UAlert>
 
     <BiancaGapSummary
       v-if="totalGapCount > 0"
@@ -3512,10 +3758,16 @@ const highestCategoryTooltip = computed(() => {
         <BiancaOrganizationPanel
           :status="detail.status"
           :invalid-reason="detail.invalid_reason"
+          :needs-update="detail.needs_update"
+          :needs-update-reason="detail.needs_update_reason"
+          :can-start-update="detail.can_start_update"
+          :starting-update="startingUpdate"
+          :update-draft="detail.update_draft"
           :recorded-group="detail.group"
           :organization-unit="detail.organization_unit"
           :org-changes="detail.org_changes"
           :can-manage-organization="canManageOrganization"
+          @start-update="startUpdate"
         >
           <UCard :ui="DETAIL_CARD_UI">
             <template #header>
@@ -3738,6 +3990,56 @@ const highestCategoryTooltip = computed(() => {
         </div>
       </template>
     </UTabs>
+
+    <UModal
+      v-model:open="needUpdateModalOpen"
+      title="Flag Final BIA as Need Update"
+      description="The Group will see a Need Update notice and can create a revision draft (-R1) while this Final BIA remains active."
+    >
+      <template #body>
+        <UFormField
+          label="Reason"
+          required
+        >
+          <UTextarea
+            v-model="needUpdateReason"
+            :rows="3"
+            :maxlength="1000"
+            placeholder="Describe why this Final BIA needs to be updated (e.g., coordinator change or team restructuring)."
+            class="w-full"
+          />
+        </UFormField>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            label="Cancel"
+            :disabled="savingNeedUpdate"
+            @click="needUpdateModalOpen = false"
+          />
+          <UButton
+            color="warning"
+            label="Mark Need Update"
+            :loading="savingNeedUpdate"
+            :disabled="!needUpdateReason.trim() || savingNeedUpdate"
+            @click="submitMarkNeedUpdate"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <BiancaCancelShareModal
+      v-if="detail"
+      v-model:open="cancelShareModalOpen"
+      mode="cancel"
+      :source-assessment-id="detail.id"
+      :source-ref-no="detail.ref_no"
+      :source-group="detail.group?.name"
+      :source-directorate="detail.group?.directorate"
+      @done="onCancelledOrShared"
+    />
   </AppPage>
 </template>
 

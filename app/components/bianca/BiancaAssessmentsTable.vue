@@ -6,15 +6,18 @@ const props = withDefaults(defineProps<{
   rows: BiaMonitorAssessmentRow[]
   pickedIds: Set<number>
   loading?: boolean
+  canManage?: boolean
   emptyText?: string
 }>(), {
   loading: false,
+  canManage: false,
   emptyText: 'No BIA matches these filters.',
 })
 
 const emit = defineEmits<{
   'pick': [row: BiaMonitorAssessmentRow, value: boolean | 'indeterminate']
   'pick-all': [rows: BiaMonitorAssessmentRow[], value: boolean | 'indeterminate']
+  'cancel': [row: BiaMonitorAssessmentRow]
 }>()
 
 const { header: sortable, isSorted, sorting } = useTableSort([
@@ -51,6 +54,7 @@ const columns = computed<TableColumn<BiaMonitorAssessmentRow>[]>(() => [
   col('approved_at', 'Approved date', DATE, 'approved_at'),
   col('renewal_date', 'Renewal date', DATE, 'renewal_date'),
   col('assessor', 'Assessor', PERSON, 'assessor'),
+  ...(props.canManage ? [{ id: 'actions', header: '' }] : []),
 ])
 
 const allState = computed<boolean | 'indeterminate'>(() => {
@@ -205,6 +209,18 @@ function detailBadgeKey(row: BiaMonitorAssessmentRow) {
       <p class="max-w-56 truncate">
         {{ row.original.assessor || '—' }}
       </p>
+    </template>
+
+    <template #actions-cell="{ row }">
+      <UButton
+        v-if="canManage && row.original.can_cancel && row.original.raw_status !== 'cancelled'"
+        color="error"
+        variant="ghost"
+        size="xs"
+        icon="i-lucide-ban"
+        label="Cancel"
+        @click="emit('cancel', row.original)"
+      />
     </template>
 
     <template #empty>

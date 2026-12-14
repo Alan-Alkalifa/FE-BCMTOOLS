@@ -5,6 +5,10 @@
  * draft with the draft's revision; publishing takes two people.
  */
 import { configErrorText } from '~/composables/useSccaConfigAdmin'
+import type {
+  BiancaEmailTemplateEntry,
+  BiancaEmailTemplatesConfig,
+} from '~/composables/useBiaWorkflow'
 
 export type BcpStandardTextKey = 'kata_pengantar' | 'tujuan' | 'dasar_penyusunan' | 'ruang_lingkup'
   | 'penggunaan' | 'uji_coba' | 'pengkinian' | 'asumsi' | 'budget' | 'cmt' | 'cct' | 'imt' | 'rtf'
@@ -152,6 +156,20 @@ export const bcpConfigApi = {
     $fetch<BcpConfigVersion>(`${BASE}/${code}/publish`, { method: 'POST', body: { revision } }),
   discard: (code: string, revision: number) =>
     $fetch(`${BASE}/${code}`, { method: 'DELETE', body: { revision } }),
+}
+
+export const bcpEmailTemplatesApi = {
+  get: () => $fetch<BiancaEmailTemplatesConfig>('/api/bcp/email-templates'),
+  save: (templates: Record<string, BiancaEmailTemplateEntry>) =>
+    $fetch<BiancaEmailTemplatesConfig>('/api/bcp/email-templates', {
+      method: 'PUT',
+      body: { templates },
+    }),
+  preview: (body: { key: string, subject: string, heading?: string, body: string, fields: string[], show_actions?: boolean }) =>
+    $fetch<{ subject: string, heading: string, has_email_actions: boolean, html: string }>('/api/bcp/email-templates/preview', {
+      method: 'POST',
+      body,
+    }),
 }
 
 function copy<T>(value: T): T {

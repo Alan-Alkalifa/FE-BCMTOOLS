@@ -10,11 +10,34 @@ import type { AppTab } from '~/composables/useTabs'
  * Signed-out pages (sign-in) have no tabs: nothing here changes their navigation.
  */
 const STORE_PREFIX = 'bcm.tabs.'
+const MOVED_BOARD_APPROVAL_PATHS = new Set([
+  '/scca/approval',
+  '/bianca/approval',
+  '/ra/approval',
+  '/ra-branch/approval',
+])
 
 export default defineNuxtPlugin((nuxtApp) => {
   const router = useRouter()
   const tabs = useTabs()
   const { user, menu } = useAuth()
+
+  function cleanStaleTabUrl(url: string): string {
+    try {
+      const resolved = router.resolve(url)
+      if (MOVED_BOARD_APPROVAL_PATHS.has(resolved.path.replace(/\/+$/, '')) && resolved.query.tab === 'board') {
+        const params = new URLSearchParams()
+        for (const [k, v] of Object.entries(resolved.query)) {
+          if (k !== 'tab' && typeof v === 'string') params.set(k, v)
+        }
+        const qs = params.toString()
+        return qs ? `${resolved.path}?${qs}` : resolved.path
+      }
+    } catch {
+      // Ignore malformed stored URLs
+    }
+    return url
+  }
 
   // A navigation with replace turns the current tab into the new page instead of opening one.
   let replacing = false
@@ -41,7 +64,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null') as { list: AppTab[], active: string | null } | null
       if (saved?.list?.length) {
         tabs.state.value = {
-          list: saved.list.slice(0, TAB_LIMIT).map((tab) => ({ ...tab, dirty: false, hiddenAt: null, generation: 0 })),
+          list: saved.list.slice(0, TAB_LIMIT).map((tab) => ({ ...tab, url: cleanStaleTabUrl(tab.url), dirty: false, hiddenAt: null, generation: 0 })),
           active: saved.active,
         }
       }
@@ -120,6 +143,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (current?.key === key) return
     const existing = tabs.byKey(key)
     if (existing) {
+      const cleanedUrl = cleanStaleTabUrl(existing.url)
+      if (cleanedUrl !== existing.url) existing.url = cleanedUrl
       // A menu link to an open page brings back its filters and sort.
       const bare = !Object.keys(to.query).length && !to.hash
       const sameRoute = existing.url.split(/[?#]/)[0] === to.path
