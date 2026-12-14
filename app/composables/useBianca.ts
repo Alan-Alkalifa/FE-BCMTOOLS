@@ -397,7 +397,15 @@ export interface BiancaOrg {
 export interface BiancaOrgPeriod {
   period: string | null
   period_detail: { key: string, label: string, starts_on: string, ends_on: string, window: string | null } | null
-  taken: { id: number, ref_no: string | null, status: BiancaStatus } | null
+  taken: {
+    id: number
+    ref_no: string | null
+    status: BiancaStatus
+    /** Who started it: whom to ask when the user can't delete it. */
+    created_by?: string | null
+    /** The user may delete it (a draft of theirs, its window open). */
+    can_delete?: boolean
+  } | null
   message: string | null
 }
 

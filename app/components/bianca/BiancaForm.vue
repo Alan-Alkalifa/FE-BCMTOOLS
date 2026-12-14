@@ -45,7 +45,21 @@ const { $posthog } = useNuxtApp()
 const { data: lookups } = useBiancaLookups(() => props.assessment?.id)
 
 provide('bianca-guides', computed(() => lookups.value?.guides))
-const editable = computed(() => !props.assessment || props.assessment.can_edit)
+/** The user may change this BIA (a new one, or a draft of theirs). */
+const canEdit = computed(() => !props.assessment || props.assessment.can_edit)
+/**
+ * One BIA a Group a period (MoM 8 Dec): the BIA the picked Group already has, said before anything
+ * is typed (the API refuses the save, the upload and the submit too).
+ */
+const periodTaken = ref<BiancaOrgPeriod | null>(null)
+/**
+ * A new BIA of someone who can't pick another Group, whose Group already has one this period: the
+ * form (and Upload Excel) stays locked until that BIA is deleted (MoM 14 Dec).
+ */
+const periodLocked = computed(() =>
+  !props.assessment && lookups.value?.can_pick_group === false && !!periodTaken.value?.taken,
+)
+const editable = computed(() => canEdit.value && !periodLocked.value)
 const saved = ref<BiancaAssessment | null>(props.assessment ?? null)
 const saving = ref(false)
 const submitting = ref(false)
@@ -474,16 +488,14 @@ function onOrgPicked(picked: BiancaOrg) {
  * only when the Group has none there. The API applies the same rule when it saves.
  */
 const masterDescription = ref<string | null>(null)
-/**
- * One BIA a Group a period (MoM 8 Dec): the BIA the picked Group already has, said before anything
- * is typed (the API refuses the save, the upload and the submit too).
- */
-const periodTaken = ref<BiancaOrgPeriod | null>(null)
 let periodLookup = 0
-watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group, saved.value?.id, saved.value?.status] as const, async ([directorate, subDirectorate, group, id, status]) => {
+async function lookUpPeriod() {
   const request = ++periodLookup
+  const { directorate, sub_directorate: subDirectorate, org_group: group } = org.value
+  const id = saved.value?.id
   let found: BiancaOrgPeriod | null = null
-  if (editable.value && (!id || status === 'draft') && directorate && subDirectorate && group) {
+  // `canEdit`, not `editable`: the lock this sets must not stop the next look-up.
+  if (canEdit.value && (!id || saved.value?.status === 'draft') && directorate && subDirectorate && group) {
     try {
       found = await biancaApi.orgPeriod({ directorate, sub_directorate: subDirectorate, org_group: group }, id)
     } catch {
@@ -491,7 +503,55 @@ watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_gro
     }
   }
   if (request === periodLookup) periodTaken.value = found?.taken ? found : null
-}, { immediate: true })
+}
+watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group, saved.value?.id, saved.value?.status] as const, lookUpPeriod, { immediate: true })
+/** What the one-BIA-a-period alert says: the API's reason, and what this user can do about it. */
+const periodNote = computed(() => {
+  const found = periodTaken.value
+  if (!found?.taken) return undefined
+  const parts = [found.message ?? '']
+  if (found.taken.status === 'draft' && !found.taken.can_delete) {
+    parts.push(`Only ${found.taken.created_by ?? 'its owner'} or its BCM Coordinators can continue or delete it.`)
+  }
+  if (periodLocked.value) {
+    parts.push(found.taken.status === 'draft' && found.taken.can_delete
+      ? 'The form opens once that draft is deleted.'
+      : 'The form stays locked until then.')
+  }
+  return parts.filter(Boolean).join(' ')
+})
+const periodActions = computed(() => {
+  const taken = periodTaken.value?.taken
+  if (!taken) return []
+  const name = taken.ref_no ?? 'that BIA'
+  return [
+    { label: `Open ${name}`, color: 'warning' as const, variant: 'outline' as const, to: biancaPath(taken.id) },
+    ...(taken.status === 'draft' && taken.can_delete
+      ? [{ label: `Delete ${name}`, color: 'error' as const, variant: 'solid' as const, icon: 'i-lucide-trash-2', loading: deletingTaken.value, onClick: deleteTaken }]
+      : []),
+  ]
+})
+const deletingTaken = ref(false)
+async function deleteTaken() {
+  const taken = periodTaken.value?.taken
+  if (!taken || deletingTaken.value) return
+  if (!await confirm({
+    title: `Delete ${taken.ref_no ?? 'that draft'}?`,
+    description: 'This draft is deleted for good. Then you can start the new BIA here.',
+    confirmLabel: 'Delete',
+    destructive: true,
+  })) return
+  deletingTaken.value = true
+  try {
+    await biancaApi.remove(taken.id)
+    toast.add({ title: `${taken.ref_no ?? 'Draft'} deleted`, color: 'success', icon: 'i-lucide-circle-check' })
+    await lookUpPeriod()
+  } catch (error) {
+    toast.add({ title: formError(error), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    deletingTaken.value = false
+  }
+}
 let descriptionLookup = 0
 watch(() => [org.value.directorate, org.value.sub_directorate, org.value.org_group] as const, async (path) => {
   const request = ++descriptionLookup
@@ -1499,10 +1559,10 @@ const people = [
       v-if="periodTaken?.taken"
       color="warning"
       variant="subtle"
-      icon="i-lucide-calendar-x"
+      :icon="periodLocked ? 'i-lucide-lock' : 'i-lucide-calendar-x'"
       :title="`One BIA a Group for ${periodTaken.period_detail?.window ?? periodTaken.period}`"
-      :description="periodTaken.message ?? undefined"
-      :actions="[{ label: `Open ${periodTaken.taken.ref_no ?? 'that BIA'}`, color: 'warning', variant: 'outline', to: biancaPath(periodTaken.taken.id) }]"
+      :description="periodNote"
+      :actions="periodActions"
     />
     <UAlert
       v-if="saved?.renewal_of"
