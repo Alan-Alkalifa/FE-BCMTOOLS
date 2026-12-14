@@ -25,11 +25,11 @@ export function bcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
     ],
     conditions: [
       {
-        code: 'k1_main_site', title: 'Kondisi 1: Ruang kerja utama tidak dapat diakses', intro: '- Gedung tidak bisa dimasuki', columns: [], show_pandemic_levels: false, priority_option: null, priority_unit: false,
+        code: 'k1_main_site', title: 'Kondisi 1: Ruang kerja utama tidak dapat diakses', ui_title: 'Condition 1: Main workplace cannot be accessed', intro: '- Gedung tidak bisa dimasuki', columns: [], show_pandemic_levels: false, priority_option: null, priority_unit: false,
         rows: [{ id: 101, scenario_code: 'k1_alternate_site', scenario_name: 'Menggunakan lokasi kerja alternatif', procedure_code: 'relocate', procedure: '- Pindah ke ruang kerja alternatif', form: '', pic: 'Ketua RTF', functions: 'all' }],
       },
       {
-        code: 'k2_system_network', title: 'Kondisi 2: Gangguan Sistem dan Jaringan', intro: '', show_pandemic_levels: false, priority_option: null, priority_unit: false,
+        code: 'k2_system_network', title: 'Kondisi 2: Gangguan Sistem dan Jaringan', ui_title: 'Condition 2: System and network disruption at the unit', intro: '', show_pandemic_levels: false, priority_option: null, priority_unit: false,
         columns: [{ code: 'core_banking', label: 'Core System (A)', example: 'SIBS-ETP', active: true, required_for: 'critical' }, { code: 'other_system', label: 'Other System (B)', example: 'RTGS', active: true, required_for: 'critical' }],
         rows: [{ id: 102, scenario_code: 'k2_local', scenario_name: 'Skenario lainnya', procedure_code: 'local', procedure: '- Workaround per sistem', form: '', pic: 'Ketua RTF', functions: 'all' }],
       },
@@ -37,9 +37,9 @@ export function bcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
     pandemic_levels: [],
     permissions: { can_edit: true, can_view: true },
     steps: [
-      { code: 'rtf_lead', group: 'prepared', title: 'Disiapkan oleh: Ketua RTF', signer_mode: 'plan_role', required: true, name: null, position: null, pickable: false, from_teams: true, bcm_role: null, min_level: null, user: { id: 41, display_name: 'Rudi RTF', email: 'rudi@example.com', job_title: 'Trade Ops Head' } },
-      { code: 'bcm_head', group: 'reviewed', title: 'Kaji ulang: Business Continuity Management Head', signer_mode: 'fixed', required: true, name: 'Bernard Budidharma', position: 'Business Continuity Management Head', pickable: false, from_teams: false, bcm_role: null, min_level: null, user: null },
-      { code: 'head_of', group: 'approval', title: 'Approval by: Head of terkait', signer_mode: 'chosen', required: true, name: null, position: null, pickable: true, from_teams: false, bcm_role: null, min_level: null, user: { id: 42, display_name: 'Hana Head', email: 'hana@example.com', job_title: 'Operations Director' } },
+      { code: 'rtf_lead', group: 'prepared', title: 'Disiapkan oleh: Ketua RTF', ui_title: 'Prepared by RTF Lead', signer_mode: 'plan_role', required: true, name: null, position: null, pickable: false, from_teams: true, bcm_role: null, min_level: null, user: { id: 41, display_name: 'Rudi RTF', email: 'rudi@example.com', job_title: 'Trade Ops Head' } },
+      { code: 'bcm_head', group: 'reviewed', title: 'Kaji ulang: Business Continuity Management Head', ui_title: 'Reviewed by Business Continuity Management Head', signer_mode: 'fixed', required: true, name: 'Bernard Budidharma', position: 'Business Continuity Management Head', pickable: false, from_teams: false, bcm_role: null, min_level: null, user: null },
+      { code: 'head_of', group: 'approval', title: 'Approval by: Head of terkait', ui_title: 'Approved by the related Head', signer_mode: 'chosen', required: true, name: null, position: null, pickable: true, from_teams: false, bcm_role: null, min_level: null, user: { id: 42, display_name: 'Hana Head', email: 'hana@example.com', job_title: 'Operations Director' } },
     ],
     missing: { summary: [], k1_main_site: [], k2_system_network: [], locations: [], recovery: [], teams: [], staff: [], contacts: [], readiness: [], document: [] },
     locations: {
@@ -55,8 +55,8 @@ export function bcpPlan(extra: Partial<BcpPlan> = {}): BcpPlan {
     history: [{ id: 601, version_label: '1.0', date: '2026-11-28', changed_sections: 'Dokumen baru', revised_by: 'Test User' }],
     needs_fill: false,
     crisis_roles: {
-      imt: [{ code: 'lead', label: 'Ketua', min_level: 'D2', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D2/D3', required: true, min_count: 1 }, { code: 'member', label: 'Anggota', min_level: null, required: false, min_count: 0 }],
-      rtf: [{ code: 'lead', label: 'Ketua', min_level: 'D3', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', min_level: 'D3/D4', required: true, min_count: 1 }, { code: 'member', label: 'Anggota', min_level: null, required: false, min_count: 0 }],
+      imt: [{ code: 'lead', label: 'Ketua', ui_label: 'Lead', min_level: 'D2', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', ui_label: 'Alternate lead', min_level: 'D2/D3', required: true, min_count: 1 }, { code: 'member', label: 'Anggota', ui_label: 'Member', min_level: null, required: false, min_count: 0 }],
+      rtf: [{ code: 'lead', label: 'Ketua', ui_label: 'Lead', min_level: 'D3', required: true, min_count: 1 }, { code: 'alternate', label: 'Ketua Alternatif', ui_label: 'Alternate lead', min_level: 'D3/D4', required: true, min_count: 1 }, { code: 'member', label: 'Anggota', ui_label: 'Member', min_level: null, required: false, min_count: 0 }],
     },
     cmt: { members: [{ code: 'vice_otaa', title: 'Vice Chairman (OTAA)', name: 'Rico Usthavia Frans' }], secretary: { code: 'cmt_secretary', title: 'Head of OTAA Risk Control Unit', name: 'Daniel Liunando' } },
     images: {},
@@ -113,7 +113,7 @@ export const SYNC_PREVIEW: BcpSyncPreview = {
 export const MOVE_PREVIEW: BcpMovePreview = {
   from: 'V1', to: 'V2', to_id: 2,
   conditions_added: ['Additional 1'], conditions_hidden: [], conditions_returning: [], columns_added: [],
-  new_standard_procedures: [{ condition: 'Kondisi 1: Ruang kerja utama tidak dapat diakses', count: 1 }],
+  new_standard_procedures: [{ condition: 'Condition 1: Main workplace cannot be accessed', count: 1 }],
   signers_dropped: [], signers_blocked: [], rows_affected: [],
 }
 

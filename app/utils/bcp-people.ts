@@ -44,12 +44,13 @@ export function bcpLevelsMeeting(minimum: string | null | undefined): string[] |
 
 /** What to tell the coordinator about a person's level for a role with a minimum: a warning,
  * not a block, since HR may not have recorded the level yet. */
-export function bcpLevelWarning(person: { name: string, picked: boolean, level: string | null | undefined }, role: { label: string, min_level: string | null }) {
+export function bcpLevelWarning(person: { name: string, picked: boolean, level: string | null | undefined }, role: { label: string, ui_label?: string, min_level: string | null }) {
   const meeting = bcpLevelsMeeting(role.min_level)
+  const name = bcpRoleLabel(role)
   if (!meeting || !person.name.trim()) return undefined
-  if (!person.picked) return `Typed name: check they are ${role.min_level} or above for ${role.label}.`
+  if (!person.picked) return `Typed name: check they are ${role.min_level} or above for ${name}.`
   if (!person.level) return `No level recorded for ${person.name}: check they are ${role.min_level} or above.`
-  if (!meeting.includes(person.level)) return `${person.name} is ${person.level}; ${role.label} should be ${role.min_level} or above.`
+  if (!meeting.includes(person.level)) return `${person.name} is ${person.level}; ${name} should be ${role.min_level} or above.`
   return undefined
 }
 

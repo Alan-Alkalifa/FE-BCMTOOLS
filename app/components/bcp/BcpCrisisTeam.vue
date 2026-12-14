@@ -33,7 +33,7 @@ const slots = computed(() => slotRoles.value.flatMap((role) => {
 }))
 const inSlot = computed(() => new Set(slots.value.flatMap((slot) => (slot.row ? [toRaw(slot.row)] : []))))
 const isMember = (row: BcpPersonRow) => !inSlot.value.has(toRaw(row))
-const memberRoles = computed(() => props.roles.filter((role) => role.code !== LEAD).map((role) => ({ code: role.code, label: role.label })))
+const memberRoles = computed(() => props.roles.filter((role) => role.code !== LEAD).map((role) => ({ code: role.code, label: bcpRoleLabel(role) })))
 const memberRole = computed(() => props.roles.filter((role) => role.code !== LEAD).at(-1)?.code ?? null)
 
 // A person put in a slot goes before the roles listed after theirs, so the appendix lists the
@@ -90,7 +90,7 @@ function type(role: BcpPlanCrisisRole, row: BcpPersonRow | null, text: string) {
 function selected(row: BcpPersonRow | null): PickedUser | null {
   return row?.user_id ? { id: row.user_id, display_name: row.name, email: null, job_title: row.position, department: null } : null
 }
-const slotName = (role: BcpPlanCrisisRole, index: number) => (slotCount(role) > 1 ? `${role.label} ${index + 1}` : role.label)
+const slotName = (role: BcpPlanCrisisRole, index: number) => (slotCount(role) > 1 ? `${bcpRoleLabel(role)} ${index + 1}` : bcpRoleLabel(role))
 // Only the first empty slot of a role takes the role's key, so the link has one place to go.
 function slotId(slot: { role: BcpPlanCrisisRole, index: number, row: BcpPersonRow | null }) {
   if (slot.row) return undefined

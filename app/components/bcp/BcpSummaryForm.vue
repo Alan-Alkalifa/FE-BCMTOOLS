@@ -53,7 +53,7 @@ function signerIssue(step: BcpStep) {
   const found = missingText(`signer.${step.code}`)
   if (!found) return undefined
   if (step.pickable && signers.value[step.code] !== (signersOf(props.plan)[step.code] ?? null)) return undefined
-  const prefix = `${step.title}: `
+  const prefix = `${bcpTitle(step)}: `
   return found.startsWith(prefix) ? bcpInlineText(found.slice(prefix.length)) : 'Choose the signer.'
 }
 async function submit() {
@@ -322,7 +322,7 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                 {{ index + 1 }}
               </td>
               <td class="px-3 py-2 align-top">
-                {{ row.title }}
+                {{ bcpStepTitle(plan.steps, row.code, row.title) }}
                 <UBadge
                   v-if="row.status"
                   class="ms-1"
@@ -378,7 +378,7 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                 {{ index + 1 }}
               </td>
               <td class="px-3 py-2 align-top">
-                {{ step.title }}
+                {{ bcpTitle(step) }}
                 <span
                   v-if="!step.required"
                   class="text-xs text-muted"
@@ -396,7 +396,7 @@ async function removeFunction(fn: BcpPlan['functions'][number]) {
                       permission="bcp.access"
                       :selected="people[step.code]"
                       :disabled="!plan.permissions.can_edit"
-                      :aria-label="`Signer of ${step.title}`"
+                      :aria-label="`Signer of ${bcpTitle(step)}`"
                       @pick="(user) => (people[step.code] = user)"
                     />
                   </UFormField>

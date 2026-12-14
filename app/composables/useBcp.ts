@@ -93,6 +93,8 @@ export interface BcpWorkaroundRow {
 export interface BcpCondition {
   code: string
   title: string
+  /** The screens' English name of the template's title (D102). */
+  ui_title?: string
   intro: string
   columns: { code: string, label: string, example: string, active: boolean, required_for: 'critical' | 'rto_over_mtd' | 'none' }[]
   show_pandemic_levels: boolean
@@ -107,6 +109,8 @@ export interface BcpStep {
   code: string
   group: string
   title: string
+  /** The screens' English name of the template's title (D102). */
+  ui_title?: string
   signer_mode: 'plan_role' | 'fixed' | 'chosen'
   required: boolean
   /** A fixed step's signer, as the configuration prints it. */
@@ -348,7 +352,7 @@ export interface BcpContactRow { id?: number, kind?: 'internal' | 'external' | '
 export interface BcpReadinessRow { id?: number, kind?: 'need' | 'checklist', category: string | null, item: string, note: string, quantity: string, source: 'config' | 'bia' | 'manual' }
 export interface BcpHistoryRow { id?: number, version_label: string, date: string, changed_sections: string, revised_by: string }
 export interface BcpChangeRow { before: string, after: string, rationale: string }
-export interface BcpPlanCrisisRole { code: string, label: string, min_level: string | null, required: boolean, min_count: number }
+export interface BcpPlanCrisisRole { code: string, label: string, ui_label?: string, min_level: string | null, required: boolean, min_count: number }
 export type BcpImagePurpose = 'alt_site_map' | 'main_site_map' | 'alt_layout' | 'assembly_main' | 'assembly_alt' | 'workaround_flow'
 export type BcpTemplateSection = 'locations' | 'recovery' | 'teams' | 'staff' | 'contacts' | 'readiness' | 'document'
 

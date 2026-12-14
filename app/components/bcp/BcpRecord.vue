@@ -39,7 +39,6 @@ const formKey = ref(0)
 provide(bcpDirtyKey, dirty)
 provide(bcpSavingKey, saving)
 
-const shortTitle = (title: string) => title.split(':')[0]?.trim() || title
 /** The number of things a tab misses before Submit, or review comments count in Approval / revision. */
 function tabBadge(code: string) {
   const missingCount = plan.value?.status === 'draft' ? plan.value.missing[code]?.length ?? 0 : 0
@@ -81,7 +80,7 @@ const tabs = computed(() => [
   { label: 'Summary BIA', value: 'summary', icon: 'i-lucide-file-text', slot: 'summary', badge: tabBadge('summary') },
   ...TEMPLATE_BEFORE.map(templateTab),
   ...(plan.value?.conditions ?? []).map((condition) => ({
-    label: shortTitle(condition.title),
+    label: bcpShortTitle(condition),
     value: condition.code,
     icon: 'i-lucide-route',
     slot: 'condition',
@@ -96,9 +95,9 @@ const tab = computed(() => {
 })
 const conditionIndex = computed(() => (plan.value?.conditions ?? []).findIndex((c) => c.code === tab.value))
 const condition = computed(() => plan.value?.conditions[conditionIndex.value] ?? null)
-// "Kondisi 2: …" is condition 2 even when an earlier condition is inactive.
+// "Condition 2: …" is condition 2 even when an earlier condition is inactive.
 const conditionLabel = computed(() => {
-  const number = condition.value ? /\d+/.exec(shortTitle(condition.value.title))?.[0] : undefined
+  const number = condition.value ? /\d+/.exec(bcpShortTitle(condition.value))?.[0] : undefined
   return `condition ${number ?? conditionIndex.value + 1}`
 })
 const saveLabel = computed(() => SAVE_LABELS[tab.value] ?? `Save ${conditionLabel.value}`)
@@ -165,11 +164,11 @@ const missingItems = computed(() => {
   if (!value) return []
   const labels: Record<string, string> = { summary: 'Summary BIA' }
   for (const item of [...TEMPLATE_BEFORE, ...TEMPLATE_AFTER]) labels[item.value] = item.label
-  for (const item of value.conditions) labels[item.code] = shortTitle(item.title)
+  for (const item of value.conditions) labels[item.code] = bcpShortTitle(item)
   return Object.entries(value.missing).flatMap(([code, items]) => items.map((item) => `${labels[code] ?? code}: ${item}`))
 })
 const stepTitle = (code: string | null) =>
-  plan.value?.signoffs.find((row) => row.code === code)?.title ?? plan.value?.steps.find((row) => row.code === code)?.title ?? 'the next step'
+  bcpStepTitle(plan.value?.steps ?? [], code, plan.value?.signoffs.find((row) => row.code === code)?.title ?? 'the next step')
 // The first thing still missing, in the order of the tabs, so Submit can take the coordinator
 // there instead of only listing it (the tab badges and lists show the rest).
 const firstMissing = computed(() => {
@@ -785,7 +784,7 @@ const statusMessage = computed(() => {
             <BcpTabComments
               :plan="displayPlan"
               :tab="condition.code"
-              :tab-label="shortTitle(condition.title)"
+              :tab-label="bcpShortTitle(condition)"
               :readonly="section !== 'approval'"
               @commented="onComments"
             />

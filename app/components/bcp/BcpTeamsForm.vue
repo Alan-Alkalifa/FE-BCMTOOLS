@@ -59,7 +59,8 @@ function personIssue(row: BcpPersonRow, column: BcpPersonColumn) {
 }
 function slotIssue(team: 'imt' | 'rtf', role: string) {
   if (!issues.value.has(`teams.${team}.${role}`)) return undefined
-  const label = props.plan.crisis_roles[team].find((r) => r.code === role)?.label ?? role
+  const found = props.plan.crisis_roles[team].find((r) => r.code === role)
+  const label = found ? bcpRoleLabel(found) : role
   return `Pick the ${label}.`
 }
 function escalationIssue(who: 'director' | 'cct_head') {

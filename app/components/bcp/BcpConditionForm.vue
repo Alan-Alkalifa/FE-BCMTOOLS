@@ -142,7 +142,7 @@ async function submit() {
     <UCard>
       <template #header>
         <h2 class="font-semibold text-highlighted">
-          {{ condition.title }}
+          {{ bcpTitle(condition) }}
         </h2>
       </template>
       <BcpText
@@ -225,7 +225,7 @@ async function submit() {
       <div class="overflow-x-auto">
         <table class="w-full min-w-[56rem] text-sm">
           <caption class="sr-only">
-            Procedures of {{ condition.title }}
+            Procedures of {{ bcpTitle(condition) }}
           </caption>
           <thead class="bg-muted text-left text-xs uppercase text-muted">
             <tr>
@@ -341,7 +341,7 @@ async function submit() {
       >
         <table class="w-full min-w-[56rem] text-sm">
           <caption class="sr-only">
-            Extra fields of {{ condition.title }}
+            Extra fields of {{ bcpTitle(condition) }}
           </caption>
           <thead class="bg-muted text-left text-xs uppercase text-muted">
             <tr>

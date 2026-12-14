@@ -19,7 +19,7 @@ const MODES = [
   { label: 'From the BCP', value: 'plan_role' }, { label: 'Fixed person', value: 'fixed' },
   { label: 'Chosen on the BCP', value: 'chosen' },
 ]
-const ROLES = [{ label: 'Ketua RTF', value: 'rtf_lead' }, { label: 'Ketua IMT', value: 'imt_lead' }]
+const ROLES = [{ label: 'RTF Lead', value: 'rtf_lead' }, { label: 'IMT Lead', value: 'imt_lead' }]
 const BCM_ROLES = [{ label: 'Any user', value: 'all' }, ...bcmRoleTabs]
 
 // The fixed signers' labels: the version's profiles, then whoever was picked since.

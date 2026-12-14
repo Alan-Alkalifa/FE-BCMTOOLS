@@ -7,10 +7,10 @@ const props = defineProps<{ plan: BcpPlan }>()
 function section(code: string | undefined) {
   if (!code || code === 'summary') return 'Summary BIA'
   const condition = props.plan.conditions.find((item) => item.code === code)
-  return condition ? condition.title.split(':')[0]?.trim() || condition.title : code
+  return condition ? bcpShortTitle(condition) : code
 }
 function step(code: string | undefined) {
-  return props.plan.signoffs.find((item) => item.code === code)?.title ?? code ?? ''
+  return bcpStepTitle(props.plan.steps, code, props.plan.signoffs.find((item) => item.code === code)?.title ?? code ?? '')
 }
 /** Reminders, escalations and review notices (BCP Monitoring and the automatic run). */
 function notice(event: BcpEventRow) {
