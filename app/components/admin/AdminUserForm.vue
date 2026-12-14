@@ -215,7 +215,12 @@ async function save() {
               :help="'help' in field ? field.help : undefined"
               :error="errors[field.key]"
             >
+              <AdminBuildingPicker
+                v-if="field.key === 'office_location'"
+                v-model="form.office_location"
+              />
               <UInput
+                v-else
                 v-model="form[field.key]"
                 class="w-full"
               />
