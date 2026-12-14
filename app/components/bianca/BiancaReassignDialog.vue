@@ -1,26 +1,30 @@
 <script setup lang="ts">
-import type { BiancaBoardResult, BiancaBoardRow } from '~/composables/useBiancaApproval'
+import type { BiancaBoardActionResult, BiancaBoardRow } from '~/composables/useBiancaApproval'
 
 /** Board / Administrator: assign or reassign a pending approval step to another user, with a reason. */
 const props = defineProps<{ row: BiancaBoardRow }>()
-const emit = defineEmits<{ close: [result?: BiancaBoardResult] }>()
+const emit = defineEmits<{ close: [result?: BiancaBoardActionResult] }>()
 
 const toast = useToast()
 const { hasRole } = useAuth()
 const isAdmin = computed(() => hasRole('administrator'))
 const stepItems = computed(() => {
   const steps = props.row.steps ?? []
-  const currentIdx = props.row.step ? steps.findIndex((step) => step.role === props.row.step) : -1
+  const byCurrent = steps.findIndex((step) => step.current)
+  const currentIdx = byCurrent >= 0
+    ? byCurrent
+    : (props.row.step ? steps.findIndex((step) => step.role === props.row.step) : -1)
   return steps
     .filter((step, idx) => step.status !== 'approved' && (currentIdx < 0 || idx >= currentIdx))
     .map((step) => ({
-      value: step.role,
+      value: step.key ?? step.role,
       label: `${step.title} (${step.current ? 'Current' : step.name ? step.name : 'Unassigned'})`,
     }))
 })
-const selectedRole = ref<string>(props.row.step ?? stepItems.value[0]?.value ?? '')
+const currentStepItem = computed(() => (props.row.steps ?? []).find((step) => step.current))
+const selectedRole = ref<string>(currentStepItem.value?.key ?? currentStepItem.value?.role ?? props.row.step ?? stepItems.value[0]?.value ?? '')
 const selectedStepInfo = computed(() =>
-  (props.row.steps ?? []).find((step) => step.role === selectedRole.value) ?? null,
+  (props.row.steps ?? []).find((step) => (step.key ?? step.role) === selectedRole.value) ?? null,
 )
 const userId = ref<number | null>(null)
 watch(selectedRole, () => {
@@ -39,7 +43,7 @@ async function save() {
   busy.value = true
   try {
     const roleArg = isAdmin.value && stepItems.value.length && selectedRole.value ? selectedRole.value : undefined
-    const result = await biancaBoardApi.reassign(props.row.id, userId.value!, reason.value.trim(), roleArg)
+    const result = await biancaBoardApi.reassign(props.row.id, userId.value!, reason.value.trim(), roleArg, props.row.kind)
     toast.add({
       title: 'Step assigned / reassigned',
       description: result.email_sent ? 'The new approver has been emailed.' : 'The email could not be sent; please let the new approver know.',

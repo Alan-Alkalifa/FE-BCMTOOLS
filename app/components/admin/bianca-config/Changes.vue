@@ -35,6 +35,7 @@ const parts: Record<string, [section: string, label: string]> = {
   office_location_labels: ['Office location types', 'Location label'],
   guides: ['Guides and statements', 'Guide and statement text'],
   signoff_steps: ['Approval template', 'Sign-off steps'],
+  shared_bia_approval: ['Approval template', 'Cancelled & Shared BIA approval'],
   window_reasons: ['Assessment windows', 'Reason availability'],
   windows: ['Assessment windows', 'Assessment windows'],
 }
@@ -64,6 +65,9 @@ const fieldLabels: Record<string, string> = {
   'description': 'Description',
   'use_it': 'MTD IT', 'use_non_it': 'MTD Non IT',
   'bcm_role': 'Operational BCM role',
+  'require_approval': 'Require approval',
+  'origin_steps': 'Origin BIA approval steps',
+  'target_steps': 'Target BIA approval steps',
 }
 const guideLabels: Record<string, string> = {
   suggested_mtd: 'Suggested MTD', expected_mtd: 'Expected MTD', regulatory: 'Regulatory impact',

@@ -140,20 +140,25 @@ const allColumns: TableColumn<BiancaBoardRow>[] = [
   ...boardColumns.slice(6),
 ]
 
-const picked = ref<Set<number>>(new Set())
+function rowKey(row: BiancaBoardRow) {
+  return `${row.kind === 'shared' ? 'shared' : 'bia'}:${row.id}`
+}
+
+const picked = ref<Set<string>>(new Set())
 watch(boardRows, () => (picked.value = new Set()))
-const pickedRows = computed(() => boardRows.value.filter((row) => picked.value.has(row.id)))
+const pickedRows = computed(() => boardRows.value.filter((row) => picked.value.has(rowKey(row))))
 const allPicked = computed<boolean | 'indeterminate'>({
   get: () => {
     if (!boardRows.value.length || !pickedRows.value.length) return false
     return pickedRows.value.length === boardRows.value.length ? true : 'indeterminate'
   },
-  set: (value) => (picked.value = new Set(value ? boardRows.value.map((row) => row.id) : [])),
+  set: (value) => (picked.value = new Set(value ? boardRows.value.map(rowKey) : [])),
 })
 function pick(row: BiancaBoardRow, value: boolean | 'indeterminate') {
   const next = new Set(picked.value)
-  if (value === true) next.add(row.id)
-  else next.delete(row.id)
+  const key = rowKey(row)
+  if (value === true) next.add(key)
+  else next.delete(key)
   picked.value = next
 }
 
@@ -174,7 +179,9 @@ async function nudgeMany() {
   if (!ok) return
   nudgingBulk.value = true
   try {
-    const result = await biancaBoardApi.nudgeMany(rows.map((row) => row.id))
+    const assessmentIds = rows.filter((row) => row.kind !== 'shared').map((row) => row.id)
+    const sharedLinkIds = rows.filter((row) => row.kind === 'shared').map((row) => row.id)
+    const result = await biancaBoardApi.nudgeMany(assessmentIds, sharedLinkIds)
     const sent = result.sent.length
     const skipped = result.skipped.length
     const failed = result.failed.length
@@ -204,7 +211,7 @@ async function nudge(row: BiancaBoardRow) {
   })
   if (!ok) return
   try {
-    const result = await biancaBoardApi.nudge(row.id)
+    const result = await biancaBoardApi.nudge(row.id, row.kind)
     toast.add(result.email_sent
       ? { title: 'Reminder sent', color: 'success', icon: 'i-lucide-mail-check' }
       : { title: 'The reminder email could not be sent', description: 'See Audit log > Email outbox.', color: 'warning', icon: 'i-lucide-mail-x' })
@@ -226,7 +233,7 @@ async function onBehalf(row: BiancaBoardRow) {
 function boardActions(row: BiancaBoardRow): DropdownMenuItem[] {
   const actAllowed = row.can_act
   return [
-    { label: 'Open', icon: 'i-lucide-folder-open', to: biancaApprovalPath(row.id) },
+    { label: 'Open', icon: 'i-lucide-folder-open', to: biancaApprovalPath(row.id, row.kind) },
     { label: 'Send a reminder now', icon: 'i-lucide-bell-ring', onSelect: () => nudge(row) },
     { label: isAdmin.value ? 'Assign / Reassign approver' : 'Reassign the step', icon: 'i-lucide-user-round-cog', disabled: !actAllowed, onSelect: () => reassign(row) },
     { label: 'Approve on behalf', icon: 'i-lucide-badge-check', disabled: !actAllowed, onSelect: () => onBehalf(row) },

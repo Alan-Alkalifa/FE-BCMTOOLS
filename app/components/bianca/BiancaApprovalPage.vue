@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BiancaStatus } from '~/utils/bianca'
 import type { TableColumn } from '@nuxt/ui'
 import type { BiancaHistoryAction, BiancaHistoryRow, BiancaWaiting } from '~/composables/useBiancaApproval'
 
@@ -49,16 +50,18 @@ const waitingColumns: TableColumn<BiancaWaiting>[] = [
   { accessorKey: 'submitted_by', header: 'Submitted by' },
   { accessorKey: 'working_days_waiting', header: 'Waiting' },
 ]
-const comingColumns: TableColumn<BiancaWaiting>[] = [
-  { id: 'bia', header: 'BIA' },
-  { accessorKey: 'step', header: 'Now at' },
-  { accessorKey: 'signer', header: 'With' },
-  { accessorKey: 'my_step', header: 'My step' },
-  { accessorKey: 'working_days_waiting', header: 'Waiting' },
-]
 
-function openReview(_event: Event, row: { original: { id: number } }) {
-  navigateTo(biancaApprovalPath(row.original.id))
+function openReview(_event: Event, row: { original: { id: number, kind?: 'bia' | 'shared' } }) {
+  navigateTo(biancaApprovalPath(row.original.id, row.original.kind))
+}
+
+function sharedStatusBadge(status: string): { label: string, color: 'success' | 'error' | 'info' | 'neutral' } {
+  if (status === 'active') return { label: 'Shared', color: 'success' }
+  if (status === 'rejected') return { label: 'Returned', color: 'error' }
+  if (status === 'pending_approval') return { label: 'In approval', color: 'info' }
+  if (status === 'closed_only') return { label: 'Closed only', color: 'neutral' }
+  if (status === 'unlinked') return { label: 'Unlinked', color: 'neutral' }
+  return { label: status, color: 'neutral' }
 }
 
 // --- my history -----------------------------------------------------------------------------
@@ -163,15 +166,30 @@ const tabs = computed(() => [
               :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
             >
               <template #bia-cell="{ row }">
-                <NuxtLink
-                  :to="biancaApprovalPath(row.original.id)"
-                  class="font-medium text-primary hover:underline"
-                >
-                  {{ row.original.org_group ?? 'BIA' }}
-                </NuxtLink>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <NuxtLink
+                    :to="biancaApprovalPath(row.original.id, row.original.kind)"
+                    class="font-medium text-primary hover:underline"
+                  >
+                    {{ row.original.org_group ?? 'BIA' }}
+                  </NuxtLink>
+                  <UBadge
+                    v-if="row.original.kind === 'shared'"
+                    color="info"
+                    variant="soft"
+                    size="xs"
+                  >
+                    Shared BIA
+                  </UBadge>
+                </div>
                 <p class="text-xs text-muted">
                   <span class="font-mono">{{ row.original.ref_no ?? `#${row.original.id}` }}</span>
-                  · {{ row.original.functions }} {{ row.original.functions === 1 ? 'function' : 'functions' }}
+                  <template v-if="row.original.kind === 'shared' && row.original.target_ref_no">
+                    · → {{ row.original.target_ref_no }}
+                  </template>
+                  <template v-else>
+                    · {{ row.original.functions }} {{ row.original.functions === 1 ? 'function' : 'functions' }}
+                  </template>
                 </p>
               </template>
               <template #highest_category-cell="{ row }">
@@ -216,54 +234,72 @@ const tabs = computed(() => [
 
           <UCard :ui="{ body: 'p-0 sm:p-0' }">
             <template #header>
-              <h2 class="text-lg font-semibold">
+              <h2 class="font-semibold text-highlighted">
                 Coming up
               </h2>
               <p class="text-sm text-muted">
-                BIAs in approval where you sign a later step.
+                In approval, with your step later in the order.
               </p>
             </template>
-            <UTable
-              :data="upcoming.data.value?.items ?? []"
-              :columns="comingColumns"
-              :loading="upcoming.status.value === 'pending'"
-              class="cursor-pointer"
-              :on-select="openReview"
-              :ui="{ th: 'first:ps-4 last:pe-4', td: 'first:ps-4 last:pe-4 align-top' }"
+            <div
+              v-if="!upcoming.data.value?.total"
+              class="py-8 text-center"
             >
-              <template #bia-cell="{ row }">
+              <UIcon
+                name="i-lucide-calendar-clock"
+                class="size-6 text-dimmed"
+              />
+              <p class="mt-2 text-sm text-muted">
+                {{ upcoming.status.value === 'pending' ? 'Loading…' : 'Nothing coming up: no BIA in approval has a later step for you.' }}
+              </p>
+            </div>
+            <ul
+              v-else
+              class="divide-y divide-default"
+              data-testid="bianca-coming-up"
+            >
+              <li
+                v-for="item in upcoming.data.value.items"
+                :key="item.id"
+                class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6"
+              >
                 <NuxtLink
-                  :to="biancaApprovalPath(row.original.id)"
-                  class="font-medium text-primary hover:underline"
+                  :to="biancaApprovalPath(item.id, item.kind)"
+                  class="min-w-0"
                 >
-                  {{ row.original.org_group ?? 'BIA' }}
+                  <span class="font-medium text-highlighted hover:underline">{{ item.org_group ?? 'BIA' }}</span>
+                  <UBadge
+                    v-if="item.kind === 'shared'"
+                    color="info"
+                    variant="soft"
+                    size="xs"
+                    class="ms-1.5"
+                  >
+                    Shared BIA
+                  </UBadge>
+                  <span class="block text-xs text-muted">
+                    {{ item.ref_no ?? `#${item.id}` }}
+                    <template v-if="item.kind === 'shared' && item.target_ref_no">
+                      → {{ item.target_ref_no }}
+                    </template>
+                    · now at {{ item.step_title ?? '—' }}
+                  </span>
                 </NuxtLink>
-                <p class="font-mono text-xs text-muted">
-                  {{ row.original.ref_no ?? `#${row.original.id}` }}
-                </p>
-              </template>
-              <template #step-cell="{ row }">
-                {{ row.original.step_title ?? '—' }}
-              </template>
-              <template #signer-cell="{ row }">
-                {{ row.original.signer ?? '—' }}
-              </template>
-              <template #my_step-cell="{ row }">
-                {{ row.original.my_step_title ?? '—' }}
-              </template>
-              <template #working_days_waiting-cell="{ row }">
-                {{ biancaWaiting(row.original.working_days_waiting) }}
-              </template>
-              <template #empty>
-                <p class="py-6 text-center text-sm text-muted">
-                  Nothing is on its way to you.
-                </p>
-              </template>
-            </UTable>
+                <span
+                  v-if="item.my_step_title"
+                  class="text-sm text-muted"
+                >
+                  Your step: <span class="font-medium text-highlighted">{{ item.my_step_title }}</span><template v-if="item.steps_before_mine != null">,
+                    {{ item.steps_before_mine }} step{{ item.steps_before_mine === 1 ? '' : 's' }} away
+                  </template>
+                </span>
+              </li>
+            </ul>
             <TablePagination
+              v-if="upcoming.data.value?.total"
               :per-page="COMING_PER_PAGE"
               :page="comingPage"
-              :total="upcoming.data.value?.total ?? 0"
+              :total="upcoming.data.value.total"
               :to="comingTo"
               label="Coming up"
             />
@@ -317,14 +353,27 @@ const tabs = computed(() => [
               <span class="whitespace-nowrap">{{ formatDateTime(row.original.at) }}</span>
             </template>
             <template #bia-cell="{ row }">
-              <NuxtLink
-                :to="biancaApprovalPath(row.original.assessment.id)"
-                class="font-medium text-primary hover:underline"
-              >
-                {{ row.original.assessment.org_group ?? 'BIA' }}
-              </NuxtLink>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <NuxtLink
+                  :to="biancaApprovalPath(row.original.assessment.id, row.original.assessment.kind)"
+                  class="font-medium text-primary hover:underline"
+                >
+                  {{ row.original.assessment.org_group ?? 'BIA' }}
+                </NuxtLink>
+                <UBadge
+                  v-if="row.original.assessment.kind === 'shared'"
+                  color="info"
+                  variant="soft"
+                  size="xs"
+                >
+                  Shared BIA
+                </UBadge>
+              </div>
               <p class="font-mono text-xs text-muted">
                 {{ row.original.assessment.ref_no ?? `#${row.original.assessment.id}` }}
+                <template v-if="row.original.assessment.target_ref_no">
+                  → {{ row.original.assessment.target_ref_no }}
+                </template>
               </p>
             </template>
             <template #role-cell="{ row }">
@@ -344,9 +393,18 @@ const tabs = computed(() => [
               </p>
             </template>
             <template #status_now-cell="{ row }">
+              <UBadge
+                v-if="row.original.assessment.kind === 'shared'"
+                :color="sharedStatusBadge(row.original.assessment.status).color"
+                variant="soft"
+                size="sm"
+              >
+                {{ sharedStatusBadge(row.original.assessment.status).label }}
+              </UBadge>
               <StatusBadge
+                v-else
                 :scale="biancaStatus"
-                :value="biancaStatusKey(row.original.assessment)"
+                :value="biancaStatusKey({ status: row.original.assessment.status as BiancaStatus, in_revision: row.original.assessment.in_revision })"
                 size="sm"
               />
             </template>

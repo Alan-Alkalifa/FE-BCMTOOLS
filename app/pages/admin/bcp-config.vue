@@ -337,6 +337,9 @@ async function discard() {
         <template #reminders>
           <AdminBcpConfigReminders class="mt-4" />
         </template>
+        <template #email-templates>
+          <AdminBcpConfigEmailTemplates class="mt-4" />
+        </template>
         <template #changes>
           <AdminBcpConfigChanges
             class="mt-4"

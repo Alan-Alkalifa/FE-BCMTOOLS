@@ -27,6 +27,7 @@ const effective = shallowRef<CalendarDate | undefined>(props.detected?.detected_
 const reference = ref('')
 const note = ref('')
 const closing = ref(!!start?.previous.directorate && !start.current.directorate)
+const requireBiaUpdate = ref(true)
 
 const previousItems = computed(() => {
   const items = props.units
@@ -63,6 +64,7 @@ const { data: impact } = useFetch<OrganizationImpact>(`${organizationEndpoint}/i
   watch: [ending, previousKey],
 })
 const affected = computed(() => (ending.value ? impact.value?.total ?? 0 : 0))
+const finalAffected = computed(() => (kind.value === 'rename' || kind.value === 'move' ? impact.value?.final_total ?? 0 : 0))
 const affectedOpen = ref(false)
 watch(previousKey, (value) => {
   if (value) Object.assign(current, JSON.parse(value))
@@ -80,6 +82,7 @@ async function save() {
     effective_date: effective.value?.toString() ?? null,
     reference: reference.value.trim() || null,
     note: note.value.trim() || null,
+    ...(kind.value === 'rename' || kind.value === 'move' ? { require_bia_update: requireBiaUpdate.value } : {}),
   }
   try {
     await $fetch(props.detected ? `${organizationEndpoint}/detected/${props.detected.id}/confirm` : `${organizationEndpoint}/changes`, { method: 'POST', body })
@@ -244,8 +247,12 @@ async function save() {
           color="warning"
           variant="subtle"
           icon="i-lucide-triangle-alert"
-          :title="`${affected} running BIA${affected === 1 ? '' : 's'} of this unit and the units under it will be invalid`"
-          description="Draft and In approval BIAs must be entered again for the new unit. Final BIAs stay valid."
+          :title="kind === 'closed'
+            ? `${affected} running BIA${affected === 1 ? '' : 's'} of this unit and the units under it will be cancelled`
+            : `${affected} running BIA${affected === 1 ? '' : 's'} of this unit and the units under it will be flagged Need Update`"
+          :description="kind === 'closed'
+            ? 'Draft and In approval BIAs under a closed unit are cancelled and locked for reference.'
+            : 'Draft and In approval BIAs stay open and are marked Need Update so owners and approvers can align the unit details.'"
         >
           <template #actions>
             <UButton
@@ -258,10 +265,22 @@ async function save() {
             />
           </template>
         </UAlert>
+        <div
+          v-if="kind === 'rename' || kind === 'move'"
+          class="rounded-md border border-default p-3 space-y-2"
+        >
+          <USwitch
+            v-model="requireBiaUpdate"
+            label="Require BIA update for affected Final BIAs"
+            :description="finalAffected
+              ? `${finalAffected} Final BIA${finalAffected === 1 ? '' : 's'} under this unit will be flagged Need Update (existing Final BIA stays active until the update is approved).`
+              : 'When Final BIAs exist under this unit, flag them as Need Update so their Group updates the unit and coordinator details.'"
+          />
+        </div>
         <ul
           v-if="affected && affectedOpen"
           class="max-h-48 space-y-1 overflow-y-auto rounded-md border border-default p-3 text-sm"
-          aria-label="BIAs that will be invalid"
+          :aria-label="kind === 'closed' ? 'BIAs that will be cancelled' : 'BIAs that will be flagged Need Update'"
         >
           <li
             v-for="bia in impact?.items ?? []"
