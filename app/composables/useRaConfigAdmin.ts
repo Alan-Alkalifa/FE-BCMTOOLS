@@ -366,7 +366,8 @@ export interface RaDibiAreaDetail {
     month: number
     times: number
   }[]
-  buildings: { id: number, code: string | null, name: string, kind: RaKind }[]
+  /** `city` is the building's city as stored (an older backend leaves it out). */
+  buildings: { id: number, code: string | null, name: string, kind: RaKind, city?: string | null }[]
 }
 
 /** What the table's filters offer. */

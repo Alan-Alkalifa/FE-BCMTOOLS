@@ -46,8 +46,8 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
         { event_type: '', hazard_type: 'Kebakaran permukiman', hazard: 'Kebakaran Gedung dan Permukiman', year: 2025, month: 1, times: 3 },
       ],
       buildings: [
-        { id: 7, code: 'HO-0007', name: 'Griya CIMB Niaga 2', kind: 'head_office' },
-        { id: 9, code: 'BR-0009', name: 'KC Fatmawati', kind: 'branch' },
+        { id: 7, code: 'HO-0007', name: 'Griya CIMB Niaga 2', kind: 'head_office', city: 'Jakarta Selatan' },
+        { id: 9, code: 'BR-0009', name: 'KC Fatmawati', kind: 'branch', city: null },
       ],
     },
   }
@@ -372,11 +372,18 @@ test('past disasters: one row per area, opened to what happened there and to its
   await expect(page).toHaveURL(/open=jaksel/)
   expect(calls.filter((call) => call.path.includes('/dibi/records/area?'))).toHaveLength(1)
 
-  // The number opens the buildings, each linking to Master building.
+  // The number opens the buildings in a dialog, as a table, each linking to Master building.
   await card.getByRole('button', { name: '2 affected buildings in Kota Adm. Jakarta Selatan, DKI Jakarta' }).click()
-  await expect(page.getByRole('link', { name: 'HO-0007 Griya CIMB Niaga 2' })).toHaveAttribute('href', '/masterdata/masterbuilding/7')
-  await expect(page.getByRole('link', { name: 'BR-0009 KC Fatmawati' })).toHaveAttribute('href', '/masterdata/masterbuilding/9')
+  const dialog = page.getByRole('dialog', { name: 'Affected buildings in Kota Adm. Jakarta Selatan, DKI Jakarta' })
+  await expect(dialog.getByText('2 buildings', { exact: true })).toBeVisible()
+  const list = dialog.getByRole('table')
+  await expect(list.locator('thead th')).toHaveText(['Code', 'Name', 'Type', 'City'])
+  await expect(list.locator('tbody tr').nth(0).locator('td')).toHaveText(['HO-0007', 'Griya CIMB Niaga 2', 'Head office building', 'Jakarta Selatan'])
+  await expect(list.locator('tbody tr').nth(1).locator('td')).toHaveText(['BR-0009', 'KC Fatmawati', 'Branch', '—'])
+  await expect(dialog.getByRole('link', { name: 'Griya CIMB Niaga 2' })).toHaveAttribute('href', '/masterdata/masterbuilding/7')
+  await expect(dialog.getByRole('link', { name: 'KC Fatmawati' })).toHaveAttribute('href', '/masterdata/masterbuilding/9')
   await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
 
   // A reload keeps the area open; the chevron closes it.
   await page.reload()
