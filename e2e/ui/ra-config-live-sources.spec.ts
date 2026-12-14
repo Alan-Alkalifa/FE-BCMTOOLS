@@ -34,14 +34,16 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
   const happened = {
     cianjur: {
       records: [
-        { event_type: '', hazard_type: 'Kekeringan', hazard: 'Kekeringan', year: 2026, times: 4 },
+        { event_type: '', hazard_type: 'Kekeringan', hazard: 'Kekeringan', year: 2026, month: 8, times: 4 },
       ],
       buildings: [],
     },
     jaksel: {
       records: [
-        { event_type: 'disaster', hazard_type: 'Banjir', hazard: 'Banjir', year: 2026, times: 12 },
-        { event_type: '', hazard_type: 'Kebakaran permukiman', hazard: 'Kebakaran Gedung dan Permukiman', year: 2025, times: 3 },
+        // As the server sends them: the newest year, then the newest month, first.
+        { event_type: 'disaster', hazard_type: 'Banjir', hazard: 'Banjir', year: 2026, month: 4, times: 7 },
+        { event_type: 'disaster', hazard_type: 'Banjir', hazard: 'Banjir', year: 2026, month: 3, times: 5 },
+        { event_type: '', hazard_type: 'Kebakaran permukiman', hazard: 'Kebakaran Gedung dan Permukiman', year: 2025, month: 1, times: 3 },
       ],
       buildings: [
         { id: 7, code: 'HO-0007', name: 'Griya CIMB Niaga 2', kind: 'head_office' },
@@ -342,9 +344,31 @@ test('past disasters: one row per area, opened to what happened there and to its
   await open.click()
   await expect(open).toHaveAttribute('aria-expanded', 'true')
   const records = card.getByRole('table', { name: 'What happened in Kota Adm. Jakarta Selatan, DKI Jakarta' })
-  await expect(records.locator('thead th')).toHaveText(['Type of Event', 'Type of Hazard', 'Name of Hazard', 'Year', 'Times'])
-  await expect(records.locator('tbody tr').nth(0).locator('td')).toHaveText(['Disaster', 'Banjir', 'Banjir', '2026', '12'])
-  await expect(records.locator('tbody tr').nth(1).locator('td')).toHaveText(['', 'Kebakaran permukiman', 'Kebakaran Gedung dan Permukiman', '2025', '3'])
+  await expect(records.locator('thead th')).toHaveText(['Type of event', 'Type of hazard', 'Name of hazard', 'Year', 'Month', 'Times'])
+  // Two months of one year are two rows, the month by name, the year without a separator.
+  const cells = (index: number) => records.locator('tbody tr').nth(index).locator('td')
+  await expect(cells(0)).toHaveText(['Disaster', 'Banjir', 'Banjir', '2026', 'April', '7'])
+  await expect(cells(1)).toHaveText(['Disaster', 'Banjir', 'Banjir', '2026', 'March', '5'])
+  await expect(cells(2)).toHaveText(['', 'Kebakaran permukiman', 'Kebakaran Gedung dan Permukiman', '2025', 'January', '3'])
+  const header = (name: string) => records.locator('thead th').filter({ has: page.getByRole('button', { name, exact: true }) })
+  await expect(header('Year')).toHaveAttribute('aria-sort', 'descending')
+
+  // Year or Month sorts by year, then month.
+  await header('Year').getByRole('button').click()
+  await expect(header('Year')).toHaveAttribute('aria-sort', 'ascending')
+  await expect(records.locator('tbody tr td:nth-child(5)')).toHaveText(['January', 'March', 'April'])
+  await header('Month').getByRole('button').click()
+  await expect(header('Month')).toHaveAttribute('aria-sort', 'descending')
+  await expect(header('Year')).not.toHaveAttribute('aria-sort')
+  await expect(records.locator('tbody tr td:nth-child(5)')).toHaveText(['April', 'March', 'January'])
+  // Another column sorts by itself, then the newest year and month.
+  await header('Type of hazard').getByRole('button').click()
+  await expect(header('Type of hazard')).toHaveAttribute('aria-sort', 'ascending')
+  await expect(records.locator('tbody tr td:nth-child(5)')).toHaveText(['April', 'March', 'January'])
+  await header('Type of hazard').getByRole('button').click()
+  await expect(records.locator('tbody tr td:nth-child(5)')).toHaveText(['January', 'April', 'March'])
+  await header('Times').getByRole('button').click()
+  await expect(records.locator('tbody tr td:nth-child(6)')).toHaveText(['7', '5', '3'])
   await expect(page).toHaveURL(/open=jaksel/)
   expect(calls.filter((call) => call.path.includes('/dibi/records/area?'))).toHaveLength(1)
 

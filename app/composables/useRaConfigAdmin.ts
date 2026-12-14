@@ -362,6 +362,8 @@ export interface RaDibiAreaDetail {
     /** DIBI's "Nama Kejadian". */
     hazard: string
     year: number
+    /** The month of when it happened, 1 (January) to 12. */
+    month: number
     times: number
   }[]
   buildings: { id: number, code: string | null, name: string, kind: RaKind }[]
