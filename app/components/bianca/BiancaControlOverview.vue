@@ -146,7 +146,7 @@ const stepColumns: TableColumn<BiancaControlStep>[] = [
   { accessorKey: 'escalated', header: 'Escalated', meta: { class: { th: 'text-right', td: 'text-right' } } },
 ]
 
-async function nudge(id: number, label: string) {
+async function nudge(id: number, label: string, kind: 'bia' | 'shared' = 'bia') {
   const ok = await confirm({
     title: 'Send a reminder now?',
     description: `The approver of ${label} gets an email asking them to review it. It counts as a reminder.`,
@@ -154,7 +154,7 @@ async function nudge(id: number, label: string) {
   })
   if (!ok) return
   try {
-    const result = await biancaBoardApi.nudge(id)
+    const result = await biancaBoardApi.nudge(id, kind)
     toast.add(result.email_sent
       ? { title: 'Reminder sent', color: 'success', icon: 'i-lucide-mail-check' }
       : { title: 'The reminder email could not be sent', description: 'See Audit log > Email outbox.', color: 'warning', icon: 'i-lucide-mail-x' })
@@ -172,7 +172,7 @@ async function onBehalf(row: BiancaBoardRow) {
 }
 function boardMenu(row: BiancaBoardRow) {
   return [
-    { label: 'Open', icon: 'i-lucide-folder-open', to: biancaApprovalPath(row.id) },
+    { label: 'Open', icon: 'i-lucide-folder-open', to: biancaApprovalPath(row.id, row.kind) },
     { label: 'Approve on behalf', icon: 'i-lucide-badge-check', disabled: !row.can_act, onSelect: () => onBehalf(row) },
   ]
 }
@@ -604,7 +604,7 @@ function attentionLink(item: BiancaAttentionItem) {
                     variant="outline"
                     label="Send reminder"
                     :aria-label="`Send a reminder for ${row.ref_no}`"
-                    @click="nudge(row.id, row.ref_no || `#${row.id}`)"
+                    @click="nudge(row.id, row.ref_no || `#${row.id}`, row.kind)"
                   />
                   <UButton
                     size="xs"

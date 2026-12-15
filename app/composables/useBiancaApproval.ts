@@ -4,6 +4,11 @@ import type { BiancaStatus } from '~/utils/bianca'
 
 /** A BIA in approval, as the inbox and Coming up list it. */
 export interface BiancaWaiting {
+  kind?: 'bia' | 'shared'
+  shared_link_id?: number
+  target_id?: number | null
+  target_ref_no?: string | null
+  target_org_group?: string | null
   id: number
   ref_no: string | null
   directorate: string | null
@@ -18,6 +23,7 @@ export interface BiancaWaiting {
   /** The signed-in user's own step (in Coming up: a later one). */
   my_step: string | null
   my_step_title: string | null
+  steps_before_mine?: number | null
   submitted_by: string | null
   submitted_at: string | null
   pending_since: string | null
@@ -27,6 +33,8 @@ export interface BiancaWaiting {
 export type BiancaHistoryAction = 'submitted' | 'approved' | 'rejected' | 'approved_on_behalf' | 'reassigned'
 
 export interface BiancaHistoryRow {
+  kind?: 'bia' | 'shared'
+  shared_link_id?: number
   id: number
   action: BiancaHistoryAction
   role: string | null
@@ -34,11 +42,15 @@ export interface BiancaHistoryRow {
   note: string | null
   at: string | null
   assessment: {
+    kind?: 'bia' | 'shared'
+    shared_link_id?: number
     id: number
     ref_no: string | null
     org_group: string | null
     directorate: string | null
-    status: BiancaStatus
+    target_ref_no?: string | null
+    target_org_group?: string | null
+    status: BiancaStatus | string
     pending_role: string | null
     in_revision: boolean
   }
@@ -46,6 +58,8 @@ export interface BiancaHistoryRow {
 
 /** One sign-off box of a submitted BIA, in the order of its approval template. */
 export interface BiancaSignoffRow {
+  key?: string
+  side?: 'origin' | 'target' | 'shared'
   role: string
   title: string
   bcm_role?: BcmOperationalRole | null
@@ -64,6 +78,11 @@ export interface BiancaSignoffRow {
 export type BiancaWaitLevel = 'ok' | 'reminder' | 'escalated'
 
 export interface BiancaBoardRow {
+  kind?: 'bia' | 'shared'
+  shared_link_id?: number
+  target_id?: number | null
+  target_ref_no?: string | null
+  target_org_group?: string | null
   id: number
   ref_no: string | null
   org_group: string | null
@@ -86,10 +105,16 @@ export interface BiancaBoardRow {
 
 export type BiancaBoardResult = BiancaAssessment & { email_sent: boolean }
 
+export type BiancaBoardActionResult = {
+  id: number
+  status: string
+  email_sent: boolean
+} & Record<string, unknown>
+
 export interface BiancaBulkNudgeResult {
-  sent: Array<{ id: number, ref_no: string | null }>
-  skipped: Array<{ id: number, ref_no?: string | null, reason: string }>
-  failed: Array<{ id: number, ref_no: string | null }>
+  sent: Array<{ id: number, kind?: 'bia' | 'shared', ref_no: string | null }>
+  skipped: Array<{ id: number, kind?: 'bia' | 'shared', ref_no?: string | null, reason: string }>
+  failed: Array<{ id: number, kind?: 'bia' | 'shared', ref_no: string | null }>
 }
 
 export interface BiancaEvent {
@@ -210,24 +235,28 @@ export const biancaEmailActionApi = {
     }),
 }
 
+function boardTargetBase(id: number, kind: 'bia' | 'shared' = 'bia') {
+  return kind === 'shared' ? `/api/bianca/approvals/shared/${id}` : `/api/bianca/assessments/${id}`
+}
+
 export const biancaBoardApi = {
-  nudge: (id: number) =>
-    $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/nudge`, { method: 'POST' }),
-  nudgeMany: (assessmentIds: number[]) =>
+  nudge: (id: number, kind: 'bia' | 'shared' = 'bia') =>
+    $fetch<BiancaBoardActionResult>(`${boardTargetBase(id, kind)}/nudge`, { method: 'POST' }),
+  nudgeMany: (assessmentIds: number[], sharedLinkIds: number[] = []) =>
     $fetch<BiancaBulkNudgeResult>('/api/bianca/approvals/nudge', {
       method: 'POST',
-      body: { assessment_ids: assessmentIds },
+      body: { assessment_ids: assessmentIds, shared_link_ids: sharedLinkIds },
     }),
-  reassign: (id: number, userId: number, reason: string, role?: string) =>
-    $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/reassign`, {
+  reassign: (id: number, userId: number, reason: string, role?: string, kind: 'bia' | 'shared' = 'bia') =>
+    $fetch<BiancaBoardActionResult>(`${boardTargetBase(id, kind)}/reassign`, {
       method: 'POST',
       body: { user_id: userId, reason, ...(role ? { role } : {}) },
     }),
-  approveOnBehalf: (id: number, reason: string, file: File) => {
+  approveOnBehalf: (id: number, reason: string, file: File, kind: 'bia' | 'shared' = 'bia') => {
     const body = new FormData()
     body.append('reason', reason)
     body.append('file', file)
-    return $fetch<BiancaBoardResult>(`/api/bianca/assessments/${id}/approve-on-behalf`, {
+    return $fetch<BiancaBoardActionResult>(`${boardTargetBase(id, kind)}/approve-on-behalf`, {
       method: 'POST',
       body,
     })
@@ -240,8 +269,9 @@ export const biancaWaitLevel = defineStatusScale<BiancaWaitLevel>({
   escalated: { label: 'Escalated', color: 'error', icon: 'i-lucide-triangle-alert' },
 })
 
-export function biancaApprovalPath(id?: number) {
-  return id === undefined ? '/bianca/approval' : `/bianca/approval/${id}`
+export function biancaApprovalPath(id?: number, kind: 'bia' | 'shared' = 'bia') {
+  if (id === undefined) return '/bianca/approval'
+  return kind === 'shared' ? `/bianca/approval/shared/${id}` : `/bianca/approval/${id}`
 }
 
 export function biancaApprovalExportUrl(

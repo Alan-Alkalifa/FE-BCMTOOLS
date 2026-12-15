@@ -19,6 +19,12 @@ export interface BiancaStep {
   user_id: number | null
 }
 
+export interface SharedBiaApprovalConfig {
+  require_approval: boolean
+  origin_steps: string[]
+  target_steps: string[]
+}
+
 export interface BiancaSigner {
   id: number
   display_name: string | null
@@ -61,6 +67,7 @@ export type BiancaConfigPayload = Record<BiancaListKey, string[]> & {
   window_reasons?: Record<'new_group' | 'annual_review', WindowAvailability>
   staff_grades: BiancaGrade[]
   signoff_steps: BiancaStep[]
+  shared_bia_approval?: SharedBiaApprovalConfig
   guides: Record<string, string>
   alternate_site_by_category?: Record<string, string[]>
   /** min_idr/max_idr: optional bounds; Very High has no maximum and its minimum is loss_alert_idr. */

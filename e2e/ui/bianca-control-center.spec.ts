@@ -250,3 +250,85 @@ test('the old Window exceptions page opens its tab', async ({ page }) => {
   await expect(panel.getByText('Treasury Ops')).toBeVisible({ timeout: 60_000 })
   await expect(panel.getByRole('button', { name: 'Grant exception' })).toBeEnabled()
 })
+
+test('clicking BIA Approval never gets redirected to Control Center by a stale ?tab=board session tab', async ({ page }) => {
+  await mockBianca(page)
+  await page.route('**/api/bianca/approvals/inbox*', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20 } }))
+  await page.route('**/api/bianca/approvals/upcoming*', (route) => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 10 } }))
+  await page.addInitScript(() => {
+    window.sessionStorage.setItem('bcm.tabs.1', JSON.stringify({
+      list: [
+        { id: 'home', key: '/', url: '/', title: 'Home', pinned: true, dirty: false, lastSeen: 1, hiddenAt: 1, generation: 0 },
+        { id: 'appr', key: '/bianca/approval', url: '/bianca/approval?tab=board', title: 'BIA approval', pinned: false, dirty: false, lastSeen: 2, hiddenAt: 2, generation: 0 },
+      ],
+      active: 'home',
+    }))
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Modules' })).toBeVisible({ timeout: 60_000 })
+  await page.waitForTimeout(300)
+  await page.getByRole('tab', { name: 'BIA approval' }).click()
+  await expect(page).toHaveURL(/\/bianca\/approval$/, { timeout: 15_000 })
+  await expect(page.getByRole('heading', { name: 'BIA approval' })).toBeVisible({ timeout: 60_000 })
+})
+
+test('Shared BIA row in BCM board offers the same actions as normal BIAs', async ({ page }) => {
+  await mockBianca(page)
+  await page.route('**/api/users*', (route) => route.fulfill({ json: { items: [], total: 0 } }))
+  await page.route('**/api/notifications*', (route) => route.fulfill({ json: { items: [], unread: 0 } }))
+  const sharedNudgeCalls: string[] = []
+  await page.route('**/api/bianca/approvals/board*', (route) => route.fulfill({
+    json: {
+      items: [
+        {
+          kind: 'shared',
+          id: 7,
+          shared_link_id: 7,
+          ref_no: 'BIA-2026-0099',
+          org_group: 'Legacy Ops',
+          sub_directorate: 'Payments',
+          directorate: 'Operations',
+          target_id: 12,
+          target_ref_no: 'BIA-2026-0100',
+          target_org_group: 'Unified Ops',
+          functions: 3,
+          highest_category: 'Critical',
+          step: 'group_head',
+          step_title: 'Shared BIA · [Origin] Head of Group',
+          approver: 'Rina Head',
+          approver_id: 5,
+          waiting_since: '2026-12-10',
+          working_days_waiting: 2,
+          reminders_sent: 0,
+          escalated_at: null,
+          level: 'ok',
+          can_act: true,
+        },
+      ],
+      total: 1,
+      page: 1,
+      pages: 1,
+      per_page: 25,
+      steps: [],
+    },
+  }))
+  await page.route('**/api/bianca/approvals/shared/7/nudge', (route) => {
+    sharedNudgeCalls.push(route.request().method())
+    return route.fulfill({ json: { id: 7, status: 'pending_approval', email_sent: true } })
+  })
+
+  await page.goto('/bianca/control-center?tab=board')
+  const boardPanel = page.getByRole('tabpanel', { name: 'BCM board' })
+  await expect(boardPanel.getByText('Legacy Ops')).toBeVisible({ timeout: 60_000 })
+
+  await boardPanel.getByRole('button', { name: 'Act on BIA-2026-0099' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Open' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Send a reminder now' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Assign / Reassign approver' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Approve on behalf' })).toBeVisible()
+
+  await page.getByRole('menuitem', { name: 'Send a reminder now' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Send reminder' }).click()
+  await expect(page.getByText('Reminder sent', { exact: true })).toBeVisible()
+  expect(sharedNudgeCalls).toEqual(['POST'])
+})

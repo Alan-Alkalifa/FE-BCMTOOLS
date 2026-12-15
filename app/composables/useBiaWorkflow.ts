@@ -22,7 +22,16 @@ export interface BiaAssessmentRef {
   assessment_date: string | null
   reason: BiaReason
   status: BiaStatus
+  raw_status?: string
   invalid_reason?: string | null
+  cancel_reason?: string | null
+  can_cancel?: boolean
+  shared_link?: BiaSharedLinkItem | null
+  covered_groups?: BiaSharedCoveredGroup[]
+  needs_update?: boolean
+  needs_update_reason?: string | null
+  needs_update_at?: string | null
+  update_draft?: { id: number, ref_no: string, status: string } | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -68,6 +77,134 @@ export interface BiaMonitorAssessmentRow extends BiaAssessmentRef {
   alt_coordinator: string | null
 }
 
+export interface BiaSharedCoveredBy {
+  link_id: number
+  source_assessment_id: number
+  target_assessment_id: number
+  target_ref_no: string | null
+  target_org_group: string | null
+  target_directorate: string | null
+  approved_at: string | null
+}
+
+export interface BiaSharedCoveredGroup {
+  link_id: number
+  source_assessment_id: number
+  source_ref_no: string | null
+  org_group: string | null
+  sub_directorate: string | null
+  directorate: string | null
+  approved_at: string | null
+}
+
+export type BiaSharedLinkStatus = 'pending_decision' | 'pending_approval' | 'active' | 'rejected' | 'closed_only' | 'unlinked'
+
+export interface BiaSharedAssessmentMini {
+  id: number
+  ref_no: string | null
+  status: string
+  directorate: string | null
+  sub_directorate: string | null
+  org_group: string | null
+  reason?: string | null
+  finalised_at?: string | null
+  cancel_reason?: string | null
+}
+
+export interface BiaSharedSignoffStep {
+  id: number
+  seq: number
+  side: 'origin' | 'target' | 'shared'
+  role: string
+  title: string
+  user_id: number | null
+  name: string | null
+  designation: string | null
+  status: 'pending' | 'approved' | 'rejected' | 'closed'
+  current: boolean
+  decided_at: string | null
+  decision_note: string | null
+  pending_since: string | null
+}
+
+export interface BiaSharedLinkItem {
+  id: number
+  status: BiaSharedLinkStatus
+  status_label: string
+  source_assessment_id: number
+  source_prior_status: string | null
+  source_directorate: string | null
+  source_sub_directorate: string | null
+  source_org_group: string | null
+  source: BiaSharedAssessmentMini | null
+  target_assessment_id: number | null
+  target: BiaSharedAssessmentMini | null
+  cancel_reason: string | null
+  cancelled_by: string | null
+  cancelled_at: string | null
+  share_note: string | null
+  decision_note: string | null
+  submitted_by: string | null
+  submitted_at: string | null
+  approved_at: string | null
+  pending_step_seq: number | null
+  current_step: {
+    seq: number
+    side: 'origin' | 'target' | 'shared'
+    role: string
+    title: string
+    user_id: number | null
+    name: string | null
+  } | null
+  signoffs: BiaSharedSignoffStep[]
+  can_decide?: boolean
+  can_act_on_behalf?: boolean
+}
+
+export interface BiaSharedTargetCandidate {
+  id: number
+  ref_no: string | null
+  directorate: string | null
+  sub_directorate: string | null
+  org_group: string | null
+  finalised_at: string | null
+  function_count: number
+}
+
+export interface BiaSharedPreviewStep {
+  key: string
+  side: 'origin' | 'target' | 'shared'
+  role: string
+  title: string
+  bcm_role: string | null
+  signer_mode: string | null
+  user_id: number | null
+  source: string
+  needs_picker: boolean
+  name: string | null
+  designation: string | null
+}
+
+export interface BiaSharedPreviewResponse {
+  require_approval: boolean
+  origin_steps: string[]
+  target_steps: string[]
+  steps: BiaSharedPreviewStep[]
+}
+
+export interface BiaSharedQueueResponse {
+  items: BiaSharedLinkItem[]
+  counts: {
+    total: number
+    pending_decision: number
+    pending_approval: number
+    active: number
+    rejected: number
+    closed_only: number
+    unlinked: number
+  }
+}
+
 export interface BiaMonitorGroupRow {
   group: BiaGroupInfo
   group_status?: string
@@ -82,6 +219,8 @@ export interface BiaMonitorGroupRow {
   alt_coordinator: string | null
   group_users?: BiaGroupUser[]
   directorate_users?: BiaGroupUser[]
+  covered_by?: BiaSharedCoveredBy | null
+  covered_groups?: BiaSharedCoveredGroup[]
   can_generate: boolean
   renewal_problem?: string | null
   stuck_approval?: boolean
@@ -315,7 +454,18 @@ export interface BiaAssessmentDetail {
   renewal_date: string | null
   reason: BiaReason
   status: BiaStatus
+  raw_status?: string
   invalid_reason?: string | null
+  cancel_reason?: string | null
+  can_cancel?: boolean
+  shared_link?: BiaSharedLinkItem | null
+  covered_groups?: BiaSharedCoveredGroup[]
+  needs_update?: boolean
+  needs_update_reason?: string | null
+  needs_update_at?: string | null
+  update_draft?: { id: number, ref_no: string, status: string } | null
+  can_start_update?: boolean
+  can_manage_need_update?: boolean
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -472,9 +622,9 @@ export interface BiaMonitoringFilters {
     | 'approved'
     | 'final_group'
     | 'full_approved'
+    | 'need_update'
     | 'expired'
     | 'cancelled'
-    | 'invalid'
     | 'in_renewal'
     | 'valid'
     | 'draft_group'
@@ -511,7 +661,16 @@ export interface BiaGroupHistoryRow {
   ref_no: string | null
   reason: BiaReason
   status: BiaStatus
+  raw_status?: string
   invalid_reason?: string | null
+  cancel_reason?: string | null
+  can_cancel?: boolean
+  shared_link?: BiaSharedLinkItem | null
+  covered_groups?: BiaSharedCoveredGroup[]
+  needs_update?: boolean
+  needs_update_reason?: string | null
+  needs_update_at?: string | null
+  update_draft?: { id: number, ref_no: string, status: string } | null
   is_returned?: boolean
   revision_state?: BiaRevisionState | null
   status_group?: BiaStatusGroup
@@ -552,10 +711,9 @@ export interface BiaOverviewResponse {
     waiting_head_of?: number
     waiting_bcm_head?: number
     full_approved?: number
+    need_update?: number
     expired?: number
     cancelled?: number
-    /** BIAs made invalid by an organization change (newer backends). */
-    invalid?: number
     overdue_renewals: number
     due_30?: number
     due_60?: number
@@ -893,4 +1051,58 @@ export async function biaRemindBottlenecks(biaIds: number[]): Promise<BiaManualR
   })
   await refreshNuxtData()
   return result
+}
+
+export function useBiaCancelledShared(params: MaybeRefOrGetter<{ status?: string, directorate?: string, q?: string }>) {
+  return useFetch<BiaSharedQueueResponse>('/api/bianca/monitoring/cancelled-shared', {
+    key: 'bianca-monitoring-cancelled-shared',
+    query: computed(() => toValue(params)),
+  })
+}
+
+export const biancaSharedApi = {
+  targets: (biaId: number) =>
+    $fetch<{ source: BiaSharedAssessmentMini, items: BiaSharedTargetCandidate[] }>(`/api/bianca/assessments/${biaId}/shared-targets`),
+  preview: (body: { source_assessment_id: number, target_assessment_id?: number | null, signers?: Record<string, number | null> }) =>
+    $fetch<BiaSharedPreviewResponse>('/api/bianca/shared-links/preview', {
+      method: 'POST',
+      body,
+    }),
+  cancel: (
+    biaId: number,
+    body: { reason: string, target_assessment_id?: number | null, share_note?: string | null, signers?: Record<string, number | null> },
+  ) =>
+    $fetch<BiaSharedLinkItem>(`/api/bianca/assessments/${biaId}/cancel`, {
+      method: 'POST',
+      body,
+    }),
+  assign: (
+    linkId: number,
+    body: { target_assessment_id: number, share_note?: string | null, signers?: Record<string, number | null> },
+  ) =>
+    $fetch<BiaSharedLinkItem>(`/api/bianca/shared-links/${linkId}/assign`, {
+      method: 'POST',
+      body,
+    }),
+  closeOnly: (linkId: number, note?: string | null) =>
+    $fetch<BiaSharedLinkItem>(`/api/bianca/shared-links/${linkId}/close-only`, {
+      method: 'POST',
+      body: { note: note || null },
+    }),
+  unlink: (linkId: number, note?: string | null) =>
+    $fetch<BiaSharedLinkItem>(`/api/bianca/shared-links/${linkId}/unlink`, {
+      method: 'POST',
+      body: { note: note || null },
+    }),
+  detail: (linkId: number) => $fetch<BiaSharedLinkItem>(`/api/bianca/approvals/shared/${linkId}`),
+  approve: (linkId: number, note?: string | null) =>
+    $fetch<BiaSharedLinkItem>(`/api/bianca/approvals/shared/${linkId}/approve`, {
+      method: 'POST',
+      body: { note: note || null },
+    }),
+  reject: (linkId: number, note: string) =>
+    $fetch<BiaSharedLinkItem>(`/api/bianca/approvals/shared/${linkId}/reject`, {
+      method: 'POST',
+      body: { note },
+    }),
 }

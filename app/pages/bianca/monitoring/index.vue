@@ -9,9 +9,12 @@ import type {
   BiaMonitoringFilters,
   BiaMonitorGroupRow,
   BiaRenewalBucket,
+  BiaSharedLinkItem,
+  BiaSharedLinkStatus,
   BiaSignoffWaitingRow,
 } from '~/composables/useBiaWorkflow'
 import BiaHistoryDialog from '~/components/bia/BiaHistoryDialog.vue'
+import BiancaCancelShareModal from '~/components/bianca/BiancaCancelShareModal.vue'
 
 definePageMeta({ permission: 'bianca.access' })
 
@@ -22,7 +25,7 @@ const toast = useToast()
 const confirm = useConfirm()
 const historyDialog = useOverlay().create(BiaHistoryDialog)
 
-const TABS = ['overview', 'renewals', 'register', 'bottlenecks'] as const
+const TABS = ['overview', 'renewals', 'register', 'bottlenecks', 'cancelled'] as const
 type MonitorTab = (typeof TABS)[number]
 const perPage = useRowsPerPage()
 const { query: sortQuery, header: sortable, isSorted, sorting } = useTableSort([
@@ -70,9 +73,9 @@ const STATES = [
   'in_signoff',
   'waiting_approval',
   'escalated',
+  'need_update',
   'expired',
   'cancelled',
-  'invalid',
   'none',
   'not_started',
 ] as const
@@ -200,9 +203,9 @@ const stateItems = [
   { label: 'In Approval: Waiting for Approval', value: 'waiting_approval' },
   { label: 'In Approval: Escalated', value: 'escalated' },
   { label: 'Open (Draft & In Approval)', value: 'open' },
+  { label: 'Final: Need Update', value: 'need_update' },
   { label: 'Final: Expired', value: 'expired' },
   { label: 'Final: Cancelled', value: 'cancelled' },
-  { label: 'Invalid (organization change)', value: 'invalid' },
   { label: 'No final BIA yet', value: 'none' },
   { label: 'Not started', value: 'not_started' },
 ]
@@ -213,7 +216,7 @@ const reasonFilter = computed<string>({
 })
 const reasonItems = [
   { label: 'Any reason', value: 'any' },
-  ...BIA_REASONS.filter((reason) => reason.value !== 'org_change').map((reason) => ({
+  ...BIA_REASONS.map((reason) => ({
     label: reason.label,
     value: reason.value as string,
   })),
@@ -395,10 +398,11 @@ const cardSections = computed(() => {
     {
       groupKey: 'final',
       title: 'Final',
-      cols: 'sm:grid-cols-3',
+      cols: 'sm:grid-cols-2 xl:grid-cols-4',
       cards: [
         { key: 'full_approved', label: 'Full Approved', hint: 'Active final BIA (> 90 days before renewal)', icon: 'i-lucide-badge-check', value: value?.full_approved ?? 0, to: { tab: 'register', view: 'assessments', state: 'full_approved', bucket: undefined }, tone: 'neutral' as const },
-        { key: 'expired', label: 'Expired', hint: 'Final BIAs whose group was removed or renamed', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
+        { key: 'need_update', label: 'Need Update', hint: 'BIAs flagged for update after an organization change', icon: 'i-lucide-refresh-cw', value: value?.need_update ?? 0, to: { tab: 'register', view: 'assessments', state: 'need_update', bucket: undefined }, tone: 'warning' as const },
+        { key: 'expired', label: 'Expired', hint: 'Final BIAs whose group was closed or removed', icon: 'i-lucide-archive', value: value?.expired ?? 0, to: { tab: 'register', view: 'assessments', state: 'expired', bucket: undefined }, tone: 'neutral' as const },
         { key: 'cancelled', label: 'Cancelled', hint: 'Cancelled BIA assessments', icon: 'i-lucide-ban', value: value?.cancelled ?? 0, to: { tab: 'register', view: 'assessments', state: 'cancelled', bucket: undefined }, tone: 'neutral' as const },
       ],
     },
@@ -425,7 +429,6 @@ const statusGroupColors: Record<string, string> = {
   in_approval: '#f59e0b',
   final: '#16a34a',
   in_renewal: '#dc2626',
-  invalid: '#64748b',
 }
 
 const statusGroupTarget: Record<string, Record<string, string | undefined>> = {
@@ -870,7 +873,109 @@ const tabs = [
   { label: 'Renewals', value: 'renewals', icon: 'i-lucide-calendar-clock', slot: 'renewals' as const },
   { label: 'List', value: 'register', icon: 'i-lucide-list', slot: 'register' as const },
   { label: 'Approval', value: 'bottlenecks', icon: 'i-lucide-hourglass', slot: 'bottlenecks' as const },
+  { label: 'Cancelled & Shared', value: 'cancelled', icon: 'i-lucide-git-merge', slot: 'cancelled' as const },
 ]
+
+// --- Cancelled & Shared queue ---
+const cancelledStatus = ref<BiaSharedLinkStatus | 'all'>('all')
+const cancelledShared = useBiaCancelledShared(computed(() => ({
+  status: cancelledStatus.value === 'all' ? undefined : cancelledStatus.value,
+  directorate: filters.value.directorate,
+  q: filters.value.q,
+})))
+
+const cancelledStatusColor: Record<BiaSharedLinkStatus, 'warning' | 'info' | 'success' | 'error' | 'neutral'> = {
+  pending_decision: 'warning',
+  pending_approval: 'info',
+  active: 'success',
+  rejected: 'error',
+  closed_only: 'neutral',
+  unlinked: 'neutral',
+}
+
+const cancelledColumns: TableColumn<BiaSharedLinkItem>[] = [
+  { id: 'source', header: 'Cancelled BIA', meta: { class: { th: 'min-w-44', td: 'min-w-44' } } },
+  { id: 'cancel_reason', header: 'Reason', meta: { class: { th: 'min-w-48', td: 'min-w-48' } } },
+  { id: 'status', header: 'Shared status', meta: { class: { th: 'min-w-40', td: 'min-w-40' } } },
+  { id: 'target', header: 'Target Shared BIA', meta: { class: { th: 'min-w-48', td: 'min-w-48' } } },
+  { id: 'cancelled_at', header: 'Cancelled at', meta: { class: { th: 'min-w-32', td: 'min-w-32' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'text-right', td: 'text-right' } } },
+]
+
+const shareModalOpen = ref(false)
+const shareModalMode = ref<'cancel' | 'assign'>('cancel')
+const shareModalSourceId = ref(0)
+const shareModalLinkId = ref<number | null>(null)
+const shareModalSourceRef = ref<string | null>(null)
+const shareModalSourceGroup = ref<string | null>(null)
+const shareModalSourceDir = ref<string | null>(null)
+
+function openCancelModal(row: BiaMonitorAssessmentRow) {
+  shareModalMode.value = 'cancel'
+  shareModalSourceId.value = row.id
+  shareModalLinkId.value = null
+  shareModalSourceRef.value = row.ref_no ?? `#${row.id}`
+  shareModalSourceGroup.value = row.group.name
+  shareModalSourceDir.value = row.group.directorate
+  shareModalOpen.value = true
+}
+
+function openAssignModal(link: BiaSharedLinkItem) {
+  shareModalMode.value = 'assign'
+  shareModalSourceId.value = link.source_assessment_id
+  shareModalLinkId.value = link.id
+  shareModalSourceRef.value = link.source?.ref_no ?? `#${link.source_assessment_id}`
+  shareModalSourceGroup.value = link.source_org_group
+  shareModalSourceDir.value = link.source_directorate
+  shareModalOpen.value = true
+}
+
+async function onShareModalDone() {
+  await Promise.all([refreshNuxtData(), cancelledShared.refresh()])
+}
+
+const actingLinkIds = ref<Set<number>>(new Set())
+async function closeOnlyLink(link: BiaSharedLinkItem) {
+  const ok = await confirm({
+    title: 'Mark cancelled BIA as Closed Only?',
+    description: `${link.source?.ref_no ?? link.source_org_group} will be closed without sharing any Target BIA.`,
+    confirmLabel: 'Mark Closed Only',
+  })
+  if (!ok) return
+  actingLinkIds.value = new Set([...actingLinkIds.value, link.id])
+  try {
+    await biancaSharedApi.closeOnly(link.id)
+    toast.add({ title: 'Marked as Closed Only', color: 'success', icon: 'i-lucide-check-circle' })
+    await onShareModalDone()
+  } catch (err) {
+    toast.add({ title: apiErrorMessage(err), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    const next = new Set(actingLinkIds.value)
+    next.delete(link.id)
+    actingLinkIds.value = next
+  }
+}
+
+async function unlinkLink(link: BiaSharedLinkItem) {
+  const ok = await confirm({
+    title: 'Unlink Shared BIA?',
+    description: `Removes the shared coverage link for ${link.source?.ref_no ?? link.source_org_group} and returns it to the Cancelled & Shared queue.`,
+    confirmLabel: 'Unlink',
+  })
+  if (!ok) return
+  actingLinkIds.value = new Set([...actingLinkIds.value, link.id])
+  try {
+    await biancaSharedApi.unlink(link.id)
+    toast.add({ title: 'Shared BIA unlinked', color: 'warning', icon: 'i-lucide-unlink' })
+    await onShareModalDone()
+  } catch (err) {
+    toast.add({ title: apiErrorMessage(err), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    const next = new Set(actingLinkIds.value)
+    next.delete(link.id)
+    actingLinkIds.value = next
+  }
+}
 
 function pageTo(next: number) {
   return { query: { ...route.query, page: next > 1 ? next : undefined } }
@@ -1700,8 +1805,10 @@ function record(id: number) {
               :rows="assessmentsList.data.value?.items ?? []"
               :picked-ids="pickedBias"
               :loading="assessmentsList.status.value === 'pending'"
+              :can-manage="can('bianca.approval.manage')"
               @pick="pickBia"
               @pick-all="pickManyBias"
+              @cancel="openCancelModal"
             />
             <TablePagination
               v-model:per-page="perPage"
@@ -1908,6 +2015,206 @@ function record(id: number) {
           </UCard>
         </div>
       </template>
+
+      <template #cancelled>
+        <div class="mt-4 space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              size="xs"
+              :color="cancelledStatus === 'all' ? 'primary' : 'neutral'"
+              :variant="cancelledStatus === 'all' ? 'solid' : 'outline'"
+              :label="`All (${cancelledShared.data.value?.counts?.total ?? 0})`"
+              @click="cancelledStatus = 'all'"
+            />
+            <UButton
+              size="xs"
+              :color="cancelledStatus === 'pending_decision' ? 'warning' : 'neutral'"
+              :variant="cancelledStatus === 'pending_decision' ? 'solid' : 'outline'"
+              :label="`Needs Shared BIA (${cancelledShared.data.value?.counts?.pending_decision ?? 0})`"
+              @click="cancelledStatus = 'pending_decision'"
+            />
+            <UButton
+              size="xs"
+              :color="cancelledStatus === 'pending_approval' ? 'info' : 'neutral'"
+              :variant="cancelledStatus === 'pending_approval' ? 'solid' : 'outline'"
+              :label="`In approval (${cancelledShared.data.value?.counts?.pending_approval ?? 0})`"
+              @click="cancelledStatus = 'pending_approval'"
+            />
+            <UButton
+              size="xs"
+              :color="cancelledStatus === 'active' ? 'success' : 'neutral'"
+              :variant="cancelledStatus === 'active' ? 'solid' : 'outline'"
+              :label="`Shared (${cancelledShared.data.value?.counts?.active ?? 0})`"
+              @click="cancelledStatus = 'active'"
+            />
+            <UButton
+              size="xs"
+              :color="cancelledStatus === 'rejected' ? 'error' : 'neutral'"
+              :variant="cancelledStatus === 'rejected' ? 'solid' : 'outline'"
+              :label="`Returned (${cancelledShared.data.value?.counts?.rejected ?? 0})`"
+              @click="cancelledStatus = 'rejected'"
+            />
+            <UButton
+              size="xs"
+              :color="cancelledStatus === 'closed_only' ? 'neutral' : 'neutral'"
+              :variant="cancelledStatus === 'closed_only' ? 'solid' : 'outline'"
+              :label="`Closed only (${cancelledShared.data.value?.counts?.closed_only ?? 0})`"
+              @click="cancelledStatus = 'closed_only'"
+            />
+            <UButton
+              size="xs"
+              :color="cancelledStatus === 'unlinked' ? 'neutral' : 'neutral'"
+              :variant="cancelledStatus === 'unlinked' ? 'solid' : 'outline'"
+              :label="`Unlinked (${cancelledShared.data.value?.counts?.unlinked ?? 0})`"
+              @click="cancelledStatus = 'unlinked'"
+            />
+          </div>
+
+          <UCard :ui="{ body: 'p-0 sm:p-0' }">
+            <UTable
+              :data="cancelledShared.data.value?.items ?? []"
+              :columns="cancelledColumns"
+              :loading="cancelledShared.status.value === 'pending'"
+              :ui="{ th: 'first:ps-4 last:pe-4 whitespace-nowrap', td: 'first:ps-4 last:pe-4 align-top' }"
+            >
+              <template #source-cell="{ row }">
+                <NuxtLink
+                  :to="record(row.original.source_assessment_id)"
+                  class="font-mono text-xs font-medium text-primary hover:underline"
+                >
+                  {{ row.original.source?.ref_no ?? `#${row.original.source_assessment_id}` }}
+                </NuxtLink>
+                <p class="font-medium text-highlighted">
+                  {{ row.original.source_org_group || '—' }}
+                </p>
+                <p class="text-xs text-muted">
+                  {{ row.original.source_directorate || '—' }}
+                  <template v-if="row.original.source_prior_status">
+                    · was {{ row.original.source_prior_status }}
+                  </template>
+                </p>
+              </template>
+
+              <template #cancel_reason-cell="{ row }">
+                <p class="max-w-xs text-sm text-highlighted whitespace-pre-line">
+                  {{ row.original.cancel_reason || '—' }}
+                </p>
+                <p
+                  v-if="row.original.decision_note"
+                  class="mt-1 text-xs text-muted"
+                >
+                  Note: {{ row.original.decision_note }}
+                </p>
+              </template>
+
+              <template #status-cell="{ row }">
+                <UBadge
+                  :color="cancelledStatusColor[row.original.status]"
+                  variant="soft"
+                  size="sm"
+                >
+                  {{ row.original.status_label }}
+                </UBadge>
+                <p
+                  v-if="row.original.current_step"
+                  class="mt-1 text-xs text-muted"
+                >
+                  At [{{ row.original.current_step.side.toUpperCase() }}] {{ row.original.current_step.title }}
+                </p>
+              </template>
+
+              <template #target-cell="{ row }">
+                <template v-if="row.original.target">
+                  <NuxtLink
+                    :to="record(row.original.target.id)"
+                    class="font-mono text-xs font-medium text-primary hover:underline"
+                  >
+                    {{ row.original.target.ref_no ?? `#${row.original.target.id}` }}
+                  </NuxtLink>
+                  <p class="text-xs text-highlighted">
+                    {{ row.original.target.org_group || '—' }}
+                  </p>
+                </template>
+                <span
+                  v-else
+                  class="text-xs text-muted"
+                >Not linked</span>
+              </template>
+
+              <template #cancelled_at-cell="{ row }">
+                <span class="text-sm">{{ formatDate(row.original.cancelled_at) || '—' }}</span>
+                <p
+                  v-if="row.original.cancelled_by"
+                  class="text-xs text-muted"
+                >
+                  {{ row.original.cancelled_by }}
+                </p>
+              </template>
+
+              <template #actions-cell="{ row }">
+                <div class="flex flex-wrap items-center justify-end gap-1.5">
+                  <UButton
+                    v-if="row.original.status === 'pending_approval'"
+                    :to="`/bianca/approval/shared/${row.original.id}`"
+                    color="primary"
+                    variant="soft"
+                    size="xs"
+                    icon="i-lucide-badge-check"
+                    label="Open approval"
+                  />
+                  <template v-if="can('bianca.approval.manage')">
+                    <UButton
+                      v-if="row.original.status === 'pending_decision' || row.original.status === 'rejected' || row.original.status === 'unlinked'"
+                      color="primary"
+                      variant="outline"
+                      size="xs"
+                      icon="i-lucide-git-merge"
+                      label="Assign Shared BIA"
+                      @click="openAssignModal(row.original)"
+                    />
+                    <UButton
+                      v-if="row.original.status === 'pending_decision' || row.original.status === 'rejected' || row.original.status === 'unlinked'"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      label="Closed only"
+                      :loading="actingLinkIds.has(row.original.id)"
+                      @click="closeOnlyLink(row.original)"
+                    />
+                    <UButton
+                      v-if="row.original.status === 'active' || row.original.status === 'pending_approval' || row.original.status === 'closed_only' || row.original.status === 'rejected'"
+                      color="warning"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-unlink"
+                      label="Unlink"
+                      :loading="actingLinkIds.has(row.original.id)"
+                      @click="unlinkLink(row.original)"
+                    />
+                  </template>
+                </div>
+              </template>
+
+              <template #empty>
+                <p class="py-8 text-center text-sm text-muted">
+                  No cancelled BIAs found.
+                </p>
+              </template>
+            </UTable>
+          </UCard>
+        </div>
+      </template>
     </UTabs>
+
+    <BiancaCancelShareModal
+      v-model:open="shareModalOpen"
+      :mode="shareModalMode"
+      :source-assessment-id="shareModalSourceId"
+      :link-id="shareModalLinkId"
+      :source-ref-no="shareModalSourceRef"
+      :source-group="shareModalSourceGroup"
+      :source-directorate="shareModalSourceDir"
+      @done="onShareModalDone"
+    />
   </AppPage>
 </template>

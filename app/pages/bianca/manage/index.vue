@@ -7,21 +7,20 @@ definePageMeta({ permission: 'bianca.access' })
 const { can } = useAuth()
 const route = useRoute()
 const router = useRouter()
+const toast = useToast()
 const perPage = useRowsPerPage()
 
 /**
- * Manage is for drafts (including the ones returned for changes): yours, and your Group's to read,
- * with the ones an organization change made invalid (D19), kept read-only for reference.
- * Submitted BIAs live in Approval and Monitoring. Filters and the sort are in the address.
+ * Manage is for drafts (including the ones returned for changes or flagged Need Update): yours,
+ * and your Group's to read. Submitted and final BIAs are in Monitoring; the ones you sign off are in Approval.
  */
 const { query: sortQuery, header: sortable } = useTableSort(['updated_at'])
 const pick = <T extends string>(value: unknown, allowed: readonly T[]) =>
   (typeof value === 'string' && (allowed as readonly string[]).includes(value) ? value as T : undefined)
-const invalidOnly = computed(() => route.query.state === 'invalid')
+const cancelledOnly = computed(() => route.query.state === 'cancelled')
 const query = computed<BiancaListQuery>(() => ({
   q: typeof route.query.q === 'string' && route.query.q.trim() ? route.query.q.trim() : undefined,
-  status: invalidOnly.value ? 'invalid' : 'draft',
-  include: invalidOnly.value || route.query.state === 'returned' ? undefined : 'invalid',
+  status: cancelledOnly.value ? 'cancelled' : 'draft',
   scope: 'manage',
   role: pick(route.query.role, ['owner', 'group'] as const),
   state: pick(route.query.state, ['new', 'renewal', 'returned'] as const),
@@ -66,7 +65,7 @@ const stateItems = [
   { label: 'New', value: 'new' },
   { label: 'Renewals', value: 'renewal' },
   { label: 'Returned for changes', value: 'returned' },
-  { label: 'Invalid (organization change)', value: 'invalid' },
+  { label: 'Cancelled', value: 'cancelled' },
 ]
 const inputItems = [
   { label: 'Web and Excel', value: 'all' },
@@ -86,6 +85,44 @@ onActivated(() => {
 })
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !data.value)
 const uploading = ref(false)
+
+interface NeedUpdateItem {
+  id: number
+  ref_no: string | null
+  needs_update_reason?: string | null
+  update_draft?: { id: number, ref_no: string, status: string } | null
+  group: { name: string }
+}
+const { data: needUpdateData, refresh: refreshNeedUpdate } = useFetch<{ items: NeedUpdateItem[] }>(
+  '/api/bianca/monitoring/assessments',
+  { query: { state: 'need_update', per_page: 5 }, server: false },
+)
+const pendingNeedUpdates = computed(() => (needUpdateData.value?.items ?? []).filter((item) => !item.update_draft))
+const startingUpdateId = ref<number | null>(null)
+async function startUpdateFromManage(item: NeedUpdateItem) {
+  if (startingUpdateId.value) return
+  startingUpdateId.value = item.id
+  try {
+    const draft = await biancaApi.startUpdate(item.id)
+    await Promise.all([refresh(), refreshNeedUpdate()])
+    toast.add({
+      title: `${draft.ref_no || 'Update draft'} created`,
+      description: 'Update the organization and coordinator details, then submit for approval.',
+      color: 'warning',
+      icon: 'i-lucide-refresh-cw',
+    })
+    await navigateTo(biancaPath(draft.id))
+  } catch (err) {
+    toast.add({
+      title: 'Could not start BIA update',
+      description: apiErrorMessage(err),
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  } finally {
+    startingUpdateId.value = null
+  }
+}
 
 function column(key: string, label: string, cls = '', sortKey?: string): TableColumn<BiancaSummary> {
   return {
@@ -134,7 +171,7 @@ function onImported(assessment: { id: number }) {
   <AppPage
     title="Manage BIA"
     icon="i-lucide-list-checks"
-    description="Your BIA drafts and your Group's (to read), until they are submitted, and the ones an organization change made invalid. Submitted and final BIAs are in Monitoring; the ones you sign off are in Approval."
+    description="Your BIA drafts and your Group's (to read), including returned or Need Update drafts, until they are submitted. Submitted and final BIAs are in Monitoring; the ones you sign off are in Approval."
     :crumbs="[{ label: 'BIA' }, { label: 'Manage' }]"
   >
     <template #actions>
@@ -155,6 +192,37 @@ function onImported(assessment: { id: number }) {
     </template>
 
     <BiancaWindowStatus class="mb-6" />
+
+    <UAlert
+      v-if="pendingNeedUpdates.length > 0"
+      class="mb-6"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-refresh-cw"
+      :title="`${pendingNeedUpdates.length} Final BIA${pendingNeedUpdates.length === 1 ? '' : 's'} flagged as Need Update`"
+      :description="pendingNeedUpdates[0]?.needs_update_reason || 'An organization structure change requires updating the unit or coordinator details on this BIA.'"
+    >
+      <template #actions>
+        <UButton
+          v-if="can('bianca.create')"
+          color="warning"
+          variant="solid"
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          :label="`Update ${pendingNeedUpdates[0]?.ref_no || 'BIA'}`"
+          :loading="startingUpdateId === pendingNeedUpdates[0]?.id"
+          :disabled="startingUpdateId !== null"
+          @click="startUpdateFromManage(pendingNeedUpdates[0]!)"
+        />
+        <UButton
+          :to="`/bianca/monitoring/${pendingNeedUpdates[0]?.id}`"
+          color="neutral"
+          variant="outline"
+          size="xs"
+          label="Review in Monitoring"
+        />
+      </template>
+    </UAlert>
 
     <SkeletonTable
       v-if="showSkeleton"

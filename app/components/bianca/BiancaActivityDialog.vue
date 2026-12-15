@@ -24,14 +24,19 @@ const ICONS: Record<string, string> = {
   finalised: 'i-lucide-badge-check',
   reassigned: 'i-lucide-user-round-cog',
   nudged: 'i-lucide-bell',
-  invalidated: 'i-lucide-octagon-x',
+  cancelled: 'i-lucide-ban',
+  invalidated: 'i-lucide-ban',
+  need_update: 'i-lucide-refresh-cw',
+  need_update_cleared: 'i-lucide-check',
 }
 const TONE: Record<string, string> = {
   approved: 'text-success',
   approved_on_behalf: 'text-success',
   finalised: 'text-success',
   rejected: 'text-error',
-  invalidated: 'text-error',
+  cancelled: 'text-neutral',
+  invalidated: 'text-neutral',
+  need_update: 'text-warning',
   submitted: 'text-primary',
 }
 const rows = computed(() => props.events.toReversed())

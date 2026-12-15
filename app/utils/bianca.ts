@@ -1,10 +1,9 @@
 import { defineStatusScale } from '~/utils/status'
 
 /**
- * BIA statuses, as the backend names them (the same as SCCA). `invalid`: a running BIA whose unit
- * was renamed, moved or closed in the organization structure (D19); read-only.
+ * BIA statuses: draft, in_approval, final, and cancelled (when a unit is closed).
  */
-export type BiancaStatus = 'draft' | 'in_approval' | 'final' | 'invalid'
+export type BiancaStatus = 'draft' | 'in_approval' | 'final' | 'cancelled'
 export type BiancaStatusKey = BiancaStatus | 'in_revision'
 
 export const biancaStatus = defineStatusScale<BiancaStatusKey>({
@@ -12,7 +11,7 @@ export const biancaStatus = defineStatusScale<BiancaStatusKey>({
   in_revision: { label: 'In revision', color: 'error', icon: 'i-lucide-undo-2' },
   in_approval: { label: 'In approval', color: 'warning', icon: 'i-lucide-hourglass' },
   final: { label: 'Final', color: 'success', icon: 'i-lucide-badge-check' },
-  invalid: { label: 'Invalid', color: 'error', icon: 'i-lucide-octagon-x' },
+  cancelled: { label: 'Cancelled', color: 'neutral', icon: 'i-lucide-ban' },
 })
 
 export function biancaStatusKey(item: { status: BiancaStatus, in_revision?: boolean | null } | null | undefined): BiancaStatusKey | undefined {

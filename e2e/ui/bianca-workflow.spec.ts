@@ -396,7 +396,35 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
       })
     }
     if (path === '/api/bianca/approvals/upcoming') {
-      return route.fulfill({ json: { items: [], page: 1, per_page: 10, total: 0, pages: 0 } })
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: 5,
+              ref_no: 'BIA-2026-0005',
+              directorate: 'Operations',
+              sub_directorate: 'IT Security',
+              org_group: 'Corporate Security Group',
+              functions: 3,
+              highest_category: 'Business Critical',
+              step: 'group_head',
+              step_title: 'Group Head / IMT',
+              signer: 'Gina Group Head',
+              my_step: 'head_of',
+              my_step_title: 'Head of Sub-Directorate',
+              steps_before_mine: 2,
+              submitted_by: 'Alan Coordinator',
+              submitted_at: '2026-11-24T09:00:00Z',
+              pending_since: '2026-11-24T09:00:00Z',
+              working_days_waiting: 3,
+            },
+          ],
+          page: 1,
+          per_page: 10,
+          total: 1,
+          pages: 1,
+        },
+      })
     }
     if (path === '/api/bianca/approvals/history') {
       return route.fulfill({
@@ -947,23 +975,22 @@ test('Manage -> Edit/Submit -> Report PDF & Excel buttons work without regressio
   expect(pageErrors).toEqual([])
 })
 
-test('an organization change shows the BIA as Invalid in Manage, read-only, with its reason', async ({ page }) => {
+test('an organization change shows a cancelled BIA in Manage when unit is closed, read-only, with its reason', async ({ page }) => {
   await signIn(page, { permissions: BIANCA_PERMISSIONS })
-  const reason = 'Organization change: Retail Banking / Digital Banking renamed on 05 Dec 2026 (SK-12/2026)'
-  const invalid = makeAssessment({ status: 'invalid', invalid_reason: reason, pending_role: null, can_edit: false })
-  invalid.signoffs = invalid.signoffs.map((step) => (step.status === 'pending' ? { ...step, status: 'closed', current: false } : step))
-  await setupBiancaMocks(page, invalid)
+  const reason = 'Organization change: Retail Banking / Digital Banking closed on 05 Dec 2026 (SK-12/2026)'
+  const cancelled = makeAssessment({ status: 'cancelled', invalid_reason: reason, pending_role: null, can_edit: false })
+  cancelled.signoffs = cancelled.signoffs.map((step) => (step.status === 'pending' ? { ...step, status: 'closed', current: false } : step))
+  await setupBiancaMocks(page, cancelled)
 
   const listed = page.waitForRequest((req) => new URL(req.url()).pathname === '/api/bianca/assessments')
-  await page.goto('/bianca/manage')
+  await page.goto('/bianca/manage?state=cancelled')
   const query = new URL((await listed).url()).searchParams
-  expect(query.get('status')).toBe('draft')
-  expect(query.get('include')).toBe('invalid')
+  expect(query.get('status')).toBe('cancelled')
   const row = page.getByRole('row', { name: /BIA-2026-0001/ })
-  await expect(row.getByText('Invalid', { exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(row.getByText('Cancelled', { exact: true })).toBeVisible({ timeout: 60_000 })
 
   await page.goto('/bianca/manage/1')
-  await expect(page.getByText('Invalid after an organization change')).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByText('Cancelled after an organization change')).toBeVisible({ timeout: 45_000 })
   // The reason has no full stop of its own; the next sentence must not run into it.
   await expect(page.getByText(`${reason}. It stays read-only`, { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save sign off page' })).toHaveCount(0)
@@ -1035,6 +1062,12 @@ test('Approval Inbox, History, BCM Board exports and Return/Approve flow', async
   await page.goto('/bianca/approval')
   await expect(page.getByRole('heading', { name: 'Waiting for my sign-off' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/approvals/inbox.xlsx')
+  const comingUp = page.getByTestId('bianca-coming-up')
+  await expect(page.getByRole('heading', { name: 'Coming up' })).toBeVisible()
+  await expect(page.getByText('In approval, with your step later in the order.')).toBeVisible()
+  await expect(comingUp.getByText('Corporate Security Group')).toBeVisible()
+  await expect(comingUp.getByText('BIA-2026-0005 · now at Group Head / IMT')).toBeVisible()
+  await expect(comingUp.getByText('Your step: Head of Sub-Directorate, 2 steps away')).toBeVisible()
 
   await page.getByRole('tab', { name: 'My history' }).click()
   await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', '/api/bianca/approvals/history.xlsx')
@@ -1854,15 +1887,15 @@ test('Monitoring detail Organization tab displays unit status, change timeline, 
         period_year: 2026,
         assessment_date: '2026-11-01',
         reason: 'annual_review',
-        status: 'invalid',
-        invalid_reason: 'Unit renamed in Master Data before approval completed (SK-ORG-12).',
+        status: 'cancelled',
+        invalid_reason: 'Unit closed in Master Data before approval completed (SK-ORG-12).',
         is_returned: false,
         revision_state: null,
-        status_group: 'invalid',
-        status_group_label: 'Invalid',
-        status_detail: 'invalid',
-        status_detail_label: 'Invalid',
-        raw_status: 'invalid',
+        status_group: 'final',
+        status_group_label: 'Final',
+        status_detail: 'cancelled',
+        status_detail_label: 'Cancelled',
+        raw_status: 'cancelled',
         can_edit: false,
         current_step_title: null,
         current_signoff_role: null,
@@ -1992,8 +2025,8 @@ test('Monitoring detail Organization tab displays unit status, change timeline, 
   const orgPanel = page.getByRole('tabpanel', { name: /Organization/ })
   await expect(orgPanel).toBeVisible({ timeout: 45_000 })
 
-  await expect(orgPanel.getByText('Assessment marked Invalid due to organization structure changes')).toBeVisible()
-  await expect(orgPanel.getByText('Unit renamed in Master Data before approval completed (SK-ORG-12).').first()).toBeVisible()
+  await expect(orgPanel.getByText('Assessment cancelled due to organization unit closure')).toBeVisible()
+  await expect(orgPanel.getByText('Unit closed in Master Data before approval completed (SK-ORG-12).').first()).toBeVisible()
   await expect(orgPanel.getByText('Moved / Renamed')).toBeVisible()
   await expect(orgPanel.getByText('Risk Management › Enterprise Risk & Resilience › Enterprise Risk')).toBeVisible()
 
@@ -2008,6 +2041,144 @@ test('Monitoring detail Organization tab displays unit status, change timeline, 
   await expect(orgPanel.getByText('erm-org-chart.pdf').first()).toBeVisible()
   await expect(orgPanel.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/bianca/assessments/4/org-structure')
   await expect(orgPanel.getByRole('link', { name: 'Open Organization' })).toHaveCount(0)
+
+  expect(pageErrors).toEqual([])
+})
+
+test('Monitoring detail Need Update banner allows starting an update draft (-R1) from a Final BIA', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  await setupBiancaMocks(page)
+
+  let startUpdateCalled = false
+  await page.route('/api/bianca/assessments/4/start-update', async (route) => {
+    startUpdateCalled = true
+    return route.fulfill({
+      status: 201,
+      json: { id: 99, ref_no: 'BIA-2026-0002-R1', status: 'draft' },
+    })
+  })
+
+  await page.route('/api/bianca/monitoring/assessments/4', async (route) => {
+    return route.fulfill({
+      json: {
+        id: 4,
+        ref_no: 'BIA-2026-0002',
+        config_version_id: 1,
+        config_version: 'V1',
+        period_year: 2026,
+        assessment_date: '2026-11-01',
+        reason: 'annual_review',
+        status: 'approved',
+        invalid_reason: null,
+        needs_update: true,
+        needs_update_reason: 'Organization change: Digital Banking renamed on 10 Dec 2026 (SK-ORG-55)',
+        needs_update_at: '2026-12-10T09:00:00Z',
+        update_draft: null,
+        can_start_update: true,
+        can_manage_need_update: true,
+        is_returned: false,
+        revision_state: null,
+        status_group: 'final',
+        status_group_label: 'Final',
+        status_detail: 'need_update',
+        status_detail_label: 'Need Update',
+        raw_status: 'final',
+        can_edit: false,
+        current_step_title: null,
+        current_signoff_role: null,
+        created_by: 'Test User',
+        approved_at: '2026-11-15',
+        renewal_date: '2027-11-15',
+        days_left: 340,
+        bucket: 'later',
+        assessor: 'Test User',
+        periods: ['4 hours', 'Day 1'],
+        group: {
+          id: 10,
+          name: 'Digital Channels Group',
+          code: 'DCG-01',
+          directorate: 'Retail Banking',
+          sub_directorate: 'Digital Banking',
+          main_building: 'Menara Sudirman',
+          alt_building: 'Work From Home',
+          description: 'Digital channels',
+          main_address: 'Jl. Sudirman',
+          alt_address: 'Work From Home',
+          recovery_strategy: 'Alternate site',
+        },
+        coordinator: { id: 1, name: 'Test User', nik: 'NIK001', email: 'test@example.com', phone: '081111111', phone_2: null },
+        alt_coordinator: { id: null, name: '—', nik: '—', email: '—', phone: '—', phone_2: null },
+        ra_questionnaire: {
+          considered_bc: 'Yes',
+          considered_bc_flag: true,
+          tools_used: 'ORMS',
+          controls_included: 'Yes',
+          controls_included_flag: true,
+          ra_justification_required: false,
+          location_ra_completed: 'Yes',
+          location_ra_completed_flag: true,
+          senior_mgmt: 1,
+          middle_mgmt: 2,
+          executive_mgr: 3,
+          staff: 4,
+          others: 0,
+          others_note: null,
+          personnel_breakdown: [],
+          total_staff: 10,
+        },
+        impact_reference: {
+          loss_alert_idr: 4_000_000_000,
+          score_alert: 3,
+          scores: [1, 2, 3],
+          financial_bands: [],
+          impact_matrix: [],
+          expected_mtd: [{ value: '4 hours', category: 'Business Critical' }],
+          alternate_site_by_category: { 'Business Critical': ['Work From Home'] },
+        },
+        guides: { attestation: 'I confirm this BIA.' },
+        loss_totals: { fin_loss_4h: 0, fin_loss_d1: 0, peak_loss: 0, peak_period: 'Day 1' },
+        notes: {},
+        highest_category: 'Business Critical',
+        shortest_mtd: '4 hours',
+        function_count: 0,
+        gaps: { details: [], impact: [], dependencies: [], recovery: [] },
+        functions: [],
+        signoffs: [],
+        events: [],
+        comments: [],
+        group_users: [],
+        directorate_users: [],
+        org_structure: null,
+        org_structure_versions: [],
+        organization_unit: {
+          directorate: 'Retail Banking',
+          sub_directorate: 'Digital Channels & Banking',
+          org_group: 'Digital Channels Group',
+          code: 'DCG-01',
+          origin: 'hr',
+          description: null,
+          is_active: true,
+          exists: true,
+          path_changed: true,
+        },
+        org_changes: [],
+        renewal_of: null,
+      },
+    })
+  })
+
+  await page.goto('/bianca/monitoring/4')
+  await expect(page.getByText('Need Update', { exact: true }).first()).toBeVisible({ timeout: 45_000 })
+  await expect(page.getByText('This Final BIA requires an update (Need Update)')).toBeVisible()
+  await expect(page.getByText('Organization change: Digital Banking renamed on 10 Dec 2026 (SK-ORG-55)').first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Update BIA' }).first().click()
+  const confirmDialog = page.getByRole('dialog')
+  await expect(confirmDialog).toBeVisible()
+  await confirmDialog.getByRole('button', { name: 'Update BIA' }).click()
+  await expect.poll(() => startUpdateCalled).toBe(true)
 
   expect(pageErrors).toEqual([])
 })

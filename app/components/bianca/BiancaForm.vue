@@ -69,6 +69,31 @@ const uploading = ref(false)
 const activityOpen = ref(false)
 const pdf = useBiancaPdf()
 const renewing = ref(false)
+const startingUpdate = ref(false)
+/** A final BIA flagged as Need Update: create an update draft with the latest Master Data path. */
+async function startUpdate() {
+  if (!saved.value || startingUpdate.value) return
+  if (!await confirm({
+    title: 'Create BIA update draft?',
+    description: `Creates an editable update draft (${saved.value.ref_no ?? `#${saved.value.id}`}-R…) copied from this BIA with the latest Master Data organization path. The existing Final BIA stays active until approved.`,
+    confirmLabel: 'Update BIA',
+  })) return
+  startingUpdate.value = true
+  try {
+    const draft = await biancaApi.startUpdate(saved.value.id)
+    toast.add({
+      title: `${draft.ref_no ?? 'Update draft'} created`.trim(),
+      description: 'Review and submit the updated unit and coordinator details in Manage.',
+      color: 'warning',
+      icon: 'i-lucide-refresh-cw',
+    })
+    await navigateTo(biancaPath(draft.id))
+  } catch (err) {
+    toast.add({ title: 'Could not start BIA update', description: apiErrorMessage(err), color: 'error', icon: 'i-lucide-circle-alert' })
+  } finally {
+    startingUpdate.value = false
+  }
+}
 /** A final BIA: start its renewal (a draft copied from it, for its owner) and open the draft. */
 async function startRenewal() {
   if (!saved.value) return
@@ -137,7 +162,7 @@ const orgTabBadge = computed(() => {
   if (!current) return undefined
   const count = current.org_changes?.length ?? 0
   if (count > 0) return count
-  if (current.status === 'invalid' || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
+  if (current.status === 'cancelled' || current.needs_update || current.organization_unit?.path_changed || (current.organization_unit && !current.organization_unit.is_active)) {
     return '!'
   }
   return undefined
@@ -1615,12 +1640,12 @@ const people = [
       :ui="{ description: 'whitespace-pre-line' }"
     />
     <UAlert
-      v-if="saved?.status === 'invalid'"
-      color="error"
+      v-if="saved?.status === 'cancelled'"
+      color="neutral"
       variant="subtle"
-      icon="i-lucide-octagon-x"
-      title="Invalid after an organization change"
-      :description="`${formatSentence(saved.invalid_reason ?? 'Its unit changed in the organization structure.')} It stays read-only for reference; start a new BIA for the unit.`"
+      icon="i-lucide-ban"
+      :title="saved.invalid_reason && !saved.invalid_reason.startsWith('Organization change:') ? 'Cancelled' : 'Cancelled after an organization change'"
+      :description="`${formatSentence(saved.invalid_reason ?? 'Its unit was closed in the organization structure.')} It stays read-only for reference.`"
     />
     <UAlert
       v-else-if="!editable && saved"
@@ -1629,6 +1654,14 @@ const people = [
       :icon="saved.window?.phase === 'closed' ? 'i-lucide-calendar-x' : 'i-lucide-lock'"
       :title="saved.window?.phase === 'closed' ? `Read only: its assessment window closed${saved.window.edit_until ? ` (last day ${formatDate(saved.window.edit_until)})` : ''}` : 'This BIA can\'t be edited'"
       :description="saved.window?.phase === 'closed' ? 'It can be changed and submitted again when the next window opens, or when BCM Admin grants a window exception for this Group.' : 'Only a draft you created can be edited.'"
+    />
+    <UAlert
+      v-if="saved?.status === 'draft' && saved?.needs_update"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-refresh-cw"
+      title="Draft flagged as Need Update"
+      :description="saved.needs_update_reason || 'An organization change affected this draft. Review the Organization tab and align the unit details before submitting.'"
     />
 
     <!-- What blocks the submit, and apart from it what is only worth a look (it doesn't block) -->
@@ -3329,6 +3362,11 @@ const people = [
         v-if="saved"
         :status="saved.status"
         :invalid-reason="saved.invalid_reason"
+        :needs-update="saved.needs_update"
+        :needs-update-reason="saved.needs_update_reason"
+        :can-start-update="saved.can_start_update"
+        :starting-update="startingUpdate"
+        :update-draft="saved.update_draft"
         :recorded-group="{
           directorate: org.directorate,
           sub_directorate: org.sub_directorate,
@@ -3339,6 +3377,7 @@ const people = [
         :org-changes="saved.org_changes"
         :can-manage-organization="canManageOrganization"
         spacing-class="space-y-3.5"
+        @start-update="startUpdate"
       />
       <UCard v-else>
         <div class="space-y-2 py-2 text-sm text-muted">

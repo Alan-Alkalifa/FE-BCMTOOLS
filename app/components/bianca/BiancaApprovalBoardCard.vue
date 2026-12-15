@@ -19,7 +19,7 @@ const props = defineProps<{
   sorting?: Array<{ id: string, desc: boolean }>
   sortingOptions?: { manualSorting: boolean }
   nudgingBulk: boolean
-  picked: Set<number>
+  picked: Set<string>
   allPicked: boolean | 'indeterminate'
   pageTo: (page: number) => { query: Record<string, unknown> }
   actionsFor: (row: BiancaBoardRow) => DropdownMenuItem[]
@@ -40,7 +40,10 @@ const category = defineModel<string>('category', { required: true })
 const approver = defineModel<number | null>('approver', { required: true })
 
 const { can } = useAuth()
-const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(row.id)).length)
+function pickedKey(row: BiancaBoardRow) {
+  return `${row.kind === 'shared' ? 'shared' : 'bia'}:${row.id}`
+}
+const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(pickedKey(row))).length)
 </script>
 
 <template>
@@ -148,23 +151,37 @@ const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(r
       </template>
       <template #select-cell="{ row }">
         <UCheckbox
-          :model-value="picked.has(row.original.id)"
+          :model-value="picked.has(pickedKey(row.original))"
           :aria-label="`Select ${row.original.ref_no ?? `#${row.original.id}`}`"
           @update:model-value="emit('pick', row.original, $event)"
         />
       </template>
       <template #org_group-cell="{ row }">
         <NuxtLink
-          :to="biancaApprovalPath(row.original.id)"
+          :to="biancaApprovalPath(row.original.id, row.original.kind)"
           class="font-medium text-primary hover:underline"
         >
           {{ row.original.org_group || 'BIA' }}
         </NuxtLink>
+        <UBadge
+          v-if="row.original.kind === 'shared'"
+          color="info"
+          variant="soft"
+          size="xs"
+          class="ms-1.5"
+        >
+          Shared BIA
+        </UBadge>
         <p
-          v-if="row.original.directorate"
+          v-if="row.original.target_ref_no || row.original.directorate"
           class="text-xs text-muted"
         >
-          {{ row.original.directorate }}
+          <template v-if="row.original.kind === 'shared' && row.original.target_ref_no">
+            → {{ row.original.target_ref_no }}{{ row.original.target_org_group ? ` (${row.original.target_org_group})` : '' }}
+          </template>
+          <template v-else>
+            {{ row.original.directorate }}
+          </template>
         </p>
       </template>
       <template #ref_no-cell="{ row }">
@@ -201,7 +218,7 @@ const pickedCount = computed(() => props.rows.filter((row) => props.picked.has(r
         >
           <div
             v-for="s in row.original.steps"
-            :key="s.role"
+            :key="s.key ?? s.role"
             class="flex items-center gap-1.5"
           >
             <UBadge
