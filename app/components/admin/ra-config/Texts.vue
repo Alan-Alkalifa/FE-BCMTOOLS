@@ -3,7 +3,8 @@ import type { RaConfigTextField, RaConfigVersion } from '~/composables/useRaConf
 
 /**
  * The texts of this version, all in English, as one table: where each appears, its title and
- * its text. An empty text uses the default (shown greyed in the empty box). One Save.
+ * its text. Each box holds the text used today (the saved one, or the default when none is
+ * saved), to edit as it is. A box cleared, or left as the default, uses the default. One Save.
  */
 const props = defineProps<{ version: RaConfigVersion }>()
 const emit = defineEmits<{ saved: [version: RaConfigVersion] }>()
@@ -16,6 +17,7 @@ const FIELDS: TextRow[] = [
   { key: 'risk_summary_note_en', where: 'Assessment › Risk summary tab, at the top, and the report', title: 'Risk summary note', rows: 5 },
   { key: 'signoff_statement_en', where: 'Assessment › Sign-off tab, and the report', title: 'Sign-off statement', rows: 5 },
   { key: 'building_pending_note_en', where: 'Assessment › Sign-off tab, when the building waits for approval', title: 'Building approver card', rows: 3 },
+  { key: 'mitigation_note_en', where: 'Assessment › Hazards tab, under Existing mitigation measures', title: 'Existing mitigation note', rows: 2 },
 ]
 
 /** Every text of the version: the known ones in order, then any other the version stores. */
@@ -35,8 +37,12 @@ const rows = computed<TextRow[]>(() => keysOf(props.version).map((key) =>
 
 const part = useRaConfigPart(
   computed(() => props.version),
-  (value) => Object.fromEntries(keysOf(value).map((key) => [key, value.stored_texts[key] ?? ''])) as Record<RaConfigTextField, string>,
-  (code, value) => raConfigApi.setTexts(code, Object.fromEntries(Object.entries(value).map(([key, text]) => [key, text.trim() || null]))),
+  (value) => Object.fromEntries(keysOf(value).map((key) => [key, value.stored_texts[key] || value.default_texts[key] || ''])) as Record<RaConfigTextField, string>,
+  // The default as it is (or nothing) is not stored: the version keeps using the default.
+  (code, value) => raConfigApi.setTexts(code, Object.fromEntries(Object.entries(value).map(([key, text]) => {
+    const kept = text.trim()
+    return [key, kept && kept !== (props.version.default_texts[key as RaConfigTextField] ?? '').trim() ? kept : null]
+  }))),
   (saved) => emit('saved', saved),
   'Statements and notes saved',
 )
@@ -138,7 +144,6 @@ async function undo() {
                 v-model="draft[row.key]"
                 lang="en"
                 :rows="row.rows"
-                :placeholder="version.default_texts[row.key] ?? ''"
                 :disabled="!editable"
                 autoresize
                 class="w-full min-w-72"

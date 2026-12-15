@@ -30,6 +30,7 @@ export type RaConfigTextField
     | 'signoff_statement_en'
     | 'risk_summary_note_en'
     | 'building_pending_note_en'
+    | 'mitigation_note_en'
 
 export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVersionMeta {
   stored_texts: Record<RaConfigTextField, string | null>
@@ -176,7 +177,8 @@ export const raConfigApi = {
   publish: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/publish'), { method: 'POST' }),
   setWindows: (version: RaVersionRef, body: { windows: ConfigWindow[], availability: Record<string, WindowAvailability> }) =>
     $fetch<RaConfigVersion>(at(version, '/windows'), { method: 'PUT', body }),
-  divisions: (version: RaVersionRef) => $fetch<{ items: RaDivision[] }>(at(version, '/divisions')),
+  /** `directorates`: what a division picks from (the user directory's; an older API leaves it out). */
+  divisions: (version: RaVersionRef) => $fetch<{ items: RaDivision[], directorates?: string[] }>(at(version, '/divisions')),
   createDivision: (version: RaVersionRef, body: RaDivisionInput) =>
     $fetch<RaDivision>(at(version, '/divisions'), { method: 'POST', body }),
   updateDivision: (version: RaVersionRef, id: number, body: Partial<RaDivisionInput> & { is_active?: boolean }) =>

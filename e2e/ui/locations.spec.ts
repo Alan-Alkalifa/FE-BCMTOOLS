@@ -160,7 +160,7 @@ test('an RA of a building waiting for approval is signed by the building approve
   // The card: its heading names the step's signer, its text comes from RA configuration.
   const card = page.getByTestId('building-approver-card')
   await expect(card).toContainText('The head office is waiting for approval', { timeout: 60_000 })
-  await expect(card.getByRole('heading', { name: 'Must be signed by the Building Approver first' })).toBeVisible()
+  await expect(card.getByText('Must be signed by the Building Approver first', { exact: true }).first()).toBeVisible()
   await expect(card).toContainText('this assessment must be signed by the Building approver first, before the other signers.')
   await expect(card).toContainText('Building approved by')
   // The building approver is step 1, before the other four.

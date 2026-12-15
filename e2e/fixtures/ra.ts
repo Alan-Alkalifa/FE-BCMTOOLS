@@ -50,6 +50,8 @@ export { ASSESSMENT, BRANCH_ASSESSMENT, BRANCH_FORMULA, BRANCH_LOCATION, FORMULA
 export const HAZARD_INTRO = 'Identify all threats relevant to the location. Threats that are not relevant to the workplace do not need to be filled in and may be marked as Not Applicable (NA). Threats classified as "Historical of Occurrence" must be assessed.'
 export const STATEMENT_EN = 'I declare that the Risk Assessment carried out on the business functions is ACCURATE and CORRECT.'
 export const CIM_NOTE_EN = 'All threats with a Residual Risk above "Medium" must be followed up through Control Issue Management (CIM) by the unit concerned.'
+/** Statements and notes > Existing mitigation note, the default. */
+export const MITIGATION_NOTE = 'Every gross risk with a probability or impact of 1 doesn\'t need existing mitigation measures.'
 type Mode = 'chosen' | 'default' | 'fixed' | 'lic' | 'licom'
 function steps(rows: [string, string, string, Mode][]) {
   return rows.map(([code, label, title, mode], index) => ({
@@ -92,6 +94,7 @@ export function withTexts<T extends { kind: string }>(formula: T) {
     hazard_intro: HAZARD_INTRO,
     signoff_statement_en: STATEMENT_EN,
     risk_summary_note_en: CIM_NOTE_EN,
+    mitigation_note_en: MITIGATION_NOTE,
     building_pending_note_en: `This ${formula.kind === 'branch' ? 'branch' : 'building'} is waiting for approval, so this assessment must be signed by the Building approver first, before the other signers. Their signature also approves the ${formula.kind === 'branch' ? 'branch' : 'building'}, which then becomes active.`,
     type_description: formula.kind === 'branch' ? 'The branch that is assessed each RA cycle.' : 'The building or work location that is assessed each RA cycle.',
     signoff_steps: SIGNOFF_STEPS[formula.kind as keyof typeof SIGNOFF_STEPS],
@@ -103,10 +106,13 @@ export const BUILDING_TYPES = [
   { kind: 'branch', label: 'Branch', description: 'The branch that is assessed each RA cycle.' },
 ]
 
+/** Divisions of the active version. Human Resources was saved before divisions had a directorate. */
 export const DIVISIONS = [
-  { id: 101, name: 'Cash & Payment Operations', mtd: '0-4 hours', critical_rating: 'Critical', is_active: true },
-  { id: 102, name: 'Human Resources', mtd: '24-48 hours', critical_rating: 'Necessary', is_active: true },
+  { id: 101, name: 'Cash & Payment Operations', directorate: 'Operations' as string | null, mtd: '0-4 hours', critical_rating: 'Critical', is_active: true },
+  { id: 102, name: 'Human Resources', directorate: null as string | null, mtd: '24-48 hours', critical_rating: 'Necessary', is_active: true },
 ]
+/** The user directory's directorates (what a division picks from). */
+export const DIRECTORATES = ['Human Capital', 'Operations', 'Retail Banking']
 
 export const LOCATIONS = [
   {
@@ -149,7 +155,7 @@ export const EMPTY_LOCATION = {
   assessments: [],
   contacts: [],
   occupants: [],
-  occupant_summary: { units: 0, employees: 0, disabled: 0, pregnant: 0, with_bcp: 0, with_alternate_site: 0 },
+  occupant_summary: { units: 0, employees: 0, with_bcp: 0, with_alternate_site: 0 },
   recovery_team: [],
   call_tree: [],
   onsite_capacity: 0,
@@ -387,6 +393,8 @@ export interface RaMockLog {
   approvals: [string, unknown][]
   /** Bodies of POST /api/ra/assessments/{id}/comments. */
   comments?: unknown[]
+  /** Query strings of GET /api/ra/assessments (Manage, Monitoring). */
+  assessmentQueries: string[]
 }
 
 /** A review comment as the API returns it (`comments` on the RA). */
@@ -516,9 +524,11 @@ export async function mockRa(
     commentTabs?: string[]
     /** The signed-in user is the RA's assessor or LICOM (they only read the comments). */
     myRole?: 'assessor' | 'licom'
+    /** Fields put on Manage's row (e.g. a rejected draft's revision state and next step). */
+    manageRow?: Record<string, unknown>
   } = {},
 ) {
-  const log: RaMockLog = { ratings: [], created: [], signoff: [], lists: {}, deletedLocations: [], exports: [], workflow: [], generated: [], locationQueries: [], approvals: [] }
+  const log: RaMockLog = { ratings: [], created: [], signoff: [], lists: {}, deletedLocations: [], exports: [], workflow: [], generated: [], locationQueries: [], approvals: [], assessmentQueries: [] }
   // The signed-in user's profile: their mobile number fills the LIC's on New assessment.
   await page.route('**/api/me/profile', (route) => route.fulfill({ json: { id: 1, display_name: 'Test User', email: 'test@example.com', mobile_phone: '081312262739' } }))
   const current = structuredClone(ASSESSMENT) as typeof ASSESSMENT & MockAssessment
@@ -778,8 +788,9 @@ export async function mockRa(
       const level = url.searchParams.get('level')
       const summary = url.searchParams.get('kind') === 'branch' ? BRANCH_SUMMARY : SUMMARY
       // Manage (mine=1) rows also carry the user's role and the next step, as SCCA's.
+      log.assessmentQueries.push(url.search)
       const row = url.searchParams.get('mine') === '1'
-        ? { ...summary, my_role: 'assessor', next_step: 'Rate all 33 hazards', renewal_of: null }
+        ? { ...summary, my_role: 'assessor', next_step: 'Rate all 33 hazards', renewal_of: null, ...options.manageRow }
         : summary
       const items = level && level !== summary.highest_residual_level ? [] : [row]
       await route.fulfill({ json: { items, page: 1, per_page: 25, total: items.length, pages: 1 } })

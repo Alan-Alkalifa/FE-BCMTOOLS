@@ -3,8 +3,9 @@ import type { TableColumn } from '@nuxt/ui'
 import type { RaLocationDetail, RaOccupant } from '~/composables/useRa'
 import RaOccupantModal from '~/components/ra/RaOccupantModal.vue'
 
-/** `draft`: the divisions are kept on the page (`saved` carries them) and saved with the rest. */
-const props = defineProps<{ location: RaLocationDetail, draft?: boolean }>()
+/** `draft`: the divisions are kept on the page (`saved` carries them) and saved with the rest.
+ *  `readonly`: shown, not changed (an RA under review); search and the view switch still work. */
+const props = defineProps<{ location: RaLocationDetail, draft?: boolean, readonly?: boolean }>()
 const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
 const ra = useRaModule()
 
@@ -47,8 +48,6 @@ const profileColumns: TableColumn<Row>[] = [
   { accessorKey: 'unit_name', header: 'Division', meta: wrap },
   { accessorKey: 'directorate', header: 'Directorate', meta: wrap },
   { accessorKey: 'employee_count', header: 'Employees', meta: right },
-  { accessorKey: 'disabled_count', header: 'Disability', meta: right },
-  { accessorKey: 'pregnant_count', header: 'Pregnant', meta: right },
   { accessorKey: 'shift_work', header: 'Shifts' },
   { id: 'actions', header: '', meta: { class: { td: 'w-0 whitespace-nowrap' } } },
 ]
@@ -65,13 +64,11 @@ const strategyColumns: TableColumn<Row>[] = [
 ]
 
 function summaryOf(occupants: RaOccupant[]) {
-  const total = (field: 'employee_count' | 'disabled_count' | 'pregnant_count') =>
+  const total = (field: 'employee_count') =>
     occupants.reduce((sum, row) => sum + (row[field] ?? 0), 0)
   return {
     units: occupants.length,
     employees: total('employee_count'),
-    disabled: total('disabled_count'),
-    pregnant: total('pregnant_count'),
     with_bcp: occupants.filter((row) => row.has_bcp === true).length,
     with_alternate_site: occupants.filter((row) => row.alternate_site === true).length,
   }
@@ -100,9 +97,11 @@ async function save(occupants: RaOccupant[], message: string) {
 }
 
 async function edit(row?: Row) {
+  // The dialog stays mounted between opens: read the division list again each time, so a
+  // division BCM published since (or a list that failed to load) shows.
+  refreshNuxtData(`ra-divisions-${ra.value.kind}`)
   const occupant = await modal.open({
     occupant: row ? props.location.occupants[row.index] : undefined,
-    directorates: props.location.occupants.map((item) => item.directorate ?? ''),
     kind: ra.value.kind,
   }).result
   if (!occupant) return
@@ -165,6 +164,7 @@ async function remove(row: Row) {
             </p>
           </div>
           <UButton
+            v-if="!readonly"
             icon="i-lucide-plus"
             label="Add division"
             @click="edit()"
@@ -205,12 +205,6 @@ async function remove(row: Row) {
         </template>
         <template #employee_count-cell="{ row }">
           {{ formatNumber(row.original.employee_count, 0) ?? '—' }}
-        </template>
-        <template #disabled_count-cell="{ row }">
-          {{ formatNumber(row.original.disabled_count, 0) ?? '—' }}
-        </template>
-        <template #pregnant_count-cell="{ row }">
-          {{ formatNumber(row.original.pregnant_count, 0) ?? '—' }}
         </template>
         <template #shift_work-cell="{ row }">
           <span v-if="row.original.shift_work === true">{{ row.original.shift_times || 'Yes' }}</span>
@@ -263,7 +257,10 @@ async function remove(row: Row) {
           >—</span>
         </template>
         <template #actions-cell="{ row }">
-          <div class="flex justify-end gap-1">
+          <div
+            v-if="!readonly"
+            class="flex justify-end gap-1"
+          >
             <UTooltip text="Edit division">
               <UButton
                 color="neutral"

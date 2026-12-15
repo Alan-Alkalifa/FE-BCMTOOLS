@@ -11,6 +11,11 @@ import type { RaEmergencyPlace, RaNearbyKind, RaNearbyPlace } from '~/composable
  * the others, around the pin or (without one) of the building's city. A contact picked from a
  * place shows what that place shows now: "Update from place" copies it (the contact never
  * changes by itself) and, for a BCM Administrator, "Edit place" corrects the place itself.
+ *
+ * A contact stays linked to its place only while its name and address are the place's own
+ * (compared trimmed, ignoring case and repeated spaces; the API checks the same). Changed by the
+ * user, it is their own contact: the place is offered again in Nearby places and the link is
+ * dropped on save. A phone number added keeps the link; changing the text back doesn't relink.
  */
 
 /** `draft`: not saved here; the page collects the contacts (`collect`) and saves them with the rest. */
@@ -52,6 +57,10 @@ interface Row {
   /** From the nearby places and not saved yet. `untouched`: as it was put in, while nothing has
    *  changed it (null for a place the user picked). */
   suggestion?: { distance: number | null, untouched: string | null }
+  /** The place's own name and address, while the contact is linked to it. */
+  place?: { name: string, address: string }
+  /** Its name or address was changed: no longer the place's (never linked again). */
+  unlinked?: boolean
 }
 
 let nextKey = 0
@@ -66,13 +75,22 @@ function toRow(contact: Partial<RaContact> & { kind: RaContactKind }): Row {
     floor: contact.floor ?? '',
     address: contact.address ?? '',
     osm_ref: contact.osm_ref ?? '',
+    // Saved with its place: the API kept the link only while the text was the place's own.
+    place: contact.osm_ref ? { name: contact.name ?? '', address: contact.address ?? '' } : undefined,
   }
 }
 
 const rows = ref<Row[]>([])
 
-function values({ key: _key, suggestion: _suggestion, ...row }: Row) {
+function values({ key: _key, suggestion: _suggestion, place: _place, unlinked: _unlinked, ...row }: Row) {
   return row
+}
+
+const sameText = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase()
+/** Linked to its nearby place: picked from it, and its name and address are still the place's. */
+function linked(row: Row) {
+  return Boolean(row.osm_ref && row.place && !row.unlinked
+    && sameText(row.name, row.place.name) && sameText(row.address, row.place.address))
 }
 /** A draft put in by the app that the user hasn't changed. */
 function untouched(row: Row) {
@@ -108,7 +126,14 @@ const nearby = useRaNearbyContacts({
 })
 
 function fill(row: Row, place: RaNearbyPlace) {
-  Object.assign(row, { name: place.name, phone: place.phone, address: place.address, osm_ref: place.osm_ref })
+  Object.assign(row, {
+    name: place.name,
+    phone: place.phone,
+    address: place.address,
+    osm_ref: place.osm_ref,
+    place: { name: place.name, address: place.address },
+    unlinked: false,
+  })
 }
 
 /** The nearest first of a pin's places; a city's list has no nearest. */
@@ -136,6 +161,13 @@ watch(nearby.places, () => {
   suggestPlaces()
 }, { immediate: true })
 watch(rows, () => {
+  // A name or address changed by the user: their own contact from now on.
+  for (const row of rows.value) {
+    if (row.osm_ref && row.place && !row.unlinked && !linked(row)) {
+      row.unlinked = true
+      row.suggestion = undefined
+    }
+  }
   if (dirty) dirty.value = content() !== snapshot.value
 }, { deep: true })
 
@@ -156,13 +188,12 @@ function showNearby(kind: RaNearbyKind) {
 }
 const listTitle = computed(() => `Nearby: ${RA_CONTACT_KINDS.find((kind) => kind.value === listed.value)?.label ?? ''}`)
 
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 /** An OpenStreetMap element was saved as "node/123" before it was "osm:node/123". */
 const element = (ref: string) => ref.replace(/^osm:/, '')
+/** A place a contact is linked to: "Already added". A contact the user changed doesn't count. */
 function isAdded(place: RaNearbyPlace) {
   const refs = [place.osm_ref, ...place.also_refs ?? []].map(element)
-  return rows.value.some((row) => row.kind === listed.value
-    && ((row.osm_ref && refs.includes(element(row.osm_ref))) || sameName(row.name, place.name)))
+  return rows.value.some((row) => row.kind === listed.value && linked(row) && refs.includes(element(row.osm_ref)))
 }
 
 /** "Use": the kind's empty row, or a new one. */
@@ -180,18 +211,20 @@ function usePlace(place: RaNearbyPlace) {
 
 // What the places behind the contacts show now.
 const contactPlaces = useRaContactPlaces(() => rows.value.map((row) => row.osm_ref))
-const placeOf = (row: Row) => (row.osm_ref ? contactPlaces.places.value.get(placeRef(row.osm_ref)) : undefined)
+const placeOf = (row: Row) => (linked(row) ? contactPlaces.places.value.get(placeRef(row.osm_ref)) : undefined)
 const PLACE_FIELDS = ['name', 'phone', 'address'] as const
 /** What the place shows that the contact doesn't: a field the place has no value for stays as it is. */
 function newerFromPlace(row: Row, place: RaEmergencyPlace) {
   return PLACE_FIELDS.filter((field) => place[field].trim() && place[field].trim() !== row[field].trim())
 }
 function updateFromPlace(row: Row, place: RaEmergencyPlace) {
+  // The place's own text: still linked to it.
+  row.place = { name: place.name.trim() || row.name, address: place.address.trim() || row.address }
   for (const field of newerFromPlace(row, place)) row[field] = place[field].trim()
 }
 
 // Places shown or kept are credited to whoever gave them.
-const credited = computed(() => nearby.state.value === 'ready' || rows.value.some((row) => row.suggestion || row.osm_ref))
+const credited = computed(() => nearby.state.value === 'ready' || rows.value.some((row) => row.suggestion || linked(row)))
 const creditSource = computed(() => nearby.places.value?.source
   ?? contactPlaces.source.value
   ?? (rows.value.some((row) => row.osm_ref.startsWith('geoapify:')) ? 'geoapify' : 'overpass'))
@@ -243,10 +276,10 @@ function collect(): RaContact[] | null {
   }
   return rows.value
     .filter(filled)
-    // Only a contact that came from OpenStreetMap sends its reference.
+    // Only a contact still linked to its nearby place sends its reference.
     .map((row) => {
       const { osm_ref: ref, ...contact } = values(row)
-      return blankToNull(ref ? { ...contact, osm_ref: ref } : contact) as RaContact
+      return blankToNull(ref && linked(row) ? { ...contact, osm_ref: ref } : contact) as RaContact
     })
 }
 defineExpose({ collect })
@@ -367,8 +400,15 @@ async function save() {
           :key="row.key"
           class="grid gap-3 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
         >
+          <p
+            v-if="group.value !== 'floor_warden' && filled(row) && !linked(row)"
+            class="text-xs text-muted sm:col-span-3"
+            :data-testid="`own-contact-${row.key}`"
+          >
+            Typed in by you. Not linked to a nearby place.
+          </p>
           <div
-            v-if="row.suggestion"
+            v-else-if="row.suggestion"
             class="flex flex-wrap items-center gap-2 sm:col-span-3"
           >
             <UBadge

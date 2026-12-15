@@ -20,9 +20,12 @@ const props = withDefaults(defineProps<{
   current?: RaUserRef | null
   disabled?: boolean
   placeholder?: string
+  /** Users never offered, whatever the search or filters: the assessor for the LICOM. */
+  exclude?: readonly number[]
 }>(), {
   current: null,
   disabled: false,
+  exclude: () => [],
   placeholder: 'Search by name or email',
 })
 const emit = defineEmits<{ picked: [user: RaUserRef | null] }>()
@@ -62,10 +65,11 @@ function toItem(user: RaUserRef & { department?: string | null }): Item {
 }
 
 const items = computed(() => {
-  const current = props.current && !found.value.some((item) => item.value === props.current!.id)
+  const offered = found.value.filter((item) => !props.exclude.includes(item.value))
+  const current = props.current && !props.exclude.includes(props.current.id) && !offered.some((item) => item.value === props.current!.id)
     ? [toItem(props.current)]
     : []
-  return [...current, ...found.value]
+  return [...current, ...offered]
 })
 
 let latest = 0

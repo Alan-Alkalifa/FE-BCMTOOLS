@@ -49,63 +49,49 @@ function status(code: string): { label: string, color: 'success' | 'info' | 'neu
 </script>
 
 <template>
-  <UCard
+  <!-- SCCA's notice style (a subtle alert), so it sits with the rest of the Sign-off tab. -->
+  <UAlert
     v-if="shown"
-    class="ring-2 ring-warning"
-    :ui="{ header: 'bg-warning/10' }"
+    color="warning"
+    variant="subtle"
+    icon="i-lucide-building-2"
+    :title="heading"
     data-testid="building-approver-card"
   >
-    <template #header>
-      <div class="flex items-start gap-3">
-        <span
-          class="flex size-10 shrink-0 items-center justify-center rounded-full bg-warning/20 text-warning"
-          aria-hidden="true"
-        >
-          <UIcon
-            name="i-lucide-building-2"
-            class="size-5"
-          />
-        </span>
-        <div>
-          <p class="text-xs font-medium text-warning">
-            The {{ ra.location.lower }} is waiting for approval
-          </p>
-          <h2 class="text-lg font-semibold text-highlighted">
-            {{ heading }}
-          </h2>
-          <p
-            v-if="formula.building_pending_note_en"
-            class="mt-1 whitespace-pre-line text-sm text-muted"
-          >
-            {{ formula.building_pending_note_en }}
-          </p>
-        </div>
-      </div>
-    </template>
-
-    <ul class="divide-y divide-default">
-      <li
-        v-for="step in steps"
-        :key="step.code"
-        class="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
+    <template #description>
+      <p class="font-medium">
+        The {{ ra.location.lower }} is waiting for approval
+      </p>
+      <p
+        v-if="formula.building_pending_note_en"
+        class="mt-1 whitespace-pre-line"
       >
-        <div>
-          <p class="font-medium">
-            {{ step.label }}
-          </p>
-          <p class="text-sm text-muted">
-            {{ step.title }}<template v-if="signer(step.code)">
-              · {{ signer(step.code) }}
-            </template>
-          </p>
-        </div>
-        <UBadge
-          :color="status(step.code).color"
-          variant="subtle"
-          :icon="status(step.code).icon"
-          :label="status(step.code).label"
-        />
-      </li>
-    </ul>
-  </UCard>
+        {{ formula.building_pending_note_en }}
+      </p>
+      <ul class="mt-2 divide-y divide-warning/20">
+        <li
+          v-for="step in steps"
+          :key="step.code"
+          class="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
+        >
+          <div>
+            <p class="font-medium text-highlighted">
+              {{ step.label }}
+            </p>
+            <p class="text-muted">
+              {{ step.title }}<template v-if="signer(step.code)">
+                · {{ signer(step.code) }}
+              </template>
+            </p>
+          </div>
+          <UBadge
+            :color="status(step.code).color"
+            variant="subtle"
+            :icon="status(step.code).icon"
+            :label="status(step.code).label"
+          />
+        </li>
+      </ul>
+    </template>
+  </UAlert>
 </template>

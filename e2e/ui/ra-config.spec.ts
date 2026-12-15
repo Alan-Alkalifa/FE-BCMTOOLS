@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { USER, signIn } from '../fixtures/auth'
-import { BRANCH_FORMULA, DIVISIONS, FORMULA, RA_VERSION_WINDOWS, withTexts } from '../fixtures/ra'
+import { BRANCH_FORMULA, DIRECTORATES, DIVISIONS, FORMULA, MITIGATION_NOTE, RA_VERSION_WINDOWS, withTexts } from '../fixtures/ra'
 
 test.setTimeout(90_000)
 
@@ -39,8 +39,8 @@ function version(formula: { kind: string, code: string, name: string }, code: st
     published_by: null,
     published_at: null,
     used_by: status === 'active' ? 3 : 0,
-    stored_texts: { type_description: null, hazard_intro: null, signoff_statement_en: null, risk_summary_note_en: null },
-    default_texts: { hazard_intro: texts.hazard_intro, signoff_statement_en: texts.signoff_statement_en },
+    stored_texts: { type_description: null, hazard_intro: null, signoff_statement_en: null, risk_summary_note_en: null, mitigation_note_en: null },
+    default_texts: { hazard_intro: texts.hazard_intro, signoff_statement_en: texts.signoff_statement_en, mitigation_note_en: MITIGATION_NOTE },
     default_steps: texts.signoff_steps,
     ...structuredClone(RA_VERSION_WINDOWS),
     problems: [],
@@ -165,7 +165,7 @@ async function mockRaConfig(page: Page) {
       divisions.push(row)
       return route.fulfill({ status: 201, json: row })
     }
-    if (path.endsWith('/divisions')) return route.fulfill({ json: { items: divisions } })
+    if (path.endsWith('/divisions')) return route.fulfill({ json: { items: divisions, directorates: DIRECTORATES } })
     if (path.endsWith('/settings') && request.method() === 'PUT') {
       settings = { ...settings, ...(body as object), updated_by: 'Test User', updated_at: '2026-10-26T03:00:00Z' }
       return route.fulfill({ json: settings })
@@ -286,7 +286,7 @@ test('the sign-off steps are configured like SCCA, and the statements are edited
 
   await page.getByRole('tab', { name: 'Statements and notes' }).click()
   const statement = page.getByRole('textbox', { name: 'Sign-off statement' })
-  await expect(statement).toHaveAttribute('placeholder', /^I declare/)
+  await expect(statement).toHaveValue(/^I declare/)
   await statement.fill('I confirm this risk assessment is accurate.')
   await page.getByRole('button', { name: 'Save statements' }).click()
   await answer(page, 'Save statements?', 'Save statements')
@@ -371,13 +371,37 @@ test('divisions are kept with their MTD and critical rating', async ({ page }) =
   await page.getByRole('textbox', { name: 'Division name' }).fill('Treasury')
   await page.getByLabel('Critical rating', { exact: true }).click()
   await page.getByRole('option', { name: 'Very Important' }).click()
+  // The directorate is required, from the user directory's list.
+  await page.getByRole('button', { name: 'Add division' }).last().click()
+  await expect(page.getByText('Enter the name and choose the directorate, critical rating and MTD.')).toBeVisible()
+  await page.getByLabel('Directorate', { exact: true }).click()
+  await page.getByRole('option', { name: 'Operations' }).click()
+  await page.getByLabel('Critical rating', { exact: true }).click()
+  await page.getByRole('option', { name: 'Very Important' }).click()
   await expect(page.getByLabel('MTD', { exact: true })).toContainText('4-12 hours')
   await page.getByRole('button', { name: 'Add division' }).last().click()
   await answer(page, 'Add division?', 'Add division')
   await expect(page.getByText('Division added').first()).toBeVisible()
   const post = calls.find((call) => call.method === 'POST' && call.path.endsWith('/divisions'))!
   expect(post.path).toBe('/api/admin/ra-config/versions/2025-r5/divisions')
-  expect(post.body).toEqual({ name: 'Treasury', mtd: '4-12 hours', critical_rating: 'Very Important' })
+  expect(post.body).toEqual({ name: 'Treasury', directorate: 'Operations', mtd: '4-12 hours', critical_rating: 'Very Important' })
+})
+
+test('a division shows its directorate, the search finds it, and one without needs it when edited', async ({ page }) => {
+  await mockRaConfig(page)
+  await page.goto('/admin/ra-config?tab=divisions')
+  const table = page.getByRole('table')
+  await expect(table.getByRole('columnheader').nth(1)).toHaveText('Directorate', { timeout: 60_000 })
+  await expect(table.getByRole('row', { name: /Cash & Payment Operations/ })).toContainText('Operations')
+  // Saved before directorates: a dash.
+  await expect(table.getByRole('row', { name: /Human Resources/ }).getByRole('cell').nth(1)).toHaveText('—')
+  await page.getByRole('textbox', { name: 'Search by division or directorate' }).fill('operations')
+  await expect(table.getByRole('row', { name: /Cash & Payment Operations/ })).toBeVisible()
+  await expect(table.getByRole('row', { name: /Human Resources/ })).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Search by division or directorate' }).fill('')
+  await page.getByRole('button', { name: 'Edit Human Resources' }).click()
+  await page.getByRole('button', { name: 'Save division' }).click()
+  await expect(page.getByText('Enter the name and choose the directorate, critical rating and MTD.')).toBeVisible()
 })
 
 test('the reminder rules are like SCCA\'s', async ({ page }) => {
@@ -509,6 +533,10 @@ test('hazards are one table grouped by type of event, with the group\'s one name
   }
   await expect(table.getByRole('columnheader', { name: 'English label' })).toHaveCount(0)
   await expect(page.getByLabel('Hazard group of hazard 1', { exact: true })).toContainText('Bencana Alam')
+  // The group column is centred, and every group select is as wide, so the column lines up.
+  await expect(table.getByRole('columnheader', { name: 'Hazard group', exact: true })).toHaveCSS('text-align', 'center')
+  const widths = await page.getByLabel(/^Hazard group of hazard \d+$/).evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().width)))
+  expect(new Set(widths).size).toBe(1)
   await expect(page.getByText('Natural disasters')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Description of hazard 10' })).toHaveValue('Kabut / Kualitas udara yang buruk')
 })
@@ -598,7 +626,7 @@ test('each rating guide and the mitigation examples open from the list', async (
   await expect(page.getByRole('button', { name: 'Save examples' })).toBeEnabled()
 })
 
-test('the statements are one table; an empty text shows and uses the default', async ({ page }) => {
+test('the statements are one table; each box holds the text used today, and an empty one uses the default', async ({ page }) => {
   const calls = await mockRaConfig(page)
   await page.goto('/admin/ra-config?tab=texts')
   const table = page.getByRole('table', { name: 'Statements and notes' })
@@ -609,14 +637,19 @@ test('the statements are one table; an empty text shows and uses the default', a
     ['Assessment › Risk summary tab, at the top, and the report', 'Risk summary note'],
     ['Assessment › Sign-off tab, and the report', 'Sign-off statement'],
     ['Assessment › Sign-off tab, when the building waits for approval', 'Building approver card'],
+    ['Assessment › Hazards tab, under Existing mitigation measures', 'Existing mitigation note'],
   ]
   for (const [where, title] of rows) {
     await expect(table.getByRole('row', { name: new RegExp(title!) })).toContainText(where!)
   }
   await expect(page.getByText('Risk Summary note', { exact: true })).toHaveCount(0)
   const intro = page.getByRole('textbox', { name: 'Hazards introduction' })
-  await expect(intro).toHaveValue('')
-  await expect(intro).toHaveAttribute('placeholder', withTexts(FORMULA).hazard_intro)
+  // The text used today, written in the box (not a grey hint), with no error on open.
+  await expect(intro).toHaveValue(withTexts(FORMULA).hazard_intro)
+  await expect(intro).not.toHaveAttribute('placeholder', /./)
+  await expect(page.getByRole('textbox', { name: 'Existing mitigation note' })).toHaveValue(MITIGATION_NOTE)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Save statements' })).toBeDisabled()
 
   // Cancel saves nothing; Save sends an empty text as the default (null).
   await intro.fill('Rate every hazard.')

@@ -55,6 +55,8 @@ export interface RaFormula {
   risk_summary_note_en?: string | null
   /** The building approver card on an RA whose building waits for approval. */
   building_pending_note_en?: string | null
+  /** The help line under Existing mitigation measures (Statements and notes). */
+  mitigation_note_en?: string | null
   hazard_intro?: string | null
   type_description?: string | null
   categories: RaCategory[]
@@ -239,9 +241,6 @@ export interface RaOccupant {
   unit_name: string
   company: string | null
   employee_count: number | null
-  disabled_count: number | null
-  pregnant_count: number | null
-  pregnant_due_dates: string | null
   shift_work: boolean | null
   shift_times: string | null
   mtd: string | null
@@ -253,8 +252,6 @@ export interface RaOccupant {
 export interface RaOccupantSummary {
   units: number
   employees: number
-  disabled: number
-  pregnant: number
   with_bcp: number
   with_alternate_site: number
 }
@@ -828,6 +825,12 @@ export interface RaAssessment extends RaAssessmentFields, RaWorkflow {
   lic_name: string | null
   licom_user: RaUserRef | null
   licom_name: string | null
+  /** The viewer made the RA: only they pick the LICOM (an older backend leaves it out). */
+  is_assessor?: boolean
+  /** Why the LICOM can't stay: they are the assessor (a draft from before the rule). */
+  licom_problem?: string | null
+  /** A draft's date outside 1 January of this year to today: shown on the field, stops Submit. */
+  assessment_date_problem?: string | null
   location: RaLocationRef & {
     address: string | null
     latitude: number | null
@@ -855,6 +858,8 @@ export interface RaListQuery {
   level?: RaLevel
   reason?: RaReason
   status?: RaStatus
+  /** Manage's Status filter: a draft never rejected, Need revision or In revision. */
+  state?: 'draft' | RaRevisionState
   awaiting?: 'me'
   /** Manage. The RAs the user is the assessor or LICOM of, and the generated annual reviews
    *  their access scope opens. */
@@ -1020,15 +1025,23 @@ export function useRaBuildingTypes() {
 export interface RaDivision {
   id: number
   name: string
+  /** Its directorate (BCM, Dec 2026); null on a division from before, until it is edited. */
+  directorate?: string | null
   mtd: string
   critical_rating: string
   is_active: boolean
   used_by?: number
 }
 
-export type RaDivisionInput = Pick<RaDivision, 'name' | 'mtd' | 'critical_rating'>
+export type RaDivisionInput = Pick<RaDivision, 'name' | 'mtd' | 'critical_rating'> & { directorate: string }
 
 /** The divisions a module's buildings pick from: its active RA configuration's. */
+/**
+ * The divisions a building's units are picked from (the active ones of the module's active RA
+ * configuration). RaOccupantsTab reads it again (`refreshNuxtData`) each time it opens the
+ * Add / Edit division dialog: kept from the first read, a list that was empty or failed then
+ * stayed empty for the rest of the session.
+ */
 export function useRaDivisions(kind: MaybeRefOrGetter<RaKind>) {
   return useFetch<{ items: RaDivision[] }>('/api/ra/divisions', {
     key: computed(() => `ra-divisions-${toValue(kind)}`),

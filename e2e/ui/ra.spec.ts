@@ -40,7 +40,7 @@ test('Manage lists the drafts and keeps its filters in the URL', async ({ page }
   // Manage lists only the user's drafts (mine=1), so there is no Whose filter.
   const bar = page.getByRole('search')
   const labels = await bar.locator('[aria-label]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
-  expect(labels).toEqual(['Search head office, ID or ref. no.', 'Filter by head office', 'Reason for assessment', 'Filter by period'])
+  expect(labels).toEqual(['Search head office, ID or ref. no.', 'Filter by head office', 'Filter by status', 'Reason for assessment', 'Filter by period'])
   await bar.getByRole('button', { name: 'Clear filters' }).click()
   await expect(page).not.toHaveURL(/reason=/)
   expect(new URL((await request).url()).searchParams.get('mine')).toBe('1')
@@ -892,17 +892,17 @@ test('adding a division takes its MTD and critical rating from the division list
   await dialog.getByLabel('Has a BCP', { exact: true }).click()
   await page.getByRole('option', { name: 'Yes' }).click()
   await dialog.getByRole('spinbutton', { name: 'Employees', exact: true }).fill('12')
-  await dialog.getByRole('spinbutton', { name: 'Pregnant employees' }).fill('20')
-  await dialog.getByRole('button', { name: 'Add division' }).click()
-  await expect(dialog.getByText('Cannot be more than the number of employees.')).toBeVisible()
-
-  await dialog.getByRole('spinbutton', { name: 'Pregnant employees' }).fill('1')
+  // No disability, pregnant or due date fields (BCM, Dec 2026).
+  for (const name of ['Employees with a disability', 'Pregnant employees', 'Due dates']) {
+    await expect(dialog.getByLabel(name)).toHaveCount(0)
+  }
   await dialog.getByRole('button', { name: 'Add division' }).click()
   await expect(page.getByText('Division added').first()).toBeVisible()
   const sent = log.lists.occupants?.[0]?.occupants as Record<string, unknown>[]
   expect(sent).toHaveLength(40)
   expect(sent.at(-1)).toMatchObject({ division_id: 102, unit_name: 'Human Resources', mtd: '24-48 hours', employee_count: 12, has_bcp: true })
   expect(Object.keys(sent[0]!)).not.toContain('critical_rating')
+  expect(Object.keys(sent.at(-1)!)).not.toContain('pregnant_count')
 })
 
 test('a division that is not listed is not added from the building: BCM adds it in a draft', async ({ page }) => {
@@ -1127,16 +1127,17 @@ test('the Details tab shows the building and edits it, as on its page', async ({
   await expect(section.getByRole('button', { name: 'Save contacts' })).toBeVisible()
 })
 
-test('Manage shows a returned RA as a draft', async ({ page }) => {
+test('Manage shows a returned RA as Need revision, not Draft (as SCCA\'s)', async ({ page }) => {
   await mockRa(page)
-  const returned = { ...SUMMARY, status: 'draft', is_returned: true, returned_comment: 'Rate H05 again.' }
+  const returned = { ...SUMMARY, status: 'draft', is_returned: true, revision_state: 'need_revision', returned_comment: 'Rate H05 again.' }
   // Registered after mockRa, so it answers the list first.
   await page.route(/\/api\/ra\/assessments\?/, (route) =>
     route.fulfill({ json: { items: [returned], page: 1, per_page: 25, total: 1, pages: 1 } }),
   )
   await page.goto('/ra/manage')
   const row = page.getByRole('row', { name: /RA-2025-0001/ })
-  await expect(row).toContainText('Draft', { timeout: 60_000 })
+  await expect(row).toContainText('Need revision', { timeout: 60_000 })
+  await expect(row).not.toContainText('Draft')
   await expect(row).not.toContainText('Returned')
 })
 
@@ -1284,28 +1285,25 @@ test('New assessment uses the configured renewal period and building data headin
   await expect(renewal).toHaveCount(0)
 })
 
-test('a new building can be back-dated this year, not to an earlier year, as SCCA\'s new application', async ({ page }) => {
+test('an assessment is dated from 1 January of this year to today, whatever its reason', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-06T05:00:00Z'))
   await mockRa(page)
-  // On the Details tab: the 2025 New building moved to another 2025 date is refused.
+  // On the Details tab: the 2025 New building moved to another 2025 date is refused (BCM, Dec 2026).
   await page.goto('/ra/manage/1')
   const date = page.getByRole('button', { name: 'Assessment date' })
   await expect(date).toContainText('10 Mar 2025', { timeout: 60_000 })
   await date.click()
-  await page.getByRole('gridcell', { name: /17/ }).first().click()
-  let saved = false
-  page.on('request', (r) => {
-    if (r.method() === 'PUT' && r.url().endsWith('/api/ra/assessments/1')) saved = true
-  })
-  await page.getByRole('button', { name: 'Save assessment' }).click()
-  await expect(page.getByText('A new building\'s assessment date can be earlier this year, but not before 1 Jan 2026.')).toBeVisible()
-  expect(saved).toBe(false)
+  // The calendar opens on the saved date; its days are before this year, so none can be picked.
+  await expect(page.getByRole('gridcell', { name: /17/ }).first()).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
 
-  // On New assessment: the help says it, and the calendar starts on 1 January.
+  // On New assessment, for every reason: the days after today can't be picked.
   await page.goto('/ra/manage/new')
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
-  await page.getByRole('option', { name: /New building/ }).click()
-  await expect(page.getByText('A new building can be dated earlier this year, not in an earlier year.')).toBeVisible()
+  await page.getByRole('option', { name: /Annual review/ }).click()
+  await page.getByRole('button', { name: 'Assessment date' }).click()
+  await expect(page.locator('[role="gridcell"][data-disabled]').first()).toBeAttached()
+  await expect(page.locator('[role="gridcell"]:not([data-disabled]):not([data-outside-view])').last()).toHaveText('6')
 })
 
 test('a draft on an older configuration version moves to the active one, as SCCA\'s', async ({ page }) => {
@@ -1368,7 +1366,8 @@ test('picking the LICOM from the users makes them the Reviewed by signer', async
   await expect(reviewed.getByRole('textbox', { name: 'Signer: Reviewed by' })).toHaveValue('Dewi Lestari')
   await expect(reviewed.getByRole('textbox', { name: 'Signer: Reviewed by' })).not.toBeEditable()
   await expect(reviewed.getByText('The LICOM: change them on the Details tab.')).toBeVisible()
-  await expect(reviewed.getByRole('textbox', { name: 'Designation' })).toHaveValue('Head of BCM')
+  // As SCCA's: the designation is a line under the signer, from the user directory.
+  await expect(reviewed.getByText('Head of BCM', { exact: true })).toBeVisible()
 })
 
 test('a new assessment without an earlier cycle asks for the LICOM; the LIC is the assessor', async ({ page }) => {
@@ -1596,10 +1595,9 @@ test('signers are chosen per role; an incomplete assessment cannot be submitted'
   const step = page.getByRole('listitem').filter({ hasText: 'Step 2 of 4' })
   await step.getByRole('combobox').or(step.getByRole('button').first()).first().click()
   await page.getByRole('option', { name: /Rina Kartika/ }).click()
-  // The designation is the signer's job title from the user directory; it can't be typed.
-  const designation = step.getByRole('textbox', { name: 'Designation' })
-  await expect(designation).toHaveValue('Head of Retail Operations')
-  await expect(designation).not.toBeEditable()
+  // The designation is the signer's job title from the user directory, shown under them (as SCCA's).
+  await expect(step.getByText('Head of Retail Operations', { exact: true })).toBeVisible()
+  await expect(step.getByRole('textbox', { name: 'Designation' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save signers' }).click()
   await expect(page.getByText('Signers saved').first()).toBeVisible()
   // Only the roles picked here are sent; the team's roles follow the Details tab.
@@ -1625,7 +1623,7 @@ test('the Sign-off tab follows the configured steps: fixed and optional steps', 
   await expect(checks.getByRole('listitem').filter({ hasText: /^Signer: / })).toHaveCount(0)
   const fixed = page.getByRole('listitem').filter({ hasText: 'Step 4 of 4' })
   await expect(fixed.getByRole('textbox', { name: 'Signer: Acknowledged by' })).not.toBeEditable()
-  await expect(fixed.getByText('The fixed signer BCM sets in RA configuration. Put on the step at Submit.')).toBeVisible()
+  await expect(fixed.getByText('Fixed signer, set by BCM in RA configuration. It is applied at Submit.')).toBeVisible()
   const optional = page.getByRole('listitem').filter({ hasText: 'Step 2 of 4' })
   await expect(optional.getByText('Optional', { exact: true })).toBeVisible()
   await expect(optional.getByText('Optional. The step is skipped when no one signs it.')).toBeVisible()

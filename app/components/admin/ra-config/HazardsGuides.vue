@@ -73,6 +73,8 @@ const hazardCount = computed(() => draft.value.categories.reduce((sum, category)
 
 const TYPE_ITEMS = (['disaster', 'incident'] as const).map((value) => ({ label: RA_CRISIS_TYPES[value].label, value }))
 const groupItems = computed(() => draft.value.categories.map((category, index) => ({ label: category.name || `New group ${index + 1}`, value: index })))
+/** Every group select as wide as the longest group name (and its arrow), so the column lines up. */
+const groupWidth = computed(() => `${Math.max(12, ...groupItems.value.map((item) => item.label.length)) + 6}ch`)
 const typeBusy = ref<string | null>(null)
 
 function hazardName(row: Row) {
@@ -373,7 +375,7 @@ const guideItems = computed(() => [
               <th class="px-3 py-2 ps-4">
                 Type of event
               </th>
-              <th class="px-3 py-2">
+              <th class="px-3 py-2 text-center">
                 Hazard group
               </th>
               <th class="px-3 py-2">
@@ -430,11 +432,12 @@ const guideItems = computed(() => [
                   @update:model-value="changeType(row, $event as RaCrisisType)"
                 />
               </td>
-              <td class="px-3 py-2 align-top">
+              <td class="px-3 py-2 text-center align-top">
                 <USelect
                   :model-value="row.groupIndex"
                   :items="groupItems"
-                  class="min-w-48"
+                  :style="{ width: groupWidth }"
+                  class="max-w-full text-left"
                   :disabled="!editable"
                   :aria-label="`Hazard group of hazard ${row.number}`"
                   @update:model-value="moveToGroup(row, Number($event))"
