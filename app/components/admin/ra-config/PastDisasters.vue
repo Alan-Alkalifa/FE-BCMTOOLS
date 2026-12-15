@@ -34,6 +34,8 @@ const hazardItems = computed(() => [
   { label: 'No hazard', value: NONE },
   ...(hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })),
 ])
+const confirm = useConfirm()
+
 function setHazard(category: string, value: string) {
   form.hazards[category] = value === NONE ? null : value
 }
@@ -44,6 +46,12 @@ function refreshRecords() {
 }
 
 async function save() {
+  const ok = await confirm({
+    title: 'Save past disaster settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {
@@ -66,6 +74,12 @@ async function importFile(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  const ok = await confirm({
+    title: 'Import past disasters?',
+    description: `The records in ${file.name} are added to the past disasters; the suggestions use them right away.`,
+    confirmLabel: 'Import file',
+  })
+  if (!ok) return
   importing.value = true
   try {
     const result = await raLiveSourcesApi.importDibi(file)
@@ -87,6 +101,12 @@ async function importFile(event: Event) {
 }
 
 async function readNow() {
+  const ok = await confirm({
+    title: 'Read DIBI now?',
+    description: 'At the next scheduled run DIBI is read again, instead of waiting for its usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readDibi()

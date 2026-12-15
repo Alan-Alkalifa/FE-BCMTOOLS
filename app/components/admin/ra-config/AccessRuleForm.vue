@@ -62,8 +62,16 @@ function removeUser(id: number) {
   users.value = users.value.filter((row) => row.id !== id)
 }
 
+const confirm = useConfirm()
+
 async function save() {
   errors.value = {}
+  const ok = await confirm({
+    title: props.rule ? 'Save access rule?' : 'Add access rule?',
+    description: 'It applies right away to the users it covers.',
+    confirmLabel: props.rule ? 'Save rule' : 'Add rule',
+  })
+  if (!ok) return
   busy.value = true
   const body: RaAccessRuleInput = {
     ...form,

@@ -22,7 +22,15 @@ const busy = ref(false)
 const reading = ref(false)
 const errors = ref<Record<string, string>>({})
 
+const confirm = useConfirm()
+
 async function save() {
+  const ok = await confirm({
+    title: 'Save WHO outbreak news settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {
@@ -37,6 +45,12 @@ async function save() {
 }
 
 async function readNow() {
+  const ok = await confirm({
+    title: 'Read WHO now?',
+    description: 'At the next scheduled run WHO is read again, instead of waiting for its usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readOutbreaks()

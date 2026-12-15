@@ -248,6 +248,13 @@ async function mockLiveSources(page: Page, permissions?: string[]) {
   return calls
 }
 
+/** Every button that changes something asks first: confirm the open dialog. */
+async function confirmAs(page: Page, action: string) {
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: action, exact: true }) })
+  await dialog.getByRole('button', { name: action, exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
 test('the nearby emergency places are switched on, with their radius and places per kind', async ({ page }) => {
   const calls = await mockLiveSources(page)
   await page.goto('/admin/ra-config?tab=emergency-places')
@@ -262,6 +269,7 @@ test('the nearby emergency places are switched on, with their radius and places 
   await card.getByRole('spinbutton', { name: 'Places per kind' }).fill('2')
   await card.getByRole('switch', { name: 'Suggest nearby places' }).click()
   await card.getByRole('button', { name: 'Save nearby places' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('Nearby emergency places saved').first()).toBeVisible()
   expect(calls.filter((call) => call.method === 'PUT').at(-1)).toEqual({
     method: 'PUT', path: '/api/admin/ra-config/nearby-emergency', body: { enabled: false, radius_km: 10, per_kind: 2 },
@@ -297,9 +305,11 @@ test('the night read of every city\'s places has its settings, status and Read n
   await card.getByRole('spinbutton', { name: 'Night credits' }).fill('800')
   await card.getByRole('switch', { name: 'Read every city\'s places at night' }).click()
   await card.getByRole('button', { name: 'Save nearby places' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('Nearby emergency places saved').first()).toBeVisible()
   expect(puts.at(-1)).toEqual({ enabled: true, radius_km: 5, per_kind: 3, night_enabled: false, night_credits: 800, urgent_credits: 300, refresh_days: 30 })
   await card.getByRole('button', { name: 'Read now' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByText('Every city is due for a new read').first()).toBeVisible()
   expect(reads).toBe(1)
 })
@@ -475,15 +485,18 @@ test('past disasters from BNPB\'s DIBI say when they were read, and map each cat
   await page.getByRole('button', { name: 'RA hazard for Kebakaran hutan dan lahan' }).click()
   await page.getByRole('option', { name: 'H09 · Kebakaran dalam skala besar' }).click()
   await page.getByRole('button', { name: 'Save past disaster settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('Past disaster settings saved').first()).toBeVisible()
   expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/dibi'))!.body).toEqual({
     enabled: true, every_days: 7, years: 10, hazards: { 'Banjir': 'H01', 'Kebakaran hutan dan lahan': 'H09' },
   })
   await page.getByRole('button', { name: 'Read at the next run' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByTestId('dibi-status')).toContainText('Not read yet.')
 
   // A download from DIBI's Tabular tab, for when the server can't reach DIBI.
   await page.getByLabel('DIBI download').setInputFiles({ name: 'DIBI 20261116_090424.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('xlsx') })
+  await confirmAs(page, 'Import file')
   await expect(page.getByText('Kept 49.998 records from 2012 to 2026').first()).toBeVisible()
   await expect(page.getByTestId('dibi-status')).toContainText('50.000 records')
   expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/dibi/import'))).toBe(true)
@@ -498,9 +511,11 @@ test('WHO\'s outbreak news and OpenAQ\'s air quality are set beside past disaste
   await who.getByRole('button', { name: 'Hazard WHO\'s news counts for' }).click()
   await page.getByRole('option', { name: 'H12 · Kontaminasi Air' }).click()
   await who.getByRole('button', { name: 'Save WHO settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('WHO outbreak news settings saved').first()).toBeVisible()
   expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/outbreaks'))!.body).toEqual({ enabled: true, hazard_code: 'H12' })
   await who.getByRole('button', { name: 'Read WHO now' }).click()
+  await confirmAs(page, 'Read now')
   await expect(who.getByText('HTTP 503 from WHO.')).toBeVisible()
 
   const openaq = page.getByTestId('openaq-source')
@@ -508,11 +523,13 @@ test('WHO\'s outbreak news and OpenAQ\'s air quality are set beside past disaste
   await expect(page.getByTestId('openaq-status')).toContainText('12 of 40 buildings with coordinates read, 9 with a station within 25 km.')
   await openaq.getByRole('spinbutton', { name: 'Daily PM2.5 above' }).fill('35.5')
   await openaq.getByRole('button', { name: 'Save OpenAQ settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('OpenAQ settings saved').first()).toBeVisible()
   expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/air-quality'))!.body).toEqual({
     enabled: true, hazard_code: 'H10', threshold: 35.5, every_days: 7,
   })
   await openaq.getByRole('button', { name: 'Read every building again' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByText('Every building will be read again').first()).toBeVisible()
 })
 
@@ -525,9 +542,11 @@ test('BMKG\'s weather warnings are set beside past disasters', async ({ page }) 
   await card.getByRole('button', { name: 'Hazard BMKG\'s weather warnings count for' }).click()
   await page.getByRole('option', { name: 'H01 · Banjir/ Banjir Bandang' }).click()
   await card.getByRole('button', { name: 'Save weather settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('BMKG weather warning settings saved').first()).toBeVisible()
   expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/weather'))!.body).toEqual({ enabled: true, hazard_code: 'H01' })
   await card.getByRole('button', { name: 'Read at the next poll' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByTestId('weather-status')).toContainText('Not read yet.')
 })
 
@@ -543,6 +562,7 @@ test('WAQI\'s station area and the AQI from which a building is affected are set
   await card.getByRole('spinbutton', { name: 'Affected from AQI' }).blur()
   await expect(card.getByText('Unhealthy', { exact: true })).toBeVisible()
   await card.getByRole('button', { name: 'Save WAQI settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('WAQI settings saved').first()).toBeVisible()
   expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/waqi'))!.body).toEqual({ radius_km: 2.5, threshold: 151 })
 })
@@ -563,6 +583,7 @@ test('GDELT\'s incident news: radius, interval, and themes and keywords per haza
   // A theme that isn't GDELT's: the API's message lands on its field.
   await card.getByRole('textbox', { name: 'GDELT themes for H09' }).fill('wildfire')
   await card.getByRole('button', { name: 'Save GDELT settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(card.getByText('Use GDELT theme names')).toBeVisible()
 
   await card.getByRole('textbox', { name: 'GDELT themes for H09' }).fill('NATURAL_DISASTER_WILDFIRE')
@@ -571,6 +592,7 @@ test('GDELT\'s incident news: radius, interval, and themes and keywords per haza
   await card.getByRole('spinbutton', { name: 'Radius around incident news (km)' }).blur()
   await expect(card.locator('tr').filter({ hasText: 'H12' })).toContainText('Incident')
   await card.getByRole('button', { name: 'Save GDELT settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('GDELT settings saved').first()).toBeVisible()
   const saved = calls.filter((call) => call.method === 'PUT' && call.path.endsWith('/gdelt')).at(-1)!.body
   expect(saved).toEqual({
@@ -579,8 +601,10 @@ test('GDELT\'s incident news: radius, interval, and themes and keywords per haza
     keywords: { H01: ['banjir', 'banjir rob'], H09: ['kebakaran hutan'] },
   })
   await card.getByRole('button', { name: 'Use the defaults' }).click()
+  await confirmAs(page, 'Use defaults')
   await expect(card.getByRole('textbox', { name: 'GDELT themes for H09' })).toHaveValue('')
   await card.getByRole('button', { name: 'Read again' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByTestId('gdelt-status')).toContainText('Map not read yet.')
 })
 
@@ -602,6 +626,7 @@ test('NASA FIRMS says it needs a MAP_KEY, and its radius, hazard, satellites and
   await card.getByRole('button', { name: 'Lowest confidence kept' }).click()
   await page.getByRole('option', { name: 'High only' }).click()
   await card.getByRole('button', { name: 'Save NASA FIRMS settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('NASA FIRMS settings saved').first()).toBeVisible()
   expect(calls.filter((call) => call.method === 'PUT' && call.path.endsWith('/firms')).at(-1)!.body).toEqual({
     enabled: true, radius_km: 10, hazard_code: 'H09', sources: ['VIIRS_SNPP_NRT', 'VIIRS_NOAA20_NRT', 'VIIRS_NOAA21_NRT', 'MODIS_NRT'], confidence: 'high', every_days: 1,
@@ -626,11 +651,13 @@ test('GDACS: radius and the hazard each alert type counts for', async ({ page })
   await card.getByRole('button', { name: 'Hazard GDACS\'s forest fire alerts count for' }).click()
   await page.getByRole('listbox', { name: /forest fire/ }).getByRole('option', { name: 'None (not on the hazard page)' }).click()
   await card.getByRole('button', { name: 'Save GDACS settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('GDACS settings saved').first()).toBeVisible()
   expect(calls.filter((call) => call.method === 'PUT' && call.path.endsWith('/gdacs')).at(-1)!.body).toEqual({
     enabled: true, radius_km: 100, types: ['EQ', 'TC', 'FL', 'VO'], hazards: { EQ: 'H03', TC: 'H05', FL: 'H01', VO: 'H08', DR: 'H12', WF: null },
   })
   await card.getByRole('button', { name: 'Read again' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByTestId('gdacs-status')).toContainText('Not read yet.')
 })
 
@@ -656,11 +683,15 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   await expect(picked.getByRole('link')).toHaveText(['Indonesia - National', 'Indonesia - State & Local', 'Indonesia Election Study'])
   await expect(picked.getByRole('link', { name: 'Indonesia - National' })).toHaveAttribute('href', 'https://search.mediacloud.org/collections/34412118')
   await picked.getByRole('button', { name: 'Remove Indonesia Election Study' }).click()
+  await confirmAs(page, 'Remove collection')
 
   // Saved with no collection: the backend refuses and the reason shows by the collections.
   await picked.getByRole('button', { name: 'Remove Indonesia - National' }).click()
+  await confirmAs(page, 'Remove collection')
   await picked.getByRole('button', { name: 'Remove Indonesia - State & Local' }).click()
+  await confirmAs(page, 'Remove collection')
   await card.getByRole('button', { name: 'Save Media Cloud settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(card.getByText('Pick at least one collection.', { exact: true })).toHaveCount(2)
   await expect(page.getByText('Media Cloud settings saved')).toHaveCount(0)
   for (const name of ['Indonesia - National', 'Indonesia - State & Local']) {
@@ -671,11 +702,13 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   await card.getByRole('spinbutton', { name: 'Read each hazard again every (days)' }).fill('7')
   await card.getByRole('spinbutton', { name: 'Read each hazard again every (days)' }).blur()
   await card.getByRole('button', { name: 'Save Media Cloud settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('Media Cloud settings saved').first()).toBeVisible()
   expect(calls.filter((call) => call.method === 'PUT' && call.path.endsWith('/mediacloud')).at(-1)!.body).toEqual({
     enabled: true, every_days: 7, collections: [{ id: 34412118, name: 'Indonesia - National' }, { id: 38376341, name: 'Indonesia - State & Local' }],
   })
   await card.getByRole('button', { name: 'Read again' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByTestId('mediacloud-status')).toContainText('2 due')
 })
 

@@ -40,7 +40,18 @@ export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVers
   availability: Record<string, WindowAvailability>
   windows: ConfigWindow[]
   problems: string[]
-  can: { edit: boolean, request_publish: boolean, withdraw_request: boolean, publish: boolean, discard: boolean }
+  /** Disaster or incident per hazard code: live, not part of the version (an older backend
+   *  leaves it out). */
+  hazard_types?: Record<string, RaCrisisType>
+  can: {
+    edit: boolean
+    request_publish: boolean
+    withdraw_request: boolean
+    publish: boolean
+    discard: boolean
+    /** May change a hazard's type of event (live, on any version). */
+    set_hazard_type?: boolean
+  }
 }
 
 /** A default or fixed step of the active and draft versions, with its live signer (not
@@ -78,8 +89,8 @@ export interface RaConfigChange {
 export interface RaHazardsInput {
   categories: {
     code: string | null
+    /** The group's one name (the former English label is no longer edited or sent). */
     name: string
-    label: string
     hazards: { code: string | null, short_name: string, name: string }[]
   }[]
 }
@@ -142,6 +153,9 @@ export const raConfigApi = {
   discard: (version: RaVersionRef) => $fetch(at(version), { method: 'DELETE' }),
   setHazards: (version: RaVersionRef, body: RaHazardsInput) =>
     $fetch<RaConfigVersion>(at(version, '/hazards'), { method: 'PUT', body }),
+  /** Disaster or incident for one hazard: live, saved at once on every version. */
+  setHazardType: (code: string, type: RaCrisisType) =>
+    $fetch<{ code: string, type: RaCrisisType }>(`${BASE}/hazard-types/${encodeURIComponent(code)}`, { method: 'PUT', body: { type } }),
   setGuides: (version: RaVersionRef, guides: RaFormula['guides']) =>
     $fetch<RaConfigVersion>(at(version, '/guides'), { method: 'PUT', body: { guides } }),
   setMitigationExamples: (version: RaVersionRef, examples: { area: string, example: string }[]) =>

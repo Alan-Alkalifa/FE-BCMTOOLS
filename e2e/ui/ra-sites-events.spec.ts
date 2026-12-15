@@ -44,6 +44,13 @@ async function card(page: Page, path = '/ra/manage/1?tab=hazards&hazard=H01') {
   return part
 }
 
+/** Every button that changes something asks first: confirm the open dialog. */
+async function confirmAs(page: Page, action: string) {
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: action, exact: true }) })
+  await dialog.getByRole('button', { name: action, exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
 test('the section lists each event with its reference, start, status, radius, distance and description', async ({ page }) => {
   await mockRa(page, { sites: SITES })
   const part = await card(page)
@@ -258,6 +265,7 @@ test('the Sites section shows the last read and saves its settings at once', asy
   await card.getByRole('spinbutton', { name: 'Read every' }).fill('60')
   await card.getByRole('switch', { name: 'Read Sites' }).click()
   await card.getByRole('button', { name: 'Save Sites settings' }).click()
+  await confirmAs(page, 'Save settings')
   await expect(page.getByText('Sites settings saved').first()).toBeVisible()
   expect(calls.filter((call) => call.method === 'PUT').at(-1)).toEqual({
     method: 'PUT', path: '/api/admin/ra-config/sites-events', body: { enabled: false, every_minutes: 60 },
@@ -270,6 +278,7 @@ test('Read at the next run asks for a full read, and the last error shows', asyn
   await expect(page.getByTestId('sites-events-error')).toContainText('The Sites app refused the key (HTTP 401).', { timeout: 60_000 })
   await expect(page.getByTestId('sites-events-not-configured')).toContainText('Set SITES_URL and the shared key')
   await page.getByTestId('sites-events-source').getByRole('button', { name: 'Read at the next run' }).click()
+  await confirmAs(page, 'Read now')
   await expect(page.getByText('Sites is read in full at the next run').first()).toBeVisible()
   expect(calls.some((call) => call.method === 'POST' && call.path === '/api/admin/ra-config/sites-events/read')).toBe(true)
 })

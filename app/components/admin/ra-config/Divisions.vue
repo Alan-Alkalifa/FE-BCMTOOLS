@@ -77,6 +77,14 @@ async function save() {
     formError.value = 'Enter the name and choose the critical rating and MTD.'
     return
   }
+  const ok = await confirm({
+    title: form.id ? 'Save division?' : 'Add division?',
+    description: form.id
+      ? `${form.name.trim()} is saved with the new rating and MTD in this draft.`
+      : `${form.name.trim()} is added to the division list of this draft.`,
+    confirmLabel: form.id ? 'Save division' : 'Add division',
+  })
+  if (!ok) return
   saving.value = true
   try {
     const body = { name: form.name.trim(), mtd: form.mtd, critical_rating: form.critical_rating }
@@ -93,6 +101,15 @@ async function save() {
 }
 
 async function setActive(row: RaDivision, active: boolean) {
+  const ok = await confirm({
+    title: active ? `Make '${row.name}' active?` : `Make '${row.name}' inactive?`,
+    description: active
+      ? 'Buildings can list it again in this draft.'
+      : 'Buildings that list it keep it, but it can no longer be picked in this draft.',
+    confirmLabel: active ? 'Make active' : 'Make inactive',
+    destructive: !active,
+  })
+  if (!ok) return
   try {
     await raConfigApi.updateDivision(ref_.value, row.id, { is_active: active })
     await changed()

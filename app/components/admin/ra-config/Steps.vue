@@ -23,6 +23,27 @@ const part = useRaConfigPart<RaSignoffStep[]>(
   'Sign-off steps saved',
 )
 const { draft, error, busy, dirty, submit, reset } = part
+const confirm = useConfirm()
+const stepName = (index: number) => draft.value[index]?.title || draft.value[index]?.label || `step ${index + 1}`
+
+async function save() {
+  const ok = await confirm({
+    title: 'Save sign-off steps?',
+    description: 'The draft keeps the new steps and their order. Assessments use them once the draft is published.',
+    confirmLabel: 'Save steps',
+  })
+  if (ok) await submit()
+}
+
+async function undo() {
+  const ok = await confirm({
+    title: 'Undo changes?',
+    description: 'Your changes since the last save are lost.',
+    confirmLabel: 'Undo changes',
+    destructive: true,
+  })
+  if (ok) reset()
+}
 const editable = computed(() => props.version.can.edit)
 const ra = computed(() => RA_MODULES[props.version.kind])
 
@@ -62,8 +83,14 @@ function canMove(index: number, by: -1 | 1) {
   return !!target && pendingFirst(target) === pendingFirst(rows[index]!)
 }
 
-function move(index: number, by: -1 | 1) {
+async function move(index: number, by: -1 | 1) {
   if (!canMove(index, by)) return
+  const ok = await confirm({
+    title: `Move ${stepName(index)} ${by < 0 ? 'up' : 'down'}?`,
+    description: 'Signers sign in the new order once you save the steps.',
+    confirmLabel: `Move ${by < 0 ? 'up' : 'down'}`,
+  })
+  if (!ok) return
   const rows = draft.value
   const [row] = rows.splice(index, 1)
   rows.splice(index + by, 0, row!)
@@ -75,7 +102,13 @@ function setCondition(index: number, condition: RaStepCondition) {
   draft.value = draft.value.toSorted((a, b) => pendingFirst(a) - pendingFirst(b))
 }
 
-function add() {
+async function add() {
+  const ok = await confirm({
+    title: 'Add a sign-off step?',
+    description: 'A new step is added before the last one. Fill it in, then save the steps.',
+    confirmLabel: 'Add step',
+  })
+  if (!ok) return
   draft.value.splice(draft.value.length - 1, 0, {
     code: '',
     label: '',
@@ -89,8 +122,14 @@ function add() {
   })
 }
 
-function remove(index: number) {
-  draft.value.splice(index, 1)
+async function remove(index: number) {
+  const ok = await confirm({
+    title: `Remove ${stepName(index)}?`,
+    description: 'It is left out of the draft when you save the steps.',
+    confirmLabel: 'Remove step',
+    destructive: true,
+  })
+  if (ok) draft.value.splice(index, 1)
 }
 
 const isNew = (code: string) => !code || !props.version.signoff_steps?.some((step) => step.code === code)
@@ -99,10 +138,16 @@ const isNew = (code: string) => !code || !props.version.signoff_steps?.some((ste
 function fallback(code: string) {
   return props.version.default_steps.find((row) => row.code === code)
 }
-function restore(index: number) {
+async function restore(index: number) {
   const row = draft.value[index]!
   const original = fallback(row.code)
-  if (original) draft.value[index] = { ...row, label: original.label, title: original.title }
+  if (!original) return
+  const ok = await confirm({
+    title: `Use the workbook wording for ${stepName(index)}?`,
+    description: 'Its title and short name go back to the workbook\'s; save the steps to keep it.',
+    confirmLabel: 'Use workbook wording',
+  })
+  if (ok) draft.value[index] = { ...row, label: original.label, title: original.title }
 }
 
 // --- default and fixed signers -----------------------------------------------------------
@@ -144,6 +189,13 @@ function commentsOf(code: string): RaStepComments | undefined {
 }
 
 async function setComments(code: string, value: boolean) {
+  const label = commentsOf(code)?.label ?? 'this step'
+  const ok = await confirm({
+    title: value ? `Allow comments on every tab for ${label}?` : `Limit comments to Sign-off for ${label}?`,
+    description: 'Saved at once, for every RA in approval on any version.',
+    confirmLabel: value ? 'Allow comments' : 'Limit comments',
+  })
+  if (!ok) return
   togglingComments.value = code
   try {
     const saved = await raConfigApi.setStepComments(props.version.kind, code, value)
@@ -167,6 +219,17 @@ async function setComments(code: string, value: boolean) {
 async function pickSigner(code: string, userId: number | null | undefined) {
   const current = signerOf(code)
   if (!current || (userId ?? null) === (current.signer?.id ?? null)) return
+  const ok = await confirm({
+    title: userId ? `Change the signer of ${current.label}?` : `Clear the signer of ${current.label}?`,
+    description: current.signer_mode === 'fixed'
+      ? 'Saved at once: the new signer is put on every RA submitted from now on.'
+      : 'Saved at once: new RAs start with the new signer.',
+    confirmLabel: userId ? 'Change signer' : 'Clear signer',
+  })
+  if (!ok) {
+    await signers.refresh()
+    return
+  }
   picking.value = code
   signerErrors.value = { ...signerErrors.value, [code]: '' }
   try {
@@ -215,14 +278,14 @@ async function pickSigner(code: string, userId: number | null | undefined) {
           color="neutral"
           variant="outline"
           label="Undo changes"
-          @click="reset"
+          @click="undo"
         />
         <UButton
           icon="i-lucide-save"
           label="Save steps"
           :disabled="!dirty"
           :loading="busy"
-          @click="submit"
+          @click="save"
         />
       </div>
     </div>

@@ -23,6 +23,16 @@ const part = useRaConfigPart(
   'Version saved',
 )
 const { draft, error, busy, dirty, submit } = part
+const confirm = useConfirm()
+
+async function save() {
+  const ok = await confirm({
+    title: 'Save version details?',
+    description: 'The draft keeps the new name, notes and renewal period.',
+    confirmLabel: 'Save version',
+  })
+  if (ok) await submit()
+}
 </script>
 
 <template>
@@ -100,7 +110,7 @@ const { draft, error, busy, dirty, submit } = part
       <form
         class="space-y-4"
         novalidate
-        @submit.prevent="submit"
+        @submit.prevent="save"
       >
         <UAlert
           v-if="error"
