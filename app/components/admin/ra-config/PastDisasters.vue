@@ -4,7 +4,7 @@
  * backend on schedule, shows each hazard the disasters recorded in the building's regency over
  * its review years. BCM switches the read on or off, sets how often and how many years (also the
  * review years when none are picked), and which RA hazard each DIBI category counts for (or
- * none). Under the settings, the stored records (AdminRaConfigDibiRecords).
+ * none). The records themselves are in Master data › Historical data ("View the records").
  */
 import type { RaDibiInput } from '~/composables/useRaConfigAdmin'
 
@@ -42,7 +42,7 @@ function setHazard(category: string, value: string) {
 
 /** The records under the settings follow what was saved or imported. */
 function refreshRecords() {
-  refreshNuxtData(['ra-config-dibi-records', 'ra-config-dibi-filters'])
+  refreshNuxtData(['historical-data', 'historical-data-filters'])
 }
 
 async function save() {
@@ -332,13 +332,21 @@ async function readNow() {
             >
           </div>
 
-          <p class="text-xs text-muted">
-            Source: BNPB, Data Informasi Bencana Indonesia ({{ data.source }}).
-          </p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-muted">
+              Source: BNPB, Data Informasi Bencana Indonesia ({{ data.source }}).
+            </p>
+            <UButton
+              to="/masterdata/historical-data?tab=bnpb"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-table"
+              label="View the records"
+            />
+          </div>
         </div>
       </UCard>
     </form>
-
-    <AdminRaConfigDibiRecords class="mt-6" />
   </div>
 </template>
