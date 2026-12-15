@@ -7,7 +7,7 @@ import HistoricalText from '~/components/historical/HistoricalText.vue'
  * Master data › Historical data: one tab's records as a table. YEAR and MONTH come first and
  * stay in view when the table scrolls sideways; then the tab's columns (under group headers when
  * the tab has groups, as BNPB's), BUILDINGS NEARBY and SOURCE. Number columns are right-aligned
- * and sortable; an empty value shows "—"; a long text shows "Read", which opens it.
+ * and sortable; an empty value shows "—"; a long text shows "View more", which opens it.
  */
 const props = defineProps<{
   tab: HistoricalTab
@@ -38,7 +38,7 @@ const groups = computed(() => {
 })
 const showNearby = computed(() => props.tab !== 'fires')
 const sourceLabel = computed(() => HISTORICAL_SOURCE_LINKS[props.tab])
-const span = computed(() => props.columns.length + 2 + (showNearby.value ? 1 : 0) + 1)
+const span = computed(() => props.columns.length + 2 + (showNearby.value ? 1 : 0) + (sourceLabel.value ? 1 : 0))
 
 const RIGHT = new Set(['number', 'decimal'])
 const LONG_INLINE = 60
@@ -117,7 +117,7 @@ function webAddress(value: string | null) {
             :class="[STICKY, 'left-0 bg-muted']"
             :rowspan="2"
             scope="col"
-            class="w-20 px-3 py-2 ps-4"
+            class="w-20 min-w-20 max-w-20 px-3 py-2 ps-4"
           >
             Year
           </th>
@@ -125,7 +125,7 @@ function webAddress(value: string | null) {
             :class="[STICKY, 'left-20 bg-muted']"
             :rowspan="2"
             scope="col"
-            class="w-28 border-e border-default px-3 py-2"
+            class="w-28 min-w-28 border-e border-default px-3 py-2"
           >
             Month
           </th>
@@ -147,6 +147,7 @@ function webAddress(value: string | null) {
             Buildings nearby
           </th>
           <th
+            v-if="sourceLabel"
             :rowspan="2"
             scope="col"
             class="px-3 py-2 pe-4 whitespace-nowrap"
@@ -159,14 +160,14 @@ function webAddress(value: string | null) {
             <th
               :class="[STICKY, 'left-0 bg-muted']"
               scope="col"
-              class="w-20 px-3 py-2 ps-4"
+              class="w-20 min-w-20 max-w-20 px-3 py-2 ps-4"
             >
               Year
             </th>
             <th
               :class="[STICKY, 'left-20 bg-muted']"
               scope="col"
-              class="w-28 border-e border-default px-3 py-2"
+              class="w-28 min-w-28 border-e border-default px-3 py-2"
             >
               Month
             </th>
@@ -199,6 +200,7 @@ function webAddress(value: string | null) {
               Buildings nearby
             </th>
             <th
+              v-if="sourceLabel"
               scope="col"
               class="px-3 py-2 pe-4"
             >
@@ -215,13 +217,13 @@ function webAddress(value: string | null) {
         >
           <td
             :class="[STICKY, 'left-0']"
-            class="px-3 py-2 ps-4 tabular-nums"
+            class="w-20 min-w-20 max-w-20 px-3 py-2 ps-4 tabular-nums"
           >
             {{ item.year ?? '—' }}
           </td>
           <td
             :class="[STICKY, 'left-20']"
-            class="border-e border-default px-3 py-2 whitespace-nowrap"
+            class="w-28 min-w-28 border-e border-default px-3 py-2 whitespace-nowrap"
           >
             {{ item.month_name ?? '—' }}
           </td>
@@ -241,9 +243,9 @@ function webAddress(value: string | null) {
                 color="primary"
                 variant="link"
                 class="p-0"
-                label="Read"
+                label="View more"
                 aria-haspopup="dialog"
-                :aria-label="`Read the ${column.label.toLowerCase()}`"
+                :aria-label="`View more of the ${column.label.toLowerCase()}`"
                 @click="openText(column, item.values[column.key])"
               />
             </template>
@@ -285,7 +287,10 @@ function webAddress(value: string | null) {
               class="text-muted"
             >None</span>
           </td>
-          <td class="px-3 py-2 pe-4 whitespace-nowrap">
+          <td
+            v-if="sourceLabel"
+            class="px-3 py-2 pe-4 whitespace-nowrap"
+          >
             <ULink
               v-if="webAddress(item.source_url) && sourceLabel"
               :to="webAddress(item.source_url)!"

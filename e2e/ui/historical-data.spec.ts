@@ -30,6 +30,7 @@ const BNPB_ITEMS = [
   },
 ]
 const LONG_FELT = 'III Jakarta, II-III Bogor, II Sukabumi, II Cianjur, II Bandung, II Tangerang Selatan, II Depok, II Bekasi'
+const PLACES = 'Thunderstorms are forecast in parts of Nusa Tenggara Timur especially in: ADONARA, ADONARA BARAT, ALOR BARAT LAUT, KUPANG TENGAH.\nThe public is advised to remain vigilant during this period.'
 const PAGES: Record<string, { columns: unknown[], items: unknown[] }> = {
   bnpb: { columns: BNPB_COLUMNS, items: BNPB_ITEMS },
   earthquakes: {
@@ -42,7 +43,7 @@ const PAGES: Record<string, { columns: unknown[], items: unknown[] }> = {
     ],
     items: [{ id: 11, year: 2026, month: 1, month_name: 'January', nearby: 1, source_url: null, values: { occurred_at: '2026-01-01T03:00:00', magnitude: 5, region: '24 km BaratDaya Kab. Bogor', felt: LONG_FELT, tsunami: false } }],
   },
-  weather: { columns: [{ key: 'effective_at', label: 'From', kind: 'datetime', group: null, sortable: true }, { key: 'level', label: 'Level', kind: 'level', group: null, sortable: false }], items: [{ id: 'w1', year: 2025, month: 5, month_name: 'May', nearby: 1, source_url: null, values: { effective_at: '2025-05-01T08:00:00', level: { label: 'Siaga', severity: 'Severe' } } }] },
+  weather: { columns: [{ key: 'effective_at', label: 'From', kind: 'datetime', group: null, sortable: true }, { key: 'level', label: 'Level', kind: 'level', group: null, sortable: false }, { key: 'places', label: 'Places covered', kind: 'long', group: null, sortable: false }], items: [{ id: 'w1', year: 2025, month: 5, month_name: 'May', nearby: 1, source_url: null, values: { effective_at: '2025-05-01T08:00:00', level: { label: 'Siaga', severity: 'Severe' }, places: PLACES } }] },
   gdacs: {
     columns: [{ key: 'from_at', label: 'From', kind: 'datetime', group: null, sortable: true }, { key: 'alert', label: 'Alert', kind: 'alert', group: null, sortable: false }],
     items: [
@@ -112,7 +113,7 @@ test('BNPB records: every record its own row under group headers, "—" when emp
   for (const group of ['When and where', 'What happened', 'People', 'Houses', 'Facilities damaged', 'Land and roads']) {
     await expect(table.getByRole('columnheader', { name: group, exact: true })).toBeVisible()
   }
-  for (const header of ['Year', 'Month', 'Buildings nearby', 'Source']) {
+  for (const header of ['Year', 'Month', 'Buildings nearby']) {
     await expect(table.getByRole('columnheader', { name: header, exact: true })).toBeVisible()
   }
   const first = table.getByRole('row').filter({ hasText: 'Kota Adm. Jakarta Selatan' })
@@ -123,6 +124,13 @@ test('BNPB records: every record its own row under group headers, "—" when emp
   await expect(second).toContainText('2 Jun 2025, 14:30')
   await expect(second.getByRole('cell', { name: '—' }).first()).toBeVisible()
   await expect(second.getByText('None')).toBeVisible()
+  // Scrolled sideways, YEAR and MONTH stay in view with no gap between them for other cells to show through.
+  await page.setViewportSize({ width: 900, height: 800 })
+  await table.locator('xpath=..').evaluate((box) => box.scrollTo({ left: 400 }))
+  const [year, month] = await Promise.all([first.getByRole('cell').nth(0).boundingBox(), first.getByRole('cell').nth(1).boundingBox()])
+  expect(Math.abs(year!.x + year!.width - month!.x)).toBeLessThan(1)
+  // BNPB gives no page per record, so there is no SOURCE column.
+  await expect(table.getByRole('columnheader', { name: 'Source' })).toHaveCount(0)
   // A number column sorts on the server, most first.
   await table.getByRole('button', { name: 'Deaths' }).click()
   await expect(page).toHaveURL(/sort=deaths&order=desc/)
@@ -178,13 +186,15 @@ test('each tab is in the URL; the shared filters stay when switching, BNPB\'s ow
   await expect(page.getByText('Orange')).toBeVisible()
 })
 
-test('a long text shows Read, which opens it', async ({ page }) => {
+test('a long text shows View more, which opens it', async ({ page }) => {
   await mockHistorical(page)
   await page.goto('/masterdata/historical-data?tab=earthquakes')
   await expect(page.getByText('24 km BaratDaya Kab. Bogor')).toBeVisible({ timeout: 60_000 })
-  await page.getByRole('button', { name: 'Read the felt in' }).click()
+  await page.getByRole('button', { name: 'View more of the felt in' }).click()
   const dialog = page.getByRole('dialog', { name: 'Felt in' })
-  await expect(dialog).toContainText(LONG_FELT)
+  // A text that is only a list shows each place as a bullet.
+  await expect(dialog.getByRole('listitem')).toHaveCount(8)
+  await expect(dialog.getByRole('listitem').first()).toHaveText('III Jakarta')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('row').filter({ hasText: '1 Jan 2026, 03:00' })).toContainText('No')
 })
@@ -218,4 +228,16 @@ test('without Master building\'s permission the buildings nearby are a plain cou
   await page.goto('/masterdata/historical-data?tab=bnpb')
   await expect(page.getByText('2 buildings')).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('button', { name: '2 buildings' })).toHaveCount(0)
+})
+
+test('the places a weather warning covers are bullet points, its other lines plain text', async ({ page }) => {
+  await mockHistorical(page)
+  await page.goto('/masterdata/historical-data?tab=weather')
+  await page.getByRole('button', { name: 'View more of the places covered' }).click({ timeout: 60_000 })
+  const dialog = page.getByRole('dialog', { name: 'Places covered' })
+  await expect(dialog.getByRole('listitem')).toHaveText(['ADONARA', 'ADONARA BARAT', 'ALOR BARAT LAUT', 'KUPANG TENGAH'])
+  await expect(dialog.getByTestId('historical-text').locator('p')).toHaveText([
+    'Thunderstorms are forecast in parts of Nusa Tenggara Timur especially in:',
+    'The public is advised to remain vigilant during this period.',
+  ])
 })
