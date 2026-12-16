@@ -75,17 +75,17 @@ test('Monitoring shows the portfolio, renewals, the register and waiting sign-of
   await expect(page.getByRole('region', { name: 'In approval', exact: true }).getByLabel('Escalated: 0')).toBeVisible()
   const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
   await expect(renewal.getByLabel('Overdue: 1')).toBeVisible()
-  await expect(renewal.getByLabel('Due in 30 days: 0')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 30 days: 1')).toBeVisible()
   // As BIA's: Overdue, then 30, 60 and 90 days.
   await expect(renewal.getByRole('link')).toHaveText([/^Overdue/, /^Due in 30 days/, /^Due in 60 days/, /^Due in 90 days/])
   await expect(renewal.getByLabel('Due in 60 days: 0')).toBeVisible()
-  await expect(renewal.getByLabel('Due in 90 days: 1')).toBeVisible()
-  await expect(renewal.getByLabel('Due in 90 days: 1')).toHaveAttribute('href', /tab=renewals&bucket=due_61_90|bucket=due_61_90/)
+  await expect(renewal.getByLabel('Due in 90 days: 0')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 90 days: 0')).toHaveAttribute('href', /bucket=due_61_90/)
   // Final has one card, the full row: no No final RA yet card.
   const final = page.getByRole('region', { name: 'Final', exact: true })
   await expect(final.getByRole('link')).toHaveCount(1)
   await expect(page.getByLabel(/^No final RA yet:/)).toHaveCount(0)
-  await final.getByLabel('Head Offices assessed: 1').click()
+  await final.getByLabel('Head offices assessed: 2').click()
   await expect(page).toHaveURL(/tab=register/)
   await expect(page).toHaveURL(/state=approved/)
   await expect(page.getByRole('table').filter({ visible: true }).getByText('Griya CIMB Niaga 2')).toBeVisible()
@@ -118,6 +118,40 @@ test('Monitoring shows the portfolio, renewals, the register and waiting sign-of
   // The step is named by its short name, like SCCA's.
   await expect(page.getByRole('table').getByRole('cell', { name: 'LICOM', exact: true })).toBeVisible()
   expect(log.workflow.some((path) => path.startsWith('/api/ra/monitoring/bottlenecks/step-averages'))).toBe(true)
+})
+
+test('Monitoring counts the same renewals on the Overview and the Renewals tab', async ({ page }) => {
+  const log = await mockRa(page)
+  await page.goto('/ra/monitoring?state=approved')
+  const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
+  await expect(renewal.getByLabel('Overdue: 1')).toBeVisible({ timeout: 60_000 })
+  // The same words as the Renewals tab's cards.
+  const hints = ['Past the renewal date', 'Renewal date within 30 days', 'Renewal date in 31 to 60 days', 'Renewal date in 61 to 90 days']
+  for (const hint of hints) await expect(renewal.getByText(hint, { exact: true })).toBeVisible()
+  const overview: Record<string, string> = {}
+  for (const label of ['Overdue', 'Due in 30 days', 'Due in 60 days', 'Due in 90 days']) {
+    overview[label] = (await renewal.getByLabel(new RegExp(`^${label}: `)).getAttribute('aria-label'))!
+  }
+
+  // A card opens the Renewals tab with the same filters, that window only, at the list.
+  await renewal.getByLabel('Overdue: 1').click()
+  await expect(page).toHaveURL(/tab=renewals/)
+  await expect(page).toHaveURL(/bucket=overdue/)
+  await expect(page).toHaveURL(/state=approved/)
+  await expect(page).toHaveURL(/#renewals-list$/)
+  const list = page.locator('#renewals-list')
+  await expect(list).toBeInViewport()
+  await expect(list.getByText('Griya CIMB Niaga 2')).toBeVisible()
+  await expect(list.getByText('Menara Sentraya')).toHaveCount(0)
+  expect(log.workflow.some((path) => path.startsWith('/api/ra/monitoring/renewals') && path.includes('bucket=overdue') && path.includes('state=approved'))).toBe(true)
+  // The Renewals cards give the Overview's numbers, with the same words.
+  for (const [label, aria] of Object.entries(overview)) {
+    await expect(page.getByLabel(aria, { exact: true }).filter({ visible: true })).toHaveCount(1)
+    expect(aria.startsWith(label)).toBe(true)
+  }
+  for (const hint of hints.slice(1)) await expect(page.getByText(hint, { exact: true }).filter({ visible: true })).toBeVisible()
+  // The export is the list shown: same filters, same window.
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /renewals\.xlsx\?kind=head_office&state=approved&bucket=overdue/)
 })
 
 test('Monitoring Renewals generates annual reviews from the ticked rows, as SCCA', async ({ page }) => {
@@ -464,23 +498,23 @@ test('an approval record opens on the Sign-off tab', async ({ page }) => {
 })
 
 test('BCM acts for the signer from the Sign-off tab', async ({ page }) => {
-  const log = await mockRa(page, { status: 'in_signoff', actForSigner: true })
+  const log = await mockRa(page, { status: 'in_signoff', waiting: 'acknowledged_by_unit', actForSigner: true })
   await page.goto('/ra/approval/1')
   const card = page.getByTestId('ra-act-for-signer')
-  await expect(card.getByText('Legiran signs this step.', { exact: false })).toBeVisible({ timeout: 60_000 })
+  await expect(card.getByText('Rina Kartika signs this step.', { exact: false })).toBeVisible({ timeout: 60_000 })
   // Approve is for the signer; BCM approves on their behalf, with the evidence.
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
 
   await card.getByRole('button', { name: 'Change the signer' }).click()
   const change = page.getByRole('dialog', { name: 'Change the signer' })
-  await expect(change.getByText('is with Legiran.')).toBeVisible()
+  await expect(change.getByText('is with Rina Kartika.')).toBeVisible()
   await change.getByLabel('New signer').click()
-  await page.keyboard.type('Rina')
-  await page.getByRole('option', { name: /Rina Kartika/ }).click()
-  await change.getByLabel('Reason').fill('Legiran is on leave.')
+  await page.keyboard.type('Dewi')
+  await page.getByRole('option', { name: /Dewi Lestari/ }).click()
+  await change.getByLabel('Reason').fill('Rina is on leave.')
   await change.getByRole('button', { name: 'Change signer' }).click()
-  await expect(card.getByText('Rina Kartika signs this step.', { exact: false })).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Sign-off history' }).getByRole('listitem').first()).toContainText(/Legiran\s*to\s*Rina Kartika/)
+  await expect(card.getByText('Dewi Lestari signs this step.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Sign-off history' }).getByRole('listitem').first()).toContainText(/Rina Kartika\s*to\s*Dewi Lestari/)
   expect(log.signoff.at(-1)?.[0]).toBe('change-signer')
 
   await card.getByRole('button', { name: 'Approve on behalf' }).click()
@@ -488,9 +522,9 @@ test('BCM acts for the signer from the Sign-off tab', async ({ page }) => {
   await behalf.getByLabel('Reason').fill('Approved by email on 12 Oct 2026')
   await behalf.getByLabel('Evidence file').setInputFiles({ name: 'approval.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
   await behalf.getByRole('button', { name: 'Approve on behalf' }).click()
-  await expect(page.getByText('Approved on behalf of Rina Kartika', { exact: true })).toBeVisible()
+  await expect(page.getByText('Approved on behalf of Dewi Lestari', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Evidence: approval.pdf' })).toHaveAttribute('href', '/api/ra/assessments/1/attachments/1')
-  await expect(page.getByRole('list', { name: 'Sign-off history' })).toContainText('For Rina Kartika')
+  await expect(page.getByRole('list', { name: 'Sign-off history' })).toContainText('For Dewi Lestari')
 })
 
 test('old links land in the right section', async ({ page }) => {

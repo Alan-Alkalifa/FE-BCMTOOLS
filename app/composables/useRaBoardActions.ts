@@ -27,6 +27,9 @@ export function useRaBoardActions(done: () => Promise<unknown> | unknown) {
       step: stepLabel(row.step, row.step_short),
       signer: row.signer?.name ?? null,
       working_days_waiting: row.working_days_waiting,
+      team: row.step_team ?? null,
+      assessorId: row.assessor_id ?? null,
+      licomId: row.licom_id ?? null,
     }
   }
 

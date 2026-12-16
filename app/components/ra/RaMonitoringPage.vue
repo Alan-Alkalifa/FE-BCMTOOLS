@@ -208,12 +208,21 @@ const renewals = useRaRenewals(computed(() => ({
   bucket: bucket.value,
   ...sortOf('renewals'),
 })))
+/** The renewal windows, with the same words and colours on the Overview and the Renewals tab
+ *  (both count the same buildings: the API's one list of final RAs and their windows). */
 const renewalCards = [
   { bucket: 'overdue' as const, label: 'Overdue', hint: 'Past the renewal date', icon: 'i-lucide-circle-alert', tone: 'error' as const },
   { bucket: 'due_30' as const, label: 'Due in 30 days', hint: 'Renewal date within 30 days', icon: 'i-lucide-calendar-clock', tone: 'warning' as const },
   { bucket: 'due_31_60' as const, label: 'Due in 60 days', hint: 'Renewal date in 31 to 60 days', icon: 'i-lucide-calendar', tone: 'info' as const },
   { bucket: 'due_61_90' as const, label: 'Due in 90 days', hint: 'Renewal date in 61 to 90 days', icon: 'i-lucide-calendar', tone: 'info' as const },
 ]
+/** The Renewals list, where an In renewal card on the Overview scrolls to. */
+const RENEWALS_LIST = 'renewals-list'
+watch([tab, () => route.hash], async ([current, hash]) => {
+  if (current !== 'renewals' || hash !== `#${RENEWALS_LIST}`) return
+  await nextTick()
+  document.getElementById(RENEWALS_LIST)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}, { flush: 'post' })
 const register = useRaRegister(computed(() => ({
   ...filters.value,
   page: page.value,
@@ -243,7 +252,7 @@ const bottlenecks = useRaBottlenecks(computed(() => ({
 const stepAverages = useRaBottlenecksStepAverages(filters)
 
 type Tone = 'neutral' | 'warning' | 'error' | 'info'
-interface OverviewCard { key: string, label: string, hint: string, icon: string, value?: number, to: Record<string, string | undefined>, tone: Tone }
+interface OverviewCard { key: string, label: string, hint: string, icon: string, value?: number, to: Record<string, string | undefined>, tone: Tone, hash?: string }
 interface OverviewSection { key: string, title: string, cols: string, cards: OverviewCard[] }
 
 // Grouped like SCCA's overview: Draft, In approval, Final and In renewal, each a row of cards.
@@ -252,7 +261,8 @@ interface OverviewSection { key: string, title: string, cols: string, cards: Ove
 const sections = computed<OverviewSection[]>(() => {
   const value = overview.data.value?.cards
   const register = (state: string) => ({ tab: 'register', state, bucket: undefined })
-  const renewal = (key: RenewalCard) => ({ tab: 'renewals', bucket: key, state: undefined })
+  // The Renewals tab with the same filters, showing that window's rows.
+  const renewal = (key: RenewalCard) => ({ tab: 'renewals', bucket: key })
   return [
     {
       key: 'draft',
@@ -279,7 +289,7 @@ const sections = computed<OverviewSection[]>(() => {
       // One card: the full width of the row (the status filter still has No final RA yet).
       cols: '',
       cards: [
-        { key: 'assessed', label: `${ra.value.location.plural} assessed`, hint: 'With a final RA', icon: 'i-lucide-shield-check', value: value?.assessed, to: register('approved'), tone: 'neutral' },
+        { key: 'assessed', label: `${capitalize(ra.value.location.lowerPlural)} assessed`, hint: 'With a final RA', icon: 'i-lucide-shield-check', value: value?.assessed, to: register('approved'), tone: 'neutral' },
       ],
     },
     {
@@ -288,17 +298,23 @@ const sections = computed<OverviewSection[]>(() => {
       // As BIA's: Overdue, then 30, 60 and 90 days.
       cols: 'sm:grid-cols-2 xl:grid-cols-4',
       cards: [
-        { key: 'overdue', label: 'Overdue', hint: 'Final RA past its renewal date', icon: 'i-lucide-circle-alert', value: value?.overdue ?? value?.overdue_renewals, to: renewal('overdue'), tone: 'error' },
-        { key: 'due_30', label: 'Due in 30 days', hint: 'Renewal date within 0–30 days', icon: 'i-lucide-calendar-clock', value: value?.due_30, to: renewal('due_30'), tone: 'warning' },
-        { key: 'due_31_60', label: 'Due in 60 days', hint: 'Renewal date in 31–60 days', icon: 'i-lucide-calendar', value: value?.due_31_60, to: renewal('due_31_60'), tone: 'neutral' },
-        { key: 'due_61_90', label: 'Due in 90 days', hint: 'Renewal date in 61–90 days', icon: 'i-lucide-calendar', value: value?.due_61_90, to: renewal('due_61_90'), tone: 'neutral' },
+        ...renewalCards.map((card) => ({
+          key: card.bucket,
+          label: card.label,
+          hint: card.hint,
+          icon: card.icon,
+          value: card.bucket === 'overdue' ? value?.overdue ?? value?.overdue_renewals : value?.[card.bucket],
+          to: renewal(card.bucket),
+          tone: card.tone,
+          hash: `#${RENEWALS_LIST}`,
+        })),
       ],
     },
   ]
 })
 
-function cardLink(target: Record<string, string | undefined>) {
-  return { query: { ...route.query, ...target, page: undefined, sort: undefined, dir: undefined } }
+function cardLink(target: Record<string, string | undefined>, hash?: string) {
+  return { query: { ...route.query, ...target, page: undefined, sort: undefined, dir: undefined }, hash }
 }
 
 const levelBars = computed(() =>
@@ -719,7 +735,7 @@ function record(id: number) {
               <KpiCard
                 v-for="card in section.cards"
                 :key="card.key"
-                :to="cardLink(card.to)"
+                :to="cardLink(card.to, card.hash)"
                 :label="card.label"
                 :value="card.value"
                 :hint="card.hint"
@@ -730,7 +746,7 @@ function record(id: number) {
           </section>
           <div class="grid gap-4 lg:grid-cols-2">
             <SccaBarChart
-              :title="`${ra.location.plural} by highest residual risk`"
+              :title="`${capitalize(ra.location.lowerPlural)} by highest residual risk`"
               :measure="ra.location.plural"
               :height="260"
               :items="levelBars"
@@ -775,7 +791,8 @@ function record(id: number) {
           data-testid="annual-window"
         />
         <UCard
-          class="mt-4"
+          :id="RENEWALS_LIST"
+          class="mt-4 scroll-mt-4"
           :ui="{ body: 'p-0 sm:p-0' }"
         >
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4">
@@ -791,7 +808,7 @@ function record(id: number) {
                 @click="generate(selectedRows)"
               />
               <UButton
-                :to="raExportUrl('renewals', filters)"
+                :to="raExportUrl('renewals', { ...filters, bucket })"
                 external
                 download
                 color="neutral"
