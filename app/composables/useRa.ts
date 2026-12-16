@@ -2265,7 +2265,8 @@ export function useRaBoard(query: Paged<RaBoardQuery>, enabled: MaybeRefOrGetter
 
 /** A Monitoring view as Excel, with the same filters; `ids`: only these buildings (the List
  *  tab's ticked rows), every RA of each. */
-export function raExportUrl(view: 'register' | 'renewals' | 'bottlenecks' | 'location-ras', filters: RaMonitoringFilters & { location_id?: number }, ids: number[] = []) {
+/** A Monitoring export for the filters shown; `bucket` narrows Renewals to the picked window. */
+export function raExportUrl(view: 'register' | 'renewals' | 'bottlenecks' | 'location-ras', filters: RaMonitoringFilters & { location_id?: number, bucket?: string }, ids: number[] = []) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
     if (value !== undefined && value !== '' && key !== 'page' && key !== 'per_page') {

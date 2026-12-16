@@ -75,17 +75,17 @@ test('Monitoring shows the portfolio, renewals, the register and waiting sign-of
   await expect(page.getByRole('region', { name: 'In approval', exact: true }).getByLabel('Escalated: 0')).toBeVisible()
   const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
   await expect(renewal.getByLabel('Overdue: 1')).toBeVisible()
-  await expect(renewal.getByLabel('Due in 30 days: 0')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 30 days: 1')).toBeVisible()
   // As BIA's: Overdue, then 30, 60 and 90 days.
   await expect(renewal.getByRole('link')).toHaveText([/^Overdue/, /^Due in 30 days/, /^Due in 60 days/, /^Due in 90 days/])
   await expect(renewal.getByLabel('Due in 60 days: 0')).toBeVisible()
-  await expect(renewal.getByLabel('Due in 90 days: 1')).toBeVisible()
-  await expect(renewal.getByLabel('Due in 90 days: 1')).toHaveAttribute('href', /tab=renewals&bucket=due_61_90|bucket=due_61_90/)
+  await expect(renewal.getByLabel('Due in 90 days: 0')).toBeVisible()
+  await expect(renewal.getByLabel('Due in 90 days: 0')).toHaveAttribute('href', /bucket=due_61_90/)
   // Final has one card, the full row: no No final RA yet card.
   const final = page.getByRole('region', { name: 'Final', exact: true })
   await expect(final.getByRole('link')).toHaveCount(1)
   await expect(page.getByLabel(/^No final RA yet:/)).toHaveCount(0)
-  await final.getByLabel('Head Offices assessed: 1').click()
+  await final.getByLabel('Head offices assessed: 2').click()
   await expect(page).toHaveURL(/tab=register/)
   await expect(page).toHaveURL(/state=approved/)
   await expect(page.getByRole('table').filter({ visible: true }).getByText('Griya CIMB Niaga 2')).toBeVisible()
@@ -118,6 +118,40 @@ test('Monitoring shows the portfolio, renewals, the register and waiting sign-of
   // The step is named by its short name, like SCCA's.
   await expect(page.getByRole('table').getByRole('cell', { name: 'LICOM', exact: true })).toBeVisible()
   expect(log.workflow.some((path) => path.startsWith('/api/ra/monitoring/bottlenecks/step-averages'))).toBe(true)
+})
+
+test('Monitoring counts the same renewals on the Overview and the Renewals tab', async ({ page }) => {
+  const log = await mockRa(page)
+  await page.goto('/ra/monitoring?state=approved')
+  const renewal = page.getByRole('region', { name: 'In renewal', exact: true })
+  await expect(renewal.getByLabel('Overdue: 1')).toBeVisible({ timeout: 60_000 })
+  // The same words as the Renewals tab's cards.
+  const hints = ['Past the renewal date', 'Renewal date within 30 days', 'Renewal date in 31 to 60 days', 'Renewal date in 61 to 90 days']
+  for (const hint of hints) await expect(renewal.getByText(hint, { exact: true })).toBeVisible()
+  const overview: Record<string, string> = {}
+  for (const label of ['Overdue', 'Due in 30 days', 'Due in 60 days', 'Due in 90 days']) {
+    overview[label] = (await renewal.getByLabel(new RegExp(`^${label}: `)).getAttribute('aria-label'))!
+  }
+
+  // A card opens the Renewals tab with the same filters, that window only, at the list.
+  await renewal.getByLabel('Overdue: 1').click()
+  await expect(page).toHaveURL(/tab=renewals/)
+  await expect(page).toHaveURL(/bucket=overdue/)
+  await expect(page).toHaveURL(/state=approved/)
+  await expect(page).toHaveURL(/#renewals-list$/)
+  const list = page.locator('#renewals-list')
+  await expect(list).toBeInViewport()
+  await expect(list.getByText('Griya CIMB Niaga 2')).toBeVisible()
+  await expect(list.getByText('Menara Sentraya')).toHaveCount(0)
+  expect(log.workflow.some((path) => path.startsWith('/api/ra/monitoring/renewals') && path.includes('bucket=overdue') && path.includes('state=approved'))).toBe(true)
+  // The Renewals cards give the Overview's numbers, with the same words.
+  for (const [label, aria] of Object.entries(overview)) {
+    await expect(page.getByLabel(aria, { exact: true }).filter({ visible: true })).toHaveCount(1)
+    expect(aria.startsWith(label)).toBe(true)
+  }
+  for (const hint of hints.slice(1)) await expect(page.getByText(hint, { exact: true }).filter({ visible: true })).toBeVisible()
+  // The export is the list shown: same filters, same window.
+  await expect(page.getByRole('link', { name: 'Export to Excel' })).toHaveAttribute('href', /renewals\.xlsx\?kind=head_office&state=approved&bucket=overdue/)
 })
 
 test('Monitoring Renewals generates annual reviews from the ticked rows, as SCCA', async ({ page }) => {
