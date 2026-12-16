@@ -437,6 +437,7 @@ export const SCCA_ACTIVITY: Record<string, { label: string, icon: string, tone: 
   config_publish_withdrawn: { label: 'Configuration request withdrawn', icon: 'i-lucide-undo-2', tone: 'warning' },
   config_published: { label: 'Configuration published', icon: 'i-lucide-badge-check', tone: 'success' },
   config_discarded: { label: 'Configuration draft discarded', icon: 'i-lucide-trash-2', tone: 'warning' },
+  config_template_downloaded: { label: 'Excel template downloaded', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
 }
 
 export const SCCA_ACTIVITY_FILTERS = [
@@ -582,6 +583,7 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   config_publish_withdrawn: { label: 'Configuration request withdrawn', icon: 'i-lucide-undo-2', tone: 'warning' },
   config_published: { label: 'Configuration published', icon: 'i-lucide-badge-check', tone: 'success' },
   config_discarded: { label: 'Configuration draft discarded', icon: 'i-lucide-trash-2', tone: 'warning' },
+  config_template_downloaded: { label: 'Excel template downloaded', icon: 'i-lucide-file-spreadsheet', tone: 'neutral' },
   signer_default_changed: { label: 'Default or fixed signer changed', icon: 'i-lucide-user-round-cog', tone: 'neutral' },
   step_settings_changed: { label: 'Comments on every tab changed', icon: 'i-lucide-message-square-text', tone: 'neutral' },
   division_created: { label: 'Division added', icon: 'i-lucide-plus', tone: 'neutral' },

@@ -72,6 +72,17 @@ async function mockConfigAdmin(page: Page, draft = version('V4.3', 'draft')) {
     if (path.includes('/settings/scca/step-comments/')) {
       return route.fulfill({ json: { code: 'system_user_lead', title: 'Assessment by System User / User Lead', versions: ['V4.2', 'V4.3'], comments_all_tabs: (body as { comments_all_tabs: boolean }).comments_all_tabs } })
     }
+    if (path.endsWith('/template.xlsx')) {
+      const code = path.split('/').at(-2)!
+      const draftMark = code === 'V4.3' ? '_DRAFT' : ''
+      return route.fulfill({
+        body: 'xlsx',
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': `attachment; filename=SCCA_Template_${code}${draftMark}_20261210.xlsx`,
+        },
+      })
+    }
     if (path.endsWith('/versions/V4.3')) return route.fulfill({ json: versions.draft })
     return route.fulfill({ status: 404, json: { error: 'not_found' } })
   })
@@ -276,4 +287,33 @@ test('comments on every tab is a live switch per step, saved at once', async ({ 
   await toggle.click()
   await expect(page.getByText('Assessment by System User / User Lead: comments on every tab', { exact: true })).toBeVisible()
   expect(calls.find((call) => call.method === 'PUT')).toMatchObject({ path: '/api/admin/settings/scca/step-comments/system_user_lead', body: { comments_all_tabs: true } })
+})
+
+test('each version row downloads the Excel template built from that version', async ({ page }) => {
+  const calls = await mockConfigAdmin(page)
+  await page.goto('/admin/scca-config')
+  const draftButton = page.getByRole('button', { name: 'Download template for V4.3' })
+  await expect(draftButton).toBeVisible({ timeout: 60_000 })
+  const [draftFile] = await Promise.all([page.waitForEvent('download'), draftButton.click()])
+  expect(draftFile.suggestedFilename()).toBe('SCCA_Template_V4.3_DRAFT_20261210.xlsx')
+  const [activeFile] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download template for V4.2' }).click(),
+  ])
+  expect(activeFile.suggestedFilename()).toBe('SCCA_Template_V4.2_20261210.xlsx')
+  expect(calls.filter((call) => call.path.endsWith('/template.xlsx')).map((call) => call.path)).toEqual([
+    '/api/admin/scca-config/versions/V4.3/template.xlsx',
+    '/api/admin/scca-config/versions/V4.2/template.xlsx',
+  ])
+})
+
+test('a refused template download says so next to the versions', async ({ page }) => {
+  await mockConfigAdmin(page)
+  await page.route('**/api/admin/scca-config/versions/V4.2/template.xlsx', (route) =>
+    route.fulfill({ status: 403, json: { error: 'forbidden', message: 'You do not have permission.' } }))
+  await page.goto('/admin/scca-config')
+  const button = page.getByRole('button', { name: 'Download template for V4.2' })
+  await expect(button).toBeVisible({ timeout: 60_000 })
+  await button.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Couldn\'t download the V4.2 template' })).toBeVisible()
 })
