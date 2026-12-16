@@ -498,23 +498,23 @@ test('an approval record opens on the Sign-off tab', async ({ page }) => {
 })
 
 test('BCM acts for the signer from the Sign-off tab', async ({ page }) => {
-  const log = await mockRa(page, { status: 'in_signoff', actForSigner: true })
+  const log = await mockRa(page, { status: 'in_signoff', waiting: 'acknowledged_by_unit', actForSigner: true })
   await page.goto('/ra/approval/1')
   const card = page.getByTestId('ra-act-for-signer')
-  await expect(card.getByText('Legiran signs this step.', { exact: false })).toBeVisible({ timeout: 60_000 })
+  await expect(card.getByText('Rina Kartika signs this step.', { exact: false })).toBeVisible({ timeout: 60_000 })
   // Approve is for the signer; BCM approves on their behalf, with the evidence.
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
 
   await card.getByRole('button', { name: 'Change the signer' }).click()
   const change = page.getByRole('dialog', { name: 'Change the signer' })
-  await expect(change.getByText('is with Legiran.')).toBeVisible()
+  await expect(change.getByText('is with Rina Kartika.')).toBeVisible()
   await change.getByLabel('New signer').click()
-  await page.keyboard.type('Rina')
-  await page.getByRole('option', { name: /Rina Kartika/ }).click()
-  await change.getByLabel('Reason').fill('Legiran is on leave.')
+  await page.keyboard.type('Dewi')
+  await page.getByRole('option', { name: /Dewi Lestari/ }).click()
+  await change.getByLabel('Reason').fill('Rina is on leave.')
   await change.getByRole('button', { name: 'Change signer' }).click()
-  await expect(card.getByText('Rina Kartika signs this step.', { exact: false })).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Sign-off history' }).getByRole('listitem').first()).toContainText(/Legiran\s*to\s*Rina Kartika/)
+  await expect(card.getByText('Dewi Lestari signs this step.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Sign-off history' }).getByRole('listitem').first()).toContainText(/Rina Kartika\s*to\s*Dewi Lestari/)
   expect(log.signoff.at(-1)?.[0]).toBe('change-signer')
 
   await card.getByRole('button', { name: 'Approve on behalf' }).click()
@@ -522,9 +522,9 @@ test('BCM acts for the signer from the Sign-off tab', async ({ page }) => {
   await behalf.getByLabel('Reason').fill('Approved by email on 12 Oct 2026')
   await behalf.getByLabel('Evidence file').setInputFiles({ name: 'approval.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
   await behalf.getByRole('button', { name: 'Approve on behalf' }).click()
-  await expect(page.getByText('Approved on behalf of Rina Kartika', { exact: true })).toBeVisible()
+  await expect(page.getByText('Approved on behalf of Dewi Lestari', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Evidence: approval.pdf' })).toHaveAttribute('href', '/api/ra/assessments/1/attachments/1')
-  await expect(page.getByRole('list', { name: 'Sign-off history' })).toContainText('For Rina Kartika')
+  await expect(page.getByRole('list', { name: 'Sign-off history' })).toContainText('For Dewi Lestari')
 })
 
 test('old links land in the right section', async ({ page }) => {

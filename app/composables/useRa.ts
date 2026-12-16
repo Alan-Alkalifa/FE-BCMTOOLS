@@ -191,6 +191,8 @@ export interface RaWorkflow {
   status: RaStatus
   current_signoff_role: RaSignoffRole | null
   awaiting_signer: RaUserRef | null
+  /** The waiting step when it is the LIC or LICOM step, and its number in the sign-off list. */
+  awaiting_step_team?: { kind: 'lic' | 'licom', number: number } | null
   can_edit: boolean
   can_submit: boolean
   /** The assessment window or exception it was started under, or null. */
@@ -1997,6 +1999,10 @@ export interface RaSignoffWaiting extends RaAssessmentRef {
   step_title?: string
   /** Its short name ("LIC"), as the tables show the step. */
   step_short?: string | null
+  /** The LIC or LICOM step and its number in the sign-off list (see RaWaitingStep). */
+  step_team?: { kind: 'lic' | 'licom', number: number } | null
+  assessor_id?: number | null
+  licom_id?: number | null
   signer: RaUserRef | null
   waiting_since: string | null
   working_days_waiting: number

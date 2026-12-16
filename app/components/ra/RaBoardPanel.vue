@@ -200,7 +200,10 @@ function rowActions(row: RaSignoffWaiting): DropdownMenuItem[] {
     { label: 'Open', icon: 'i-lucide-folder-open', to: raPath(ra.value.kind, 'approval', row.id) },
     { label: 'Send a reminder now', icon: 'i-lucide-bell-ring', disabled: !row.signer, onSelect: () => actions.nudge(row) },
     // As SCCA's: nobody acts for the signer of an RA they made (reminders only).
-    { label: 'Reassign the step', icon: 'i-lucide-user-round-cog', disabled: row.can_act === false, onSelect: () => actions.changeSigner(row) },
+    // The LIC step is the assessor's own: it is never reassigned.
+    ...(row.step_team?.kind === 'lic'
+      ? []
+      : [{ label: row.step_team?.kind === 'licom' ? `Reassign the ${ra.value.licom.short}` : 'Reassign the step', icon: 'i-lucide-user-round-cog', disabled: row.can_act === false, onSelect: () => actions.changeSigner(row) }]),
     { label: 'Approve on behalf', icon: 'i-lucide-badge-check', disabled: row.can_act === false, onSelect: () => actions.onBehalf(row) },
   ]
 }
