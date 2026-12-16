@@ -29,7 +29,7 @@ const { data: formula } = useRaFormula(() => ra.value.kind)
 const renewalMonths = computed(() => formula.value?.renewal_months ?? 12)
 const renewalPeriod = computed(() => raRenewalPeriod(renewalMonths.value))
 /** 1 January this year (WIB): the earliest date a New building can have. */
-const yearStart = parseDate(`${raTodayIso().slice(0, 4)}-01-01`)
+const dateRange = raAssessmentDateRange()
 
 const required = (message: string) => z.string().trim().min(1, message)
 // A mobile number: required, and a phone number (raPhoneProblem), as the API checks.
@@ -71,8 +71,8 @@ const schema = computed(() => z.object({
     context.addIssue({ code: 'custom', path: ['assessment_date'], message: `The RA for ${year} (${refOf(open)}) isn't final yet. A structural change can start once it is final.` })
   }
   // As SCCA's New application: a New building can be back-dated, not to an earlier year.
-  const backYear = raNewBuildingDateProblem(value.reason, value.assessment_date)
-  if (backYear) context.addIssue({ code: 'custom', path: ['assessment_date'], message: backYear })
+  const outside = raAssessmentDateProblem(value.assessment_date)
+  if (outside) context.addIssue({ code: 'custom', path: ['assessment_date'], message: outside })
   // Like SCCA's System change: a structural change picks its renewal date within the configured period.
   const period = renewalPeriod.value
   if (value.reason !== RA_CUSTOM_DUE_REASON || !value.assessment_date) return
@@ -357,7 +357,7 @@ const blankLocation = computed<RaLocationDetail>(() => ({
   assessments: [],
   contacts: [],
   occupants: [],
-  occupant_summary: { units: 0, employees: 0, disabled: 0, pregnant: 0, with_bcp: 0, with_alternate_site: 0 },
+  occupant_summary: { units: 0, employees: 0, with_bcp: 0, with_alternate_site: 0 },
   recovery_team: [],
   call_tree: [],
   created_by: null,
@@ -607,11 +607,12 @@ async function onSubmit() {
             label="Assessment date"
             name="assessment_date"
             required
-            :help="[raPeriodOf(state.assessment_date) ? `RA period ${raPeriodOf(state.assessment_date)}, the year of this date.` : null, state.reason === 'new_building' ? 'A new building can be dated earlier this year, not in an earlier year.' : null].filter(Boolean).join(' ') || undefined"
+            :help="raPeriodOf(state.assessment_date) ? `RA period ${raPeriodOf(state.assessment_date)}, the year of this date.` : undefined"
           >
             <DatePicker
               v-model="assessmentDate"
-              :min="state.reason === 'new_building' ? yearStart : undefined"
+              :min="dateRange.min"
+              :max="dateRange.max"
             />
           </UFormField>
           <UFormField

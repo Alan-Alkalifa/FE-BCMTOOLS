@@ -350,15 +350,11 @@ function openAssessment(_event: Event, row: { original: RaAssessmentSummary }) {
           v-if="ra.hasLcp"
           #occupants
         >
-          <fieldset
-            :disabled="!canEdit"
-            class="min-w-0"
-          >
-            <RaOccupantsTab
-              :location="location"
-              @saved="onSaved"
-            />
-          </fieldset>
+          <RaOccupantsTab
+            :location="location"
+            :readonly="!canEdit"
+            @saved="onSaved"
+          />
         </template>
         <template
           v-if="ra.hasLcp"

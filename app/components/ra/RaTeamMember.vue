@@ -21,7 +21,16 @@ const props = withDefaults(defineProps<{
   phoneLabel?: string
   /** No picker: the member is looked up (the LIC is the assessor). */
   fixed?: boolean
+  /** The picker is shown locked on the picked user, with this line under it. */
+  lockedNote?: string
+  /** Users the picker never offers (the assessor, for the LICOM). */
+  exclude?: readonly number[]
+  /** An error on the picked user (a LICOM who is the assessor). */
+  error?: string
 }>(), {
+  lockedNote: undefined,
+  exclude: () => [],
+  error: undefined,
   hint: undefined,
   legacyName: null,
   disabled: false,
@@ -37,9 +46,10 @@ const phone = defineModel<string>('phone', { required: true })
 
 const short = computed(() => props.shortLabel ?? props.member.toUpperCase())
 const help = computed(() =>
-  !props.fixed && !userId.value && props.legacyName
+  props.lockedNote
+  ?? (!props.fixed && !userId.value && props.legacyName
     ? `Typed as “${props.legacyName}” before: pick them from the user directory.`
-    : props.hint || undefined,
+    : props.hint || undefined),
 )
 
 function onPicked(picked: RaUserRef | null) {
@@ -55,13 +65,15 @@ function onPicked(picked: RaUserRef | null) {
       :label="nameLabel"
       :name="`${member}_user_id`"
       :help="help"
+      :error="error"
       required
       eager-validation
     >
       <UInput
-        v-if="fixed"
+        v-if="fixed || lockedNote"
         :model-value="user?.name ?? legacyName ?? ''"
         disabled
+        trailing-icon="i-lucide-lock"
         :aria-label="`${short}: ${label}`"
         class="w-full"
       />
@@ -70,6 +82,7 @@ function onPicked(picked: RaUserRef | null) {
         v-model="userId"
         :current="user"
         :disabled="disabled"
+        :exclude="exclude"
         :aria-label="`${short}: ${label}`"
         @picked="onPicked"
       />

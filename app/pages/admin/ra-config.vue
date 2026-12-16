@@ -142,7 +142,13 @@ async function requestPublish() {
 }
 
 async function withdraw() {
-  if (version.value) await run('withdraw', () => raConfigApi.withdrawRequest(version.value!), 'Request withdrawn')
+  if (!version.value) return
+  const ok = await confirm({
+    title: `Withdraw the publish request of ${version.value.code}?`,
+    description: 'The draft goes back to being edited; request the publish again when it is ready.',
+    confirmLabel: 'Withdraw request',
+  })
+  if (ok) await run('withdraw', () => raConfigApi.withdrawRequest(version.value!), 'Request withdrawn')
 }
 
 async function publish() {
@@ -327,16 +333,11 @@ async function discard() {
           />
         </template>
         <template #hazards>
-          <div class="mt-4 space-y-6">
-            <AdminRaConfigHazards
-              :version="version"
-              @saved="onSaved"
-            />
-            <AdminRaConfigGuides
-              :version="version"
-              @saved="onSaved"
-            />
-          </div>
+          <AdminRaConfigHazardsGuides
+            class="mt-4"
+            :version="version"
+            @saved="onSaved"
+          />
         </template>
         <template #steps>
           <AdminRaConfigSteps

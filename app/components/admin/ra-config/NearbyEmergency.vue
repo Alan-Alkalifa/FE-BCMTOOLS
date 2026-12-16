@@ -45,7 +45,15 @@ const sitesStatus = computed(() => {
 })
 
 const reading = ref(false)
+const confirm = useConfirm()
+
 async function readNow() {
+  const ok = await confirm({
+    title: 'Read nearby emergency places now?',
+    description: 'At the next scheduled run the places of every city are read again, instead of waiting for their usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readEmergencyPlaces()
@@ -61,6 +69,12 @@ const busy = ref(false)
 const errors = ref<Record<string, string>>({})
 
 async function save() {
+  const ok = await confirm({
+    title: 'Save nearby emergency places settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {

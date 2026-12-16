@@ -38,6 +38,8 @@ watch(search, (term) => {
   timer = setTimeout(() => findCollections(term), 300)
 })
 onBeforeUnmount(() => clearTimeout(timer))
+const confirm = useConfirm()
+
 async function findCollections(term: string) {
   searchError.value = null
   if (term.trim().length < 2) {
@@ -68,7 +70,15 @@ function addCollection(id: number | undefined) {
   }
   search.value = ''
 }
-function removeCollection(id: number) {
+async function removeCollection(id: number) {
+  const name = collections.value.find((item) => item.id === id)?.name ?? 'this collection'
+  const ok = await confirm({
+    title: `Remove ${name}?`,
+    description: 'Its news is no longer read once you save the settings.',
+    confirmLabel: 'Remove collection',
+    destructive: true,
+  })
+  if (!ok) return
   collections.value = collections.value.filter((item) => item.id !== id)
 }
 
@@ -77,6 +87,12 @@ const reading = ref(false)
 const errors = ref<Record<string, string>>({})
 
 async function save() {
+  const ok = await confirm({
+    title: 'Save Media Cloud news settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {
@@ -92,6 +108,12 @@ async function save() {
 }
 
 async function readAgain() {
+  const ok = await confirm({
+    title: 'Read Media Cloud now?',
+    description: 'At the next scheduled run Media Cloud is read again, instead of waiting for its usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readMediacloud()

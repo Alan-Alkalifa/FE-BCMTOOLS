@@ -64,6 +64,12 @@ async function onFile(item: RaDiagramInfo, event: Event) {
     errors.value = { ...errors.value, [item.diagram]: 'Use an image of 5 MB or less.' }
     return
   }
+  const ok = await confirm({
+    title: `Replace the ${item.label.toLowerCase()}?`,
+    description: `${file.name} is used in this draft; locations and downloads show it once the draft is published.`,
+    confirmLabel: 'Replace picture',
+  })
+  if (!ok) return
   busy.value = `upload-${item.diagram}`
   try {
     replaced(await raConfigApi.uploadDiagram(ref_.value, item.diagram, file))

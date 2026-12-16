@@ -102,8 +102,8 @@ const schema = computed(() => z.object({
     const problem = value[field].trim() ? raPhoneProblem(value[field]) : `Enter the ${label} mobile number.`
     if (problem) need(field, problem)
   }
-  const backYear = raNewBuildingDateProblem(value.reason, value.assessment_date)
-  if (backYear) need('assessment_date', backYear)
+  const outside = raAssessmentDateProblem(value.assessment_date)
+  if (outside) need('assessment_date', outside)
   // A Structural change picks its renewal date, at most one renewal period on.
   if (value.reason === RA_CUSTOM_DUE_REASON && value.assessment_date) {
     if (!value.due_date) need('due_date', `Enter the renewal due date. It can be sooner than ${renewalPeriod.value}.`)
@@ -194,7 +194,7 @@ const dueMax = computed(() => state.assessment_date ? parseDate(state.assessment
 const standardDueDate = computed(() => state.assessment_date
   ? parseDate(state.assessment_date).add({ months: renewalMonths.value })
   : undefined)
-const yearStart = computed(() => parseDate(`${raTodayIso().slice(0, 4)}-01-01`))
+const dateRange = raAssessmentDateRange()
 const period = computed(() => (state.assessment_date ? Number(state.assessment_date.slice(0, 4)) : null))
 
 /** A new branch takes its region and area from the region directory once it has regions. Read
@@ -903,7 +903,8 @@ async function downloadTemplate() {
               >
                 <DatePicker
                   v-model="assessmentDate"
-                  :min="newBuilding ? yearStart : undefined"
+                  :min="dateRange.min"
+                  :max="dateRange.max"
                 />
               </UFormField>
               <UFormField

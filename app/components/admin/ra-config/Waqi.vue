@@ -20,7 +20,15 @@ const band = computed(() => waqiBand(form.threshold))
 const busy = ref(false)
 const errors = ref<Record<string, string>>({})
 
+const confirm = useConfirm()
+
 async function save() {
+  const ok = await confirm({
+    title: 'Save WAQI air quality settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {

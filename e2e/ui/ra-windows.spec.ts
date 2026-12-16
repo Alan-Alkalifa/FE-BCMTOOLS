@@ -133,6 +133,13 @@ async function pick(page: Page, label: string, option: RegExp | string) {
   await page.getByRole('option', { name: option }).click()
 }
 
+/** Every button that changes something asks first: confirm the open dialog. */
+async function confirmAs(page: Page, action: string) {
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: action, exact: true }) })
+  await dialog.getByRole('button', { name: action, exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
 test('the Assessment windows tab sets availability and adds a window in the draft', async ({ page }) => {
   const calls = await mockConfig(page)
   await page.goto('/admin/ra-config?tab=windows')
@@ -142,12 +149,14 @@ test('the Assessment windows tab sets availability and adds a window in the draf
   await page.getByLabel('Availability of New building').click()
   await page.getByRole('option', { name: 'Windows only' }).click()
   await page.getByRole('button', { name: 'Add window' }).click()
+  await confirmAs(page, 'Add window')
   await page.getByLabel('Year of window 1').click()
   await page.getByRole('option', { name: '2027' }).click()
   await page.getByLabel('Quarter of window 1').click()
   await page.getByRole('option', { name: /^Q2/ }).click()
   await expect(page.getByText('can be started from 1 Apr 2027 to 30 Jun 2027.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Save windows' }).click()
+  await confirmAs(page, 'Save windows')
   await expect(page.getByText('Assessment windows saved', { exact: true })).toBeVisible()
   const put = calls.find((call) => call.method === 'PUT')!
   expect(put.path).toBe('/api/admin/ra-config/versions/2025-r5/windows')
@@ -198,6 +207,7 @@ test('the live tabs save at once whichever version is picked, with the version b
     const days = page.getByRole('textbox', { name: 'Notify before the renewal date' })
     await days.fill(code === FORMULA.code ? '60, 14' : '45, 7')
     await page.getByRole('button', { name: 'Save reminder rules' }).click()
+    await confirmAs(page, 'Save rules')
     await expect.poll(() => calls.filter((call) => call.method === 'PUT' && call.path === '/api/admin/ra-config/settings').length)
       .toBe(code === FORMULA.code ? 1 : 2)
   }

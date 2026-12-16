@@ -10,7 +10,6 @@ import type { RaDivision, RaOccupant } from '~/composables/useRa'
  */
 const props = defineProps<{
   occupant?: RaOccupant
-  directorates: string[]
   /** The building's module (the dialog opens outside the page, so it is told). */
   kind?: RaKind
 }>()
@@ -33,12 +32,8 @@ const choice = z.enum(['yes', 'no', 'unknown'])
 const schema = z.object({
   division_id: z.number().nullable(),
   floor: z.string().optional(),
-  directorate: z.string().optional(),
   company: z.string().optional(),
   employee_count: count,
-  disabled_count: count,
-  pregnant_count: count,
-  pregnant_due_dates: z.string().optional(),
   shift_work: choice,
   shift_times: z.string().optional(),
   has_bcp: choice,
@@ -47,12 +42,6 @@ const schema = z.object({
 }).superRefine((value, context) => {
   if (value.division_id === null && !legacyName) {
     context.addIssue({ code: 'custom', path: ['division_id'], message: 'Pick the division.' })
-  }
-  for (const field of ['disabled_count', 'pregnant_count'] as const) {
-    const number = value[field]
-    if (number !== null && value.employee_count !== null && number > value.employee_count) {
-      context.addIssue({ code: 'custom', path: [field], message: 'Cannot be more than the number of employees.' })
-    }
   }
 })
 type State = z.infer<typeof schema>
@@ -68,12 +57,8 @@ function fromChoice(value: Choice) {
 const state = reactive<State>({
   division_id: source?.division_id ?? null,
   floor: source?.floor ?? '',
-  directorate: source?.directorate ?? '',
   company: source?.company ?? 'PT. CIMB Niaga',
   employee_count: source?.employee_count ?? null,
-  disabled_count: source?.disabled_count ?? null,
-  pregnant_count: source?.pregnant_count ?? null,
-  pregnant_due_dates: source?.pregnant_due_dates ?? '',
   shift_work: toChoice(source?.shift_work),
   shift_times: source?.shift_times ?? '',
   has_bcp: toChoice(source?.has_bcp),
@@ -87,16 +72,23 @@ const choices = [
   { label: 'Not recorded', value: 'unknown' },
 ]
 
-const directorateItems = computed(() => [...new Set(props.directorates.filter(Boolean))].sort())
 const divisionItems = computed(() => divisions.value.map((item) => ({ label: item.name, value: item.id })))
 const picked = computed(() => divisions.value.find((item) => item.id === state.division_id) ?? null)
 
+/** The division was picked in this dialog (also the same one again). */
+const chosen = ref(false)
 const divisionModel = computed<number | undefined>({
   get: () => state.division_id ?? undefined,
   set: (value) => {
     state.division_id = value ?? null
+    chosen.value = true
   },
 })
+/** The division's directorate (RA configuration). A unit saved before keeps its stored one
+ *  until its division is chosen again. */
+const directorateShown = computed(() => (chosen.value || !source?.directorate
+  ? picked.value?.directorate ?? source?.directorate
+  : source.directorate) ?? null)
 
 const mtdShown = computed(() => picked.value?.mtd ?? source?.mtd ?? null)
 const ratingShown = computed(() => picked.value?.critical_rating ?? source?.critical_rating ?? null)
@@ -108,13 +100,10 @@ function onSubmit() {
   const occupant = blankToNull({
     division_id: divisionId,
     floor: state.floor,
-    directorate: state.directorate,
+    directorate: directorateShown.value,
     unit_name: unitName,
     company: state.company,
     employee_count: state.employee_count,
-    disabled_count: state.disabled_count,
-    pregnant_count: state.pregnant_count,
-    pregnant_due_dates: state.pregnant_due_dates,
     shift_work: fromChoice(state.shift_work),
     shift_times: state.shift_work === 'yes' ? state.shift_times : null,
     mtd,
@@ -178,11 +167,12 @@ function onSubmit() {
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField
               label="Directorate"
-              name="directorate"
+              help="Follows the division (RA configuration)."
             >
-              <UInputMenu
-                v-model="state.directorate"
-                :items="directorateItems"
+              <UInput
+                :model-value="directorateShown ?? '—'"
+                disabled
+                aria-label="Directorate"
                 class="w-full"
               />
             </UFormField>
@@ -213,37 +203,7 @@ function onSubmit() {
                 class="w-full"
               />
             </UFormField>
-            <UFormField
-              label="Employees with a disability"
-              name="disabled_count"
-            >
-              <UInputNumber
-                v-model="state.disabled_count"
-                :min="0"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField
-              label="Pregnant employees"
-              name="pregnant_count"
-            >
-              <UInputNumber
-                v-model="state.pregnant_count"
-                :min="0"
-                class="w-full"
-              />
-            </UFormField>
           </div>
-          <UFormField
-            v-if="state.pregnant_count"
-            label="Due dates"
-            name="pregnant_due_dates"
-          >
-            <UInput
-              v-model="state.pregnant_due_dates"
-              class="w-full"
-            />
-          </UFormField>
           <div class="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
             <UFormField
               label="Works in shifts"

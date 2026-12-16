@@ -4,7 +4,7 @@
  * backend on schedule, shows each hazard the disasters recorded in the building's regency over
  * its review years. BCM switches the read on or off, sets how often and how many years (also the
  * review years when none are picked), and which RA hazard each DIBI category counts for (or
- * none). Under the settings, the stored records (AdminRaConfigDibiRecords).
+ * none). The records themselves are in Master data › Historical data ("View the records").
  */
 import type { RaDibiInput } from '~/composables/useRaConfigAdmin'
 
@@ -34,16 +34,24 @@ const hazardItems = computed(() => [
   { label: 'No hazard', value: NONE },
   ...(hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })),
 ])
+const confirm = useConfirm()
+
 function setHazard(category: string, value: string) {
   form.hazards[category] = value === NONE ? null : value
 }
 
 /** The records under the settings follow what was saved or imported. */
 function refreshRecords() {
-  refreshNuxtData(['ra-config-dibi-records', 'ra-config-dibi-filters'])
+  refreshNuxtData(['historical-data', 'historical-data-filters'])
 }
 
 async function save() {
+  const ok = await confirm({
+    title: 'Save past disaster settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {
@@ -66,6 +74,12 @@ async function importFile(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  const ok = await confirm({
+    title: 'Import past disasters?',
+    description: `The records in ${file.name} are added to the past disasters; the suggestions use them right away.`,
+    confirmLabel: 'Import file',
+  })
+  if (!ok) return
   importing.value = true
   try {
     const result = await raLiveSourcesApi.importDibi(file)
@@ -87,6 +101,12 @@ async function importFile(event: Event) {
 }
 
 async function readNow() {
+  const ok = await confirm({
+    title: 'Read DIBI now?',
+    description: 'At the next scheduled run DIBI is read again, instead of waiting for its usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readDibi()
@@ -312,13 +332,21 @@ async function readNow() {
             >
           </div>
 
-          <p class="text-xs text-muted">
-            Source: BNPB, Data Informasi Bencana Indonesia ({{ data.source }}).
-          </p>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-muted">
+              Source: BNPB, Data Informasi Bencana Indonesia ({{ data.source }}).
+            </p>
+            <UButton
+              to="/masterdata/historical-data?tab=bnpb"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-table"
+              label="View the records"
+            />
+          </div>
         </div>
       </UCard>
     </form>
-
-    <AdminRaConfigDibiRecords class="mt-6" />
   </div>
 </template>
