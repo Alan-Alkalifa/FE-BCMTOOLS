@@ -162,7 +162,7 @@ export const RA_DEFAULT_SIGNER_MODES: Partial<Record<string, RaSignerMode>> = { 
 
 /** Who picks a step's signer, as RA configuration and the Sign-off tab describe it. */
 export const raSignerModes: Record<RaSignerMode, { label: string, description: string }> = {
-  chosen: { label: 'Chosen', description: 'The assessor picks the signer on the Sign-off tab.' },
+  chosen: { label: 'Chosen', description: 'The assessor picks the signer on the Result and sign-off tab.' },
   default: { label: 'Default', description: 'The signer picked below is filled in on new RAs. The assessor can change it.' },
   fixed: { label: 'Fixed', description: 'The signer picked below signs every RA. It is put on the step at Submit and nobody on the RA changes it.' },
   lic: { label: 'The LIC', description: 'The location incident coordinator picked on the Details tab.' },
@@ -268,9 +268,9 @@ export const RA_MODULES: Record<RaKind, RaModule> = {
 
 export const RA_CONTACT_KINDS = [
   { value: 'floor_warden', label: 'Floor wardens', single: 'Floor warden' },
-  { value: 'hospital', label: 'Hospitals', single: 'Hospital' },
+  { value: 'hospital', label: 'Hospital', single: 'Hospital' },
   { value: 'police', label: 'Police', single: 'Police station' },
-  { value: 'fire_brigade', label: 'Fire brigade', single: 'Fire brigade' },
+  { value: 'fire_brigade', label: 'Fire station', single: 'Fire station' },
   { value: 'other', label: 'Other contacts', single: 'Contact' },
 ] as const
 export type RaContactKind = (typeof RA_CONTACT_KINDS)[number]['value']

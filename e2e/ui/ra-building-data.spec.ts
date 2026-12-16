@@ -48,8 +48,9 @@ async function typeZip(page: Page, zip: string) {
 /** A head office building needs its region (Sub Directorate) and Group. */
 const ORGANIZATION = { sub_directorate: 'General Services', org_group: 'Facilities', directorate: 'OPS' }
 async function pickOrganization(page: Page) {
-  await pick(page, 'Sub-directorate', 'General Services')
-  await pick(page, 'Group of the sub-directorate', 'Facilities')
+  await pick(page, 'Directorate', 'OPS')
+  await pick(page, 'Sub Directorate (region)', 'General Services')
+  await pick(page, 'Group (area)', 'Facilities')
 }
 
 async function nameAndAddress(page: Page) {
@@ -59,24 +60,25 @@ async function nameAndAddress(page: Page) {
 
 // --- a head office building's Region and Group ---------------------------------------------------
 
-test('a head office building picks its region and group, and the directorate follows', async ({ page }) => {
+test('a head office building picks its directorate, then its sub directorate and group under it', async ({ page }) => {
   const { log } = await mocks(page)
   await page.goto(NEW_BUILDING)
-  await expect(select(page, 'Sub-directorate')).toBeVisible({ timeout: 60_000 })
-  await expect(select(page, 'Group of the sub-directorate')).toBeDisabled()
-  await expect(page.getByText('Choose the region first.')).toBeVisible()
+  await expect(select(page, 'Directorate')).toBeVisible({ timeout: 60_000 })
+  // Each field waits for the one before.
+  await expect(select(page, 'Sub Directorate (region)')).toBeDisabled()
+  await expect(select(page, 'Group (area)')).toBeDisabled()
   await expect(page.getByText('In the building\'s own words. Optional.')).toBeVisible()
-  // All three follow the region and are read-only.
-  for (const label of ['Directorate', 'Sub Directorate', 'Group']) {
-    await expect(page.getByRole('textbox', { name: label, exact: true })).toBeDisabled()
-  }
-  await expect(page.getByText('Autofilled from the form.')).toHaveCount(3)
 
-  await pick(page, 'Sub-directorate', 'General Services')
-  await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('OPS')
-  await expect(page.getByRole('textbox', { name: 'Sub Directorate', exact: true })).toHaveValue('General Services')
-  await pick(page, 'Group of the sub-directorate', 'Facilities')
-  await expect(page.getByRole('textbox', { name: 'Group', exact: true })).toHaveValue('Facilities')
+  await pick(page, 'Directorate', 'Technology')
+  await select(page, 'Sub Directorate (region)').click()
+  await expect(page.getByRole('option')).toHaveText(['Shared Services', 'Digital'])
+  await page.keyboard.press('Escape')
+  await pick(page, 'Directorate', 'OPS')
+  await select(page, 'Sub Directorate (region)').click()
+  await expect(page.getByRole('option')).toHaveText(['General Services', 'Shared Services'])
+  await page.getByRole('option', { name: 'General Services', exact: true }).click()
+  await expect(select(page, 'Group (area)')).toBeEnabled()
+  await pick(page, 'Group (area)', 'Facilities')
 
   await page.getByRole('textbox', { name: 'Region Description' }).fill('The head office floors')
   await nameAndAddress(page)
@@ -90,39 +92,33 @@ test('a head office building picks its region and group, and the directorate fol
   expect(log.created[0]).not.toHaveProperty('area')
 })
 
-test('a new head office building starts with the user\'s own region and group; a shared region asks for the directorate', async ({ page }) => {
+test('a new head office building starts with the user\'s own organization; a new directorate clears what is under it', async ({ page }) => {
   await mocks(page)
   await page.route('**/api/me/profile', (route) => route.fulfill({ json: {
     id: 1, display_name: 'Test User', email: 'test@example.com', directorate: 'OPS', sub_directorate: 'General Services', org_group: 'Facilities',
   } }))
   await page.goto(NEW_BUILDING)
-  await expect(select(page, 'Sub-directorate')).toContainText('General Services', { timeout: 60_000 })
-  await expect(select(page, 'Group of the sub-directorate')).toContainText('Facilities')
-  await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('OPS')
+  await expect(select(page, 'Directorate')).toContainText('OPS', { timeout: 60_000 })
+  await expect(select(page, 'Sub Directorate (region)')).toContainText('General Services')
+  await expect(select(page, 'Group (area)')).toContainText('Facilities')
 
-  // In two directorates: the user's stays, and they may pick the other of the two.
-  await pick(page, 'Sub-directorate', 'Shared Services')
-  await expect(page.getByText('This region is in more than one directorate. Pick one.')).toBeVisible()
-  await expect(select(page, 'Directorate')).toContainText('OPS')
-  await select(page, 'Directorate').click()
-  await expect(page.getByRole('option')).toHaveText(['OPS', 'Technology'])
-  await page.getByRole('option', { name: 'Technology', exact: true }).click()
-  await expect(select(page, 'Directorate')).toContainText('Technology')
-
-  await pick(page, 'Sub-directorate', 'Digital')
-  await expect(page.getByText('This region has no groups.')).toBeVisible()
-  await expect(select(page, 'Group of the sub-directorate')).toBeDisabled()
-  await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('Technology')
+  // Another directorate: the sub directorate and group are picked again.
+  await pick(page, 'Directorate', 'Technology')
+  await expect(select(page, 'Sub Directorate (region)')).not.toContainText('General Services')
+  await expect(select(page, 'Group (area)')).toBeDisabled()
+  await pick(page, 'Sub Directorate (region)', 'Digital')
+  await expect(page.getByText('This sub directorate has no groups.')).toBeVisible()
+  await expect(select(page, 'Group (area)')).toBeDisabled()
 })
 
-test('a saved head office building keeps a region and group that are no longer listed', async ({ page }) => {
+test('a saved head office building keeps an organization that is no longer listed', async ({ page }) => {
   await mocks(page)
   await building(page, { sub_directorate: 'Closed Unit', org_group: 'Old Group', directorate: 'OPS' })
   await page.goto('/admin/buildings/1')
-  await expect(select(page, 'Sub-directorate')).toContainText('Closed Unit', { timeout: 60_000 })
-  await expect(select(page, 'Group of the sub-directorate')).toContainText('Old Group')
-  await expect(page.getByRole('textbox', { name: 'Directorate', exact: true })).toHaveValue('OPS')
-  await select(page, 'Sub-directorate').click()
+  await expect(select(page, 'Directorate')).toContainText('OPS', { timeout: 60_000 })
+  await expect(select(page, 'Sub Directorate (region)')).toContainText('Closed Unit')
+  await expect(select(page, 'Group (area)')).toContainText('Old Group')
+  await select(page, 'Sub Directorate (region)').click()
   await expect(page.getByRole('option').first()).toHaveText('Closed Unit')
 })
 
@@ -271,14 +267,15 @@ test('an address list being read says what is loading, never that there is no da
 
 test('looking up a typed zip code and a region\'s groups are said to be loading', async ({ page }) => {
   await mocks(page)
-  const groups = await hold(page, /\/api\/ra\/org-options\?/)
   const lookup = await hold(page, /\/api\/wilayah\/postal-codes\//)
   await page.goto(NEW_BUILDING)
   await expect(select(page, 'Province')).toBeEnabled({ timeout: 60_000 })
-  await pick(page, 'Sub-directorate', 'General Services')
+  await pick(page, 'Directorate', 'OPS')
+  const groups = await hold(page, /\/api\/ra\/org-options\?.*sub_directorate=/)
+  await pick(page, 'Sub Directorate (region)', 'General Services')
   await expect(page.getByRole('status').filter({ hasText: 'Loading groups of General Services…' })).toBeVisible()
   groups()
-  await expect(select(page, 'Group of the sub-directorate')).toBeEnabled()
+  await expect(select(page, 'Group (area)')).toBeEnabled()
   await expect(page.getByText(/^Loading groups/)).toHaveCount(0)
 
   await typeZip(page, '12120')
@@ -362,14 +359,14 @@ test('on a new building the map follows the zip code picked', async ({ page }) =
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /New building/ }).click()
   await typeZip(page, '12160')
-  await page.getByRole('tab', { name: 'Map' }).click()
+  await page.getByRole('tab', { name: 'Building location' }).click()
   const map = page.getByRole('region', { name: /^Map of/ })
   await expect(map.locator('path.ra-focus')).toHaveCount(2)
   await expectFitted(map)
 
   await page.getByRole('tab', { name: 'Details' }).click()
   await pick(page, 'Zip code', /^12120/)
-  await page.getByRole('tab', { name: 'Map' }).click()
+  await page.getByRole('tab', { name: 'Building location' }).click()
   await expect(page.getByTestId('zip-area')).toHaveText('Showing the area of zip code 12120.')
   await expect(map.locator('path.ra-focus')).toHaveCount(1)
   await expectFitted(map)
@@ -534,7 +531,7 @@ test('hospital, police and fire brigade start with the nearest places, saved onl
   await page.goto('/admin/buildings/1?tab=contacts')
   await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah', { timeout: 60_000 })
   await expect(page.getByRole('textbox', { name: 'Police station 1' })).toHaveValue('Polsek Pondok Aren')
-  await expect(page.getByRole('textbox', { name: 'Fire brigade 1' })).toHaveValue('Pos Damkar Bintaro')
+  await expect(page.getByRole('textbox', { name: 'Fire station 1' })).toHaveValue('Pos Damkar Bintaro')
   await expect(page.getByText('From the nearby places, check before saving')).toHaveCount(3)
   await expect(page.getByText('1,2 km away')).toBeVisible()
   // Geoapify's credit, in the form it asks for, beside OpenStreetMap's.
@@ -578,8 +575,8 @@ test('an edited suggestion is an unsaved change, and Nearby places adds others o
   await page.goto('/admin/buildings/1?tab=contacts')
   await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah', { timeout: 60_000 })
 
-  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click()
-  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await page.getByRole('button', { name: 'Nearby places: Hospital' }).click()
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospital' })
   const first = list.getByRole('listitem', { name: 'RS Pondok Indah' })
   await expect(first.getByText('Already added')).toBeVisible()
   await expect(first.getByText('1,2 km away')).toBeVisible()
@@ -615,8 +612,8 @@ test('a contact whose name or address is changed is no longer linked to its near
   // Changing it back doesn't link it again: the place is added again from Nearby places.
   await hospital.fill('RS Pondok Indah')
   await expect(page.getByText('Typed in by you. Not linked to a nearby place.')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click()
-  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await page.getByRole('button', { name: 'Nearby places: Hospital' }).click()
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospital' })
   await expect(list.getByRole('listitem', { name: 'RS Pondok Indah' }).getByText('Already added')).toHaveCount(0)
   await expect(list.getByRole('button', { name: 'Use RS Pondok Indah' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -654,8 +651,8 @@ test('contacts saved with the older or Geoapify reference are marked as already 
   await page.goto('/admin/buildings/1?tab=contacts')
   // Credited while the places they came from are shown.
   await expect(page.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible({ timeout: 60_000 })
-  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click()
-  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await page.getByRole('button', { name: 'Nearby places: Hospital' }).click()
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospital' })
   await expect(list.getByText('Already added')).toHaveCount(2)
   await expect(list.getByRole('button', { name: /^Use / })).toHaveCount(0)
 })
@@ -669,8 +666,8 @@ test('a contact saved from a record merged into a place marks that place as adde
   } }))
   await building(page, { ...PIN, contacts: [{ kind: 'hospital', seq: 1, name: 'Old name', phone: '1', group_name: null, floor: null, address: 'Jl. A', osm_ref: 'way/99' }] })
   await page.goto('/admin/buildings/1?tab=contacts')
-  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click({ timeout: 60_000 })
-  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await page.getByRole('button', { name: 'Nearby places: Hospital' }).click({ timeout: 60_000 })
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospital' })
   await expect(list.getByRole('listitem', { name: 'RS Pondok Indah' }).getByText('Already added')).toBeVisible()
   await expect(list.getByRole('button', { name: 'Use RS Premier Bintaro' })).toBeVisible()
 })
@@ -679,8 +676,8 @@ test('without a pin the contacts list the places of the building\'s city by name
   const { lookups } = await mocks(page)
   await building(page, { ...CITY, contacts: [] })
   await page.goto('/admin/buildings/1?tab=contacts')
-  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click({ timeout: 60_000 })
-  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await page.getByRole('button', { name: 'Nearby places: Hospital' }).click({ timeout: 60_000 })
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospital' })
   await expect(list.getByText('The places of Jakarta Selatan, by name.')).toBeVisible()
   // By name, with no distance, and nothing is put in the contacts by itself.
   await expect(list.getByRole('listitem').first()).toHaveAccessibleName('RS Pondok Indah')
@@ -696,8 +693,8 @@ test('a city whose places are not read yet says so', async ({ page }) => {
   await mocks(page, { cityNotRead: true })
   await building(page, { ...CITY, contacts: [] })
   await page.goto('/admin/buildings/1?tab=contacts')
-  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click({ timeout: 60_000 })
-  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await page.getByRole('button', { name: 'Nearby places: Hospital' }).click({ timeout: 60_000 })
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospital' })
   await expect(list.getByText('Places for Jakarta Selatan aren\'t read yet.')).toBeVisible()
 })
 
@@ -741,12 +738,11 @@ test('a new building suggests places around its pin once the contacts are opened
   await page.goto('/ra/manage/new')
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /New building/ }).click()
-  await page.getByRole('tab', { name: 'Map' }).click()
+  // Nothing is asked before the user opens Building location, where the contacts are.
+  expect(lookups.nearby).toEqual([])
+  await page.getByRole('tab', { name: 'Building location' }).click()
   await page.getByPlaceholder('-6.271633, 106.719358').fill('-6.2, 106.8')
   await page.getByRole('button', { name: 'Show on map' }).click()
-  // Nothing is asked before the user looks at the contacts.
-  expect(lookups.nearby).toEqual([])
-  await page.getByRole('tab', { name: 'Emergency contacts' }).click()
   await expect(page.getByRole('textbox', { name: 'Hospital 1' })).toHaveValue('RS Pondok Indah')
   expect(lookups.nearby).toEqual(['/api/ra/nearby-emergency?lat=-6.2&lng=106.8'])
   await expect(page.getByRole('button', { name: 'Save contacts' })).toHaveCount(0)
@@ -755,7 +751,7 @@ test('a new building suggests places around its pin once the contacts are opened
 test('a head office building cannot be saved without its Sub Directorate and Group', async ({ page }) => {
   const { log } = await mocks(page)
   await page.goto(NEW_BUILDING)
-  await expect(select(page, 'Sub-directorate')).toBeVisible({ timeout: 60_000 })
+  await expect(select(page, 'Sub Directorate (region)')).toBeVisible({ timeout: 60_000 })
   await nameAndAddress(page)
   await typeZip(page, '12920')
   await page.getByRole('button', { name: 'Add head office' }).click()
@@ -764,12 +760,13 @@ test('a head office building cannot be saved without its Sub Directorate and Gro
   await expect(page.getByText('Choose the group.', { exact: true })).toHaveCount(1)
   expect(log.created).toHaveLength(0)
 
-  await pick(page, 'Sub-directorate', 'General Services')
+  await pick(page, 'Directorate', 'OPS')
+  await pick(page, 'Sub Directorate (region)', 'General Services')
   await page.getByRole('button', { name: 'Add head office' }).click()
   await expect(page.getByText('Choose the group.', { exact: true })).toHaveCount(1)
   expect(log.created).toHaveLength(0)
 
-  await pick(page, 'Group of the sub-directorate', 'Facilities')
+  await pick(page, 'Group (area)', 'Facilities')
   await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
 })

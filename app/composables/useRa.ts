@@ -57,6 +57,8 @@ export interface RaFormula {
   building_pending_note_en?: string | null
   /** The help line under Existing mitigation measures (Statements and notes). */
   mitigation_note_en?: string | null
+  /** The Details tab's side card "How RA works": one step per line, shown as a numbered list. */
+  how_ra_works_en?: string | null
   hazard_intro?: string | null
   type_description?: string | null
   categories: RaCategory[]
@@ -138,6 +140,8 @@ export interface RaSignoff {
   /** The signer's name as assigned (older sign-offs may have a name without a signer). */
   name: string | null
   designation: string | null
+  /** The signer's sub-directorate, copied from their profile when they were picked. */
+  sub_directorate?: string | null
   signed_on: string | null
   approved_at: string | null
   approved_by: string | null
@@ -351,6 +355,16 @@ export interface RaMapCircle extends RaPin {
   pending?: boolean
   /** A BMKG earthquake's alert radius: orange and dotted. */
   quake?: boolean
+}
+
+/** An emergency contact linked to a nearby place: its own icon per kind, and a popup with its
+ *  name, phone and distance from the building. */
+export interface RaContactPin extends RaPin {
+  id: string
+  kind: 'police' | 'hospital' | 'fire_station'
+  label: string
+  phone: string
+  distanceKm: number | null
 }
 
 /** A WAQI air quality station: a dot with its AQI in its band's colour, and its area. */
@@ -1859,6 +1873,9 @@ export const raApi = {
     $fetch<{ all: boolean, ids: number[], problems: Record<string, string> }>(`${LOCATIONS}/scope`, {
       query: { kind, reason, assessment_id: assessmentId },
     }),
+  /** A new building's map pin: where an address is, up to five places, best first. */
+  addressSearch: (q: string) =>
+    $fetch<{ items: { label: string, lat: number, lng: number }[] }>('/api/ra/address-search', { query: { q } }),
   updateLocation: (id: number, body: RaLocationInput) =>
     $fetch<RaLocationDetail>(`${LOCATIONS}/${id}`, { method: 'PUT', body }),
   getLocation: (id: number) => $fetch<RaLocationDetail>(`${LOCATIONS}/${id}`),

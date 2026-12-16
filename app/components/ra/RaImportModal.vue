@@ -85,9 +85,10 @@ const schema = computed(() => z.object({
     // A head office building says its Sub Directorate (its region) and, when that has groups,
     // its Group.
     if (chosenKind.value === 'head_office') {
+      if (!value.directorate && org.fromStructure.value) need('directorate', 'Choose the directorate.')
       if (!value.sub_directorate) need('sub_directorate', 'Choose the Sub Directorate.')
       if (!value.org_group && groupRequired.value) need('org_group', 'Choose the group.')
-      if (ambiguous.value && !value.directorate) need('directorate', 'Choose the directorate.')
+      for (const [key, message] of Object.entries(org.stale.value)) need(key, message)
     }
     if (chosenKind.value === 'branch' && fromDirectory.value) {
       const region = regionList.value.find((item) => item.region === value.region)
@@ -139,22 +140,8 @@ const state = reactive<State>(blank())
 
 // A head office building's Region and Group, as on the building form: from the organization
 // structure, or picked from the user master while that is empty.
-const {
-  fromStructure,
-  ambiguous,
-  officeRegion,
-  groupRequired,
-  officeRegionItems,
-  officeGroupItems,
-  officeGroupWaiting,
-  officeGroupSlow,
-  officeGroupHelp,
-  pickOfficeRegion,
-} = useRaOfficeRegion(state, () => chosenKind.value === 'head_office')
-const { data: orgValues } = useRaOrgValues()
-const subDirectorateItems = computed(() => raWithCurrent(orgValues.value?.sub_directorates ?? [], state.sub_directorate))
-const groupItems = computed(() => raWithCurrent(orgValues.value?.groups ?? [], state.org_group))
-const directorateItems = computed(() => raWithCurrent(officeRegion.value?.directorates ?? [], state.directorate))
+const org = useRaOfficeRegion(state, () => chosenKind.value === 'head_office')
+const { groupRequired } = org
 /** Assessment windows, as New assessment: each reason says its window today; the API refuses
  *  a closed one unless a window exception opens the building. */
 const { data: windowsToday } = useRaWindows(() => chosenKind.value)
@@ -419,6 +406,7 @@ const missing = computed(() => {
 const form = useTemplateRef<{ validate: (options?: { silent?: boolean }) => Promise<unknown>, setErrors: (errors: { name: string, message: string }[]) => void, clear: (name?: string) => void }>('form')
 const PREFIXES = ['location.', 'assessment.']
 // Another region has other groups (or none): the group's message no longer applies.
+watch(() => state.directorate, () => form.value?.clear('sub_directorate'))
 watch(() => state.sub_directorate, () => form.value?.clear('org_group'))
 
 function options(): RaImportOptions {
@@ -737,95 +725,14 @@ async function downloadTemplate() {
                     />
                   </UFormField>
                 </template>
-                <template v-else-if="fromStructure">
-                  <UFormField
-                    label="Region (Sub-directorate)"
-                    name="sub_directorate"
-                    required
-                  >
-                    <USelectMenu
-                      :model-value="state.sub_directorate || undefined"
-                      :items="officeRegionItems"
-                      :clear="Boolean(state.sub_directorate)"
-                      placeholder="Choose the region"
-                      class="w-full"
-                      aria-label="Region"
-                      @update:model-value="pickOfficeRegion"
-                      @clear="pickOfficeRegion(undefined)"
-                    />
-                  </UFormField>
-                  <UFormField
-                    label="Group"
-                    name="org_group"
-                    :required="groupRequired"
-                    :help="officeGroupSlow ? officeGroupWaiting ?? undefined : officeGroupHelp"
-                  >
-                    <USelectMenu
-                      :model-value="state.org_group || undefined"
-                      :items="officeGroupItems"
-                      :disabled="!state.sub_directorate || !officeGroupItems.length"
-                      :loading="officeGroupSlow"
-                      :placeholder="officeGroupWaiting ?? 'Choose the group'"
-                      class="w-full"
-                      aria-label="Group of the region"
-                      @update:model-value="(value: string | null | undefined) => (state.org_group = value ?? '')"
-                    />
-                    <template
-                      v-if="officeGroupSlow"
-                      #help
-                    >
-                      <LoadingStatus>{{ officeGroupWaiting }}</LoadingStatus>
-                    </template>
-                  </UFormField>
-                  <UFormField
-                    v-if="ambiguous"
-                    label="Directorate"
-                    name="directorate"
-                    required
-                    help="This region is in more than one directorate. Pick one."
-                    class="sm:col-span-2"
-                  >
-                    <USelectMenu
-                      v-model="state.directorate"
-                      :items="directorateItems"
-                      placeholder="Choose the directorate"
-                      class="w-full"
-                      aria-label="Directorate"
-                    />
-                  </UFormField>
-                </template>
-                <template v-else>
-                  <UFormField
-                    label="Sub Directorate"
-                    name="sub_directorate"
-                    required
-                  >
-                    <USelectMenu
-                      v-model="state.sub_directorate"
-                      :items="subDirectorateItems"
-                      create-item
-                      placeholder="Choose the sub directorate"
-                      class="w-full"
-                      aria-label="Sub Directorate"
-                      @create="(item: string) => (state.sub_directorate = item)"
-                    />
-                  </UFormField>
-                  <UFormField
-                    label="Group"
-                    name="org_group"
-                    required
-                  >
-                    <USelectMenu
-                      v-model="state.org_group"
-                      :items="groupItems"
-                      create-item
-                      placeholder="Choose the group"
-                      class="w-full"
-                      aria-label="Group"
-                      @create="(item: string) => (state.org_group = item)"
-                    />
-                  </UFormField>
-                </template>
+                <!-- A head office building's organization, Directorate then Sub Directorate then
+                     Group, each narrowing the next (as the building form). -->
+                <RaOrganizationFields
+                  v-else
+                  :state="state"
+                  :org="org"
+                  class="sm:col-span-2"
+                />
                 <UFormField
                   label="Province"
                   name="province"

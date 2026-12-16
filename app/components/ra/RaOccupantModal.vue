@@ -192,7 +192,7 @@ function onSubmit() {
           <h3 class="font-semibold">
             People
           </h3>
-          <div class="grid gap-4 sm:grid-cols-3">
+          <div class="grid gap-4 sm:grid-cols-2">
             <UFormField
               label="Employees"
               name="employee_count"
@@ -203,8 +203,6 @@ function onSubmit() {
                 class="w-full"
               />
             </UFormField>
-          </div>
-          <div class="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
             <UFormField
               label="Works in shifts"
               name="shift_work"
@@ -220,6 +218,7 @@ function onSubmit() {
               v-if="state.shift_work === 'yes'"
               label="Shift times"
               name="shift_times"
+              class="sm:col-span-2"
             >
               <UInput
                 v-model="state.shift_times"

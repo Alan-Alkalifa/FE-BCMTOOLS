@@ -8,6 +8,35 @@ import type { RaAssessment } from '~/composables/useRa'
 
 export type RaCheckTab = 'details' | 'hazards' | 'summary' | 'signoff'
 
+/** The tabs of an RA, flat as SCCA's, each in the URL (`?tab=`). */
+export const RA_TABS = ['details', 'location', 'occupants', 'recovery', 'hazards', 'result'] as const
+export type RaTab = (typeof RA_TABS)[number]
+
+/** Links and emails from before the six tabs: the old tab names open the tab that holds them now
+ *  (the map and contacts are on Building location, the team and call tree on Recovery, the risk
+ *  summary and sign-off on Result and sign-off). */
+const LEGACY_TABS: Record<string, RaTab> = {
+  map: 'location',
+  contacts: 'location',
+  team: 'recovery',
+  calltree: 'recovery',
+  risk: 'result',
+  summary: 'result',
+  signoff: 'result',
+}
+
+/** The tab a `?tab=` value opens, or null for none we know. */
+export function raTabOf(value: unknown): RaTab | null {
+  if (typeof value !== 'string') return null
+  if ((RA_TABS as readonly string[]).includes(value)) return value as RaTab
+  return LEGACY_TABS[value] ?? null
+}
+
+/** The tab a "what's missing" group belongs to. */
+export function raTabOfCheck(check: RaCheckTab): RaTab {
+  return check === 'summary' || check === 'signoff' ? 'result' : check
+}
+
 function empty(value: unknown) {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
 }

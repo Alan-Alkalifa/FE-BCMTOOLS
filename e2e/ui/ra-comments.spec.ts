@@ -64,7 +64,7 @@ test('the assessor reads the comments and can\'t add any', async ({ page }) => {
   await page.getByRole('tab', { name: 'Details' }).click()
   await expect(comments(page, 'details').getByRole('listitem')).toContainText('BCM Admin · BCM')
   // A tab without comments shows no card to someone who can't comment.
-  await page.getByRole('tab', { name: 'Risk summary' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   await expect(comments(page, 'summary')).toHaveCount(0)
 })
 

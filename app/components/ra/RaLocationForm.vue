@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FormError } from '@nuxt/ui'
 import { z } from 'zod'
-import type { RaLocationDetail, RaOrgValues } from '~/composables/useRa'
+import type { RaLocationDetail } from '~/composables/useRa'
 import type { RaAddress } from '~/components/ra/RaAddressFields.vue'
 
 /**
@@ -17,12 +17,16 @@ import type { RaAddress } from '~/components/ra/RaAddressFields.vue'
  * While that source is empty there is no Region field: the Sub Directorate and Group are picked
  * in Organization (a branch's region and area then follow them).
  *
- * Its organization (the card on the right), as SCCA's application owner: Directorate, Sub
- * Directorate, Group and Organization level. With a Region source, the first three follow the
- * region and are read-only (a head office region that is in more than one Directorate asks
- * which). A new head office building starts with the signed-in user's own. Monitoring filters
- * by them and the access scope opens a location to the users of its directorate. Division and
- * Department are no longer asked; a saved value is kept.
+ * Its organization, as SCCA's application owner, always in this order: Directorate, Sub
+ * Directorate (its region) and Group (its area) (RaOrganizationFields). A head office building
+ * picks them from the organization structure, each narrowing the next; a branch's follow its
+ * region and area and are read-only. A new head office building starts with the signed-in
+ * user's own. Monitoring filters by them and the access scope opens a location to the users of
+ * its directorate. Organization level, Division and Department are no longer asked; a saved
+ * value is kept.
+ *
+ * `embedded`: inside the RA's Building details card (no cards, buttons or type), as two groups
+ * with a small heading each, Organization and Building; the RA's Save collects and saves it.
  *
  * Province, City, District and Zip code are picked from the region list (RaAddressFields).
  *
@@ -36,19 +40,32 @@ const props = withDefaults(defineProps<{
   kindLocked?: boolean
   /** Not saved here: the page collects the fields (`collect`) and saves them with the rest. */
   draft?: boolean
+  /** Inside the RA's Building details card: groups, no cards or buttons (see above). */
+  embedded?: boolean
+  /** Embedded: a selector to put the Building group in (the RA's Details card puts it above the
+   *  previous final ratings); without it the group follows Organization. */
+  buildingTarget?: string
+  /** Embedded, a new building: a selector for the name field, which then sits beside the code. */
+  nameTarget?: string
+  /** The name shows elsewhere (the RA's Building name): not asked here. */
+  hideName?: boolean
 }>(), {
   location: undefined,
   cancelTo: undefined,
   kindLocked: false,
   draft: false,
+  embedded: false,
+  hideName: false,
 })
 const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
 const kind = defineModel<RaKind | undefined>('kind')
 
 const ra = useRaModule()
 const toast = useToast()
+const UCard = resolveComponent('UCard')
 const form = useTemplateRef('form')
-const dirty = useRaDirty()
+// Embedded, the RA's form owns the page's unsaved-changes flag: this one says its own (`changed`).
+const dirty = props.embedded ? ref(false) : useRaDirty()
 const formError = ref<string | null>(null)
 const snapshot = ref('')
 
@@ -76,13 +93,20 @@ const regionList = computed(() => directory.value?.items ?? [])
  *  Directorate and Group are picked in Organization. */
 const fromDirectory = computed(() => regionList.value.length > 0)
 
+/** Embedded in the RA of a saved building: its name and address are Master building's, shown
+ *  read-only on the RA and neither asked nor sent here. */
+const addressHidden = computed(() => props.embedded && Boolean(props.location))
+const required = (message: string) => (addressHidden.value ? z.string() : z.string().trim().min(1, message))
+
 const schema = computed(() => z.object({
-  name: z.string().trim().min(1, ra.value.kind === 'branch' ? 'Enter the branch name.' : 'Enter the building name.'),
-  address: z.string().trim().min(1, 'Enter the address.'),
-  province: z.string().trim().min(1, 'Enter the province.'),
-  city: z.string().trim().min(1, 'Enter the city.'),
-  district: z.string().trim().min(1, 'Enter the district.'),
-  zip_code: z.string().trim().min(1, 'Enter the zip code.').max(10, 'At most 10 characters.').regex(/^[0-9A-Za-z -]*$/, 'Use digits and letters only.'),
+  name: required(ra.value.kind === 'branch' ? 'Enter the branch name.' : 'Enter the building name.'),
+  address: required('Enter the address.'),
+  province: required('Enter the province.'),
+  city: required('Enter the city.'),
+  district: required('Enter the district.'),
+  zip_code: addressHidden.value
+    ? z.string()
+    : z.string().trim().min(1, 'Enter the zip code.').max(10, 'At most 10 characters.').regex(/^[0-9A-Za-z -]*$/, 'Use digits and letters only.'),
   onsite_capacity: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
   // Evacuees from other buildings it can receive: 0 (it receives nobody) when left empty.
   evacuee_allowance: z.number().int('Enter a whole number.').min(0, 'Enter 0 or more.').max(100000, 'At most 100,000.').nullish(),
@@ -97,7 +121,6 @@ const schema = computed(() => z.object({
   directorate: z.string(),
   sub_directorate: z.string(),
   org_group: z.string(),
-  org_level: z.string(),
   province_code: z.string().nullable(),
   regency_code: z.string().nullable(),
   district_code: z.string().nullable(),
@@ -113,17 +136,20 @@ const schema = computed(() => z.object({
     else if (floor.length > RA_HYSPACE_FLOOR_LIMIT) context.addIssue({ code: 'custom', path: ['hyspace_floor'], message: `At most ${RA_HYSPACE_FLOOR_LIMIT} characters with "${RA_HYSPACE_FLOOR_WORD} " in front.` })
     if (!value.hyspace_capacity || value.hyspace_capacity < 1) context.addIssue({ code: 'custom', path: ['hyspace_capacity'], message: 'Enter the Hyspace capacity, 1 or more.' })
   }
-  if (ambiguous.value && !value.directorate) {
-    context.addIssue({ code: 'custom', path: ['directorate'], message: 'Choose the directorate.' })
-  }
-  // A head office building says its Sub Directorate (its region) and, when that has groups,
-  // its Group.
+  // A head office building says its Directorate, Sub Directorate (its region) and, when that
+  // has groups, its Group; a saved value no longer in the structure is chosen again.
   if (!isBranch.value) {
+    if (!value.directorate && org.fromStructure.value) {
+      context.addIssue({ code: 'custom', path: ['directorate'], message: 'Choose the directorate.' })
+    }
     if (!value.sub_directorate) {
       context.addIssue({ code: 'custom', path: ['sub_directorate'], message: 'Choose the Sub Directorate.' })
     }
-    if (!value.org_group && groupRequired.value) {
+    if (!value.org_group && org.groupRequired.value) {
       context.addIssue({ code: 'custom', path: ['org_group'], message: 'Choose the group.' })
+    }
+    for (const [key, message] of Object.entries(org.stale.value)) {
+      context.addIssue({ code: 'custom', path: [key], message })
     }
     return
   }
@@ -161,7 +187,6 @@ function fromLocation(location?: RaLocationDetail): State {
     directorate: location?.directorate ?? '',
     sub_directorate: location?.sub_directorate ?? '',
     org_group: location?.org_group ?? '',
-    org_level: location?.org_level ?? '',
     // Cleared while its deactivation waits for approval; ticking it again withdraws that. A new
     // building waiting for approval isn't active yet: approving it ticks it.
     is_active: (location?.is_active ?? true) && location?.approval?.action !== 'deactivate' && !isNewAndWaiting(location),
@@ -186,72 +211,17 @@ const hyspaceModel = computed<'yes' | 'no'>({
 
 // --- Organization ------------------------------------------------------------------------------
 
-type OrgField = 'directorate' | 'sub_directorate' | 'org_group' | 'org_level'
-const ORG_FIELDS: { key: OrgField, label: string, list: keyof RaOrgValues }[] = [
-  { key: 'directorate', label: 'Directorate', list: 'directorates' },
-  { key: 'sub_directorate', label: 'Sub Directorate', list: 'sub_directorates' },
-  { key: 'org_group', label: 'Group', list: 'groups' },
-  { key: 'org_level', label: 'Organization level', list: 'levels' },
-]
-const { data: orgValues } = useRaOrgValues()
 const { data: profile } = useProfile()
-/** The values to pick from: the user master's, or a head office region's directorates. */
-function orgItems(field: (typeof ORG_FIELDS)[number]) {
-  const list = field.key === 'directorate' && ambiguous.value
-    ? officeRegion.value!.directorates
-    : orgValues.value?.[field.list] ?? []
-  return raWithCurrent(list, state[field.key])
-}
-/** With a Region source, the Directorate, Sub Directorate (the region) and Group follow the
- *  region; without one they are picked here. */
-function orgLocked(key: OrgField) {
-  if (key === 'org_level') return false
-  if (isBranch.value) return fromDirectory.value
-  return fromStructure.value && !(key === 'directorate' && ambiguous.value)
-}
-function orgHelp(key: OrgField) {
-  if (!isBranch.value) {
-    if (!fromStructure.value || key === 'org_level') return undefined
-    return orgLocked(key) ? 'Autofilled from the form.' : 'This region is in more than one directorate. Pick one.'
-  }
-  if (key === 'sub_directorate') return 'The branch\'s region.'
-  if (key === 'org_group') return 'The branch\'s area.'
-  if (key === 'directorate' && orgLocked(key)) return 'From the region directory.'
-  return undefined
-}
-/** A head office building's Sub Directorate and Group are required. */
-function orgRequired(key: OrgField) {
-  if (isBranch.value) return false
-  return key === 'sub_directorate' || (key === 'org_group' && groupRequired.value)
-}
-/** With a Region source, the region's own fields show the Sub Directorate's and Group's
- *  messages: the locked copies in Organization don't repeat them. */
-function orgName(key: OrgField) {
-  return fromStructure.value && (key === 'sub_directorate' || key === 'org_group') ? undefined : key
-}
-function orgValue(key: OrgField) {
-  if (isBranch.value && key === 'sub_directorate') return state.region
-  if (isBranch.value && key === 'org_group') return state.area
-  if (isBranch.value && key === 'directorate' && fromDirectory.value) return pickedRegion.value?.directorate ?? state.directorate
-  return state[key]
-}
-// --- A head office building's region ---------------------------------------------------------
-
-const {
-  structure,
-  structureStatus,
-  fromStructure,
-  readOfficeRegion,
-  officeRegion,
-  ambiguous,
-  groupRequired,
-  officeRegionItems,
-  officeGroupItems,
-  officeGroupWaiting,
-  officeGroupSlow,
-  officeGroupHelp,
-  pickOfficeRegion,
-} = useRaOfficeRegion(state, () => !isBranch.value)
+const org = useRaOfficeRegion(state, () => !isBranch.value)
+const { structureStatus } = org
+/** A branch with the region directory: its organization follows its region and area. */
+const branchOrg = computed(() => (isBranch.value && fromDirectory.value
+  ? {
+      directorate: pickedRegion.value?.directorate ?? state.directorate,
+      sub_directorate: state.region,
+      org_group: state.area,
+    }
+  : null))
 
 /** The address fields as one value, for the region list. */
 const address = computed<RaAddress>({
@@ -301,41 +271,27 @@ watch(state, () => {
   if (dirty) dirty.value = JSON.stringify(state) !== snapshot.value
 }, { deep: true })
 
-/** A new head office building starts with the signed-in user's organization: their Sub
- *  Directorate as the region and their Group, when the structure has them. */
+/** A new head office building starts with the signed-in user's organization, as far as the
+ *  structure has it (without the structure, their own values). */
 watch([() => profile.value, structureStatus, isBranch], async ([me, status]) => {
   if (props.location || isBranch.value || !me || status === 'idle' || status === 'pending') return
-  const region = me.sub_directorate ?? ''
-  const found = fromStructure.value && structure.value!.sub_directorates.includes(region)
-    ? await readOfficeRegion(region)
-    : undefined
-  if (isBranch.value) return
   // Defaults are not the user's own changes.
   const untouched = JSON.stringify(state) === snapshot.value
-  if (!fromStructure.value) {
+  if (org.fromStructure.value) {
+    await org.prefill({ directorate: me.directorate ?? '', sub_directorate: me.sub_directorate ?? '', org_group: me.org_group ?? '' })
+  } else {
     for (const key of ['directorate', 'sub_directorate', 'org_group'] as const) {
       if (!state[key]) state[key] = me[key] ?? ''
     }
-  } else if (!state.sub_directorate && !state.org_group) {
-    const own = me.directorate ?? ''
-    if (found) {
-      const group = me.org_group ?? ''
-      Object.assign(state, {
-        sub_directorate: region,
-        org_group: found.groups.includes(group) ? group : '',
-        directorate: found.directorates.includes(own) ? own : found.directorates.length === 1 ? found.directorates[0] : '',
-      })
-    } else if (!state.directorate) {
-      state.directorate = own
-    }
   }
-  if (untouched) {
+  if (untouched && !isBranch.value) {
     snapshot.value = JSON.stringify(state)
     if (dirty) dirty.value = false
   }
 }, { immediate: true })
 
-// Another region has other groups (or none): the group's message no longer applies.
+// Another Directorate or Sub Directorate: the messages of the fields after it no longer apply.
+watch(() => state.directorate, () => form.value?.clear('sub_directorate'))
 watch(() => state.sub_directorate, () => form.value?.clear('org_group'))
 
 /** Places filled from a zip code drop their "Enter the …" messages. */
@@ -344,13 +300,17 @@ function clearAddressErrors() {
 }
 
 function payload() {
-  const { region, area, directorate, sub_directorate: subDirectorate, org_group: orgGroup, region_description: regionDescription, is_active: isActive, province_code: provinceCode, regency_code: regencyCode, district_code: districtCode, ...fields } = state
+  const { region, area, directorate, sub_directorate: subDirectorate, org_group: orgGroup, region_description: regionDescription, is_active: isActive, province_code: provinceCode, regency_code: regencyCode, district_code: districtCode, name, address, province, city, district, zip_code: zipCode, ...fields } = state
+  const place = addressHidden.value
+    ? {}
+    : { name: name.trim(), address, province, city, district, zip_code: zipCode }
   const branchRegion = isBranch.value && fromDirectory.value
   return blankToNull({
     ...fields,
     // Locked while a new building waits for approval: approving it makes it active.
-    ...(waitingApproval.value ? {} : { is_active: isActive }),
-    name: state.name.trim(),
+    // (Embedded in the RA: never, it only changes the building's own details.)
+    ...(waitingApproval.value || props.embedded ? {} : { is_active: isActive }),
+    ...place,
     // Never empty: cleared, the capacity is 0.
     onsite_capacity: state.onsite_capacity ?? 0,
     // Cleared, it is not set (null).
@@ -365,9 +325,9 @@ function payload() {
     // The building's own words for its region.
     region_description: regionDescription.trim(),
     // Only the codes picked: without one, the backend drops the code of a renamed place.
-    ...(provinceCode ? { province_code: provinceCode } : {}),
-    ...(regencyCode ? { regency_code: regencyCode } : {}),
-    ...(districtCode ? { district_code: districtCode } : {}),
+    ...(provinceCode && !addressHidden.value ? { province_code: provinceCode } : {}),
+    ...(regencyCode && !addressHidden.value ? { regency_code: regencyCode } : {}),
+    ...(districtCode && !addressHidden.value ? { district_code: districtCode } : {}),
   })
 }
 
@@ -377,9 +337,28 @@ async function collect() {
   if (!(await form.value?.validate({ silent: true }))) return null
   return { ...payload(), kind: ra.value.kind }
 }
-defineExpose({ collect, state, setErrors: (errors: FormError[]) => form.value?.setErrors(errors) })
+/** Embedded: saves the building's changes (none: nothing asked). False when a field needs
+ *  attention or the save failed (the messages show); the saved building otherwise. */
+async function save(): Promise<RaLocationDetail | null | false> {
+  formError.value = null
+  if (!props.location || !dirty?.value) return null
+  if (!(await form.value?.validate({ silent: true }))) return false
+  try {
+    const saved = await raApi.updateLocation(props.location.id, payload())
+    reset(saved)
+    emit('saved', saved)
+    return saved
+  } catch (error) {
+    form.value?.setErrors(apiFieldErrors(error))
+    formError.value = apiErrorMessage(error)
+    return false
+  }
+}
+defineExpose({ collect, save, state, errorCount: computed(() => form.value?.errors?.length ?? 0), changed: computed(() => !!dirty?.value), setErrors: (errors: FormError[]) => form.value?.setErrors(errors) })
 
 async function onSubmit() {
+  // Embedded, the RA's own Save saves it (`save`).
+  if (props.embedded) return
   formError.value = null
   try {
     const body = payload()
@@ -421,296 +400,293 @@ async function onSubmit() {
     />
 
     <!-- The location on the left, its organization on the right; stacked when the form is
-         narrow (a phone, or beside the Assessments card on a location's Details tab). -->
-    <div class="@container">
-      <div class="grid items-start gap-6 @3xl:grid-cols-3">
-        <UCard class="@3xl:col-span-2">
-          <template #header>
-            <h2 class="text-lg font-semibold">
-              Building Data
-            </h2>
-          </template>
-          <div class="space-y-4">
-            <UFormField
-              label="Type of building"
-              required
-            >
-              <USelect
-                v-model="typeModel"
-                :items="typeItems"
-                :disabled="kindLocked || Boolean(location)"
-                aria-label="Type of building"
-                class="w-full sm:w-72"
-              />
-              <template #help>
-                <span
-                  class="whitespace-pre-line"
-                  data-testid="building-type-hint"
-                >{{ typeHint }}</span>
-              </template>
-            </UFormField>
-            <UFormField
-              :label="ra.kind === 'branch' ? 'Branch name' : 'Building name'"
-              name="name"
-              required
-              eager-validation
-            >
-              <UInput
-                v-model="state.name"
-                :placeholder="ra.kind === 'branch' ? 'e.g. KCP Bogor Pajajaran' : 'e.g. Griya CIMB Niaga 2'"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField
-              label="Region Description"
-              name="region_description"
-              :help="isBranch ? 'In the branch\'s own words, e.g. as the Cabang workbook names its region. Optional.' : 'In the building\'s own words. Optional.'"
-            >
-              <UInput
-                v-model="state.region_description"
-                :placeholder="isBranch ? 'e.g. Region Jabar, Bandung Raya' : undefined"
-                class="w-full"
-              />
-            </UFormField>
-            <!-- A branch's place in the Network organisation (the region directory; LDAP in
-                 production): Region = Sub Directorate, Area = Group. Without it, they are picked
-                 in Organization. -->
-            <template v-if="isBranch && fromDirectory">
-              <div class="space-y-4">
-                <UFormField
-                  label="Region (Sub-directorate)"
-                  name="region"
-                  required
-                  help="The Sub Directorate of Network & Digital Banking."
-                >
-                  <USelectMenu
-                    v-model="state.region"
-                    value-key="value"
-                    :items="regionItems"
-                    placeholder="Choose the region"
-                    class="w-full"
-                    aria-label="Region"
-                  />
-                </UFormField>
-                <UFormField
-                  label="Area (Group)"
-                  name="area"
-                  :required="areaItems.length > 0"
-                  :help="state.region ? (areaItems.length ? 'The Group within the region.' : 'This region has no areas.') : 'Choose the region first.'"
-                >
-                  <USelectMenu
-                    v-model="state.area"
-                    value-key="value"
-                    :items="areaItems"
-                    :disabled="!areaItems.length"
-                    placeholder="Choose the area"
-                    class="w-full"
-                    aria-label="Area"
-                  />
-                </UFormField>
-              </div>
-            </template>
-            <!-- A head office building's place in the organization structure: Region = Sub
-                 Directorate, then its Group. -->
-            <template v-else-if="fromStructure">
-              <div class="space-y-4">
-                <UFormField
-                  label="Sub-directorate"
-                  name="sub_directorate"
-                  required
-                >
-                  <USelectMenu
-                    :model-value="state.sub_directorate || undefined"
-                    :items="officeRegionItems"
-                    :clear="Boolean(state.sub_directorate)"
-                    placeholder="Choose the sub-directorate"
-                    class="w-full"
-                    aria-label="Sub-directorate"
-                    @update:model-value="pickOfficeRegion"
-                    @clear="pickOfficeRegion(undefined)"
-                  />
-                </UFormField>
-                <UFormField
-                  label="Group"
-                  name="org_group"
-                  :required="groupRequired"
-                  :help="officeGroupSlow ? officeGroupWaiting ?? undefined : officeGroupHelp"
-                >
-                  <USelectMenu
-                    :model-value="state.org_group || undefined"
-                    :items="officeGroupItems"
-                    :disabled="!state.sub_directorate || !officeGroupItems.length"
-                    :loading="officeGroupSlow"
-                    :placeholder="officeGroupWaiting ?? 'Choose the group'"
-                    class="w-full"
-                    aria-label="Group of the sub-directorate"
-                    @update:model-value="(value: string | null | undefined) => (state.org_group = value ?? '')"
-                  />
-                  <template
-                    v-if="officeGroupSlow"
-                    #help
-                  >
-                    <LoadingStatus>{{ officeGroupWaiting }}</LoadingStatus>
-                  </template>
-                </UFormField>
-              </div>
-            </template>
-            <UFormField
-              label="Address"
-              name="address"
-              required
-              eager-validation
-            >
-              <UTextarea
-                v-model="state.address"
-                :rows="3"
-                autoresize
-                class="w-full"
-              />
-            </UFormField>
-            <div class="grid items-start gap-4 sm:grid-cols-2">
-              <RaAddressFields
-                v-model="address"
-                @filled="clearAddressErrors"
-              />
-              <UFormField
-                label="On-site capacity"
-                name="onsite_capacity"
-                help="How many people the building can hold on site."
-              >
-                <UInputNumber
-                  v-model="state.onsite_capacity"
-                  :min="0"
-                  :max="100000"
-                  :step="1"
-                  placeholder="0"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField
-                label="Evacuees it can receive"
-                name="evacuee_allowance"
-              >
-                <UInputNumber
-                  v-model="state.evacuee_allowance"
-                  :min="0"
-                  :max="100000"
-                  :step="1"
-                  placeholder="0"
-                  class="w-full"
-                  @blur="state.evacuee_allowance ??= 0"
-                />
-              </UFormField>
-              <UFormField
-                label="Hyspace Available?"
-                name="hyspace_available"
-                class="sm:col-span-2"
-              >
-                <USelect
-                  v-model="hyspaceModel"
-                  :items="[{ label: 'Yes', value: 'yes' }, { label: 'No', value: 'no' }]"
-                  aria-label="Hyspace Available?"
-                  class="w-full sm:w-72"
-                />
-              </UFormField>
-              <template v-if="state.hyspace_available">
-                <UFormField
-                  label="Hyspace floor"
-                  name="hyspace_floor"
-                  required
-                  help="The floor, e.g. 12 or B1."
-                >
-                  <!-- "Lantai" is fixed text inside the field: only the floor is typed. -->
-                  <UInput
-                    v-model="state.hyspace_floor"
-                    placeholder="12"
-                    :maxlength="32"
-                    :ui="{ base: 'ps-17', leading: 'pointer-events-none' }"
-                    class="w-full"
-                  >
-                    <template #leading>
-                      <span
-                        class="text-sm text-muted"
-                        data-testid="hyspace-floor-prefix"
-                      >{{ RA_HYSPACE_FLOOR_WORD }}</span>
-                    </template>
-                  </UInput>
-                </UFormField>
-                <UFormField
-                  label="Hyspace Capacity"
-                  name="hyspace_capacity"
-                  required
-                >
-                  <UInputNumber
-                    v-model="state.hyspace_capacity"
-                    :min="1"
-                    :max="100000"
-                    :step="1"
-                    placeholder="e.g. 40"
-                    class="w-full"
-                  />
-                </UFormField>
-              </template>
-            </div>
-            <UFormField
-              v-if="location"
-              name="is_active"
-              :help="waitingApproval
-                ? `A new ${ra.location.lower} becomes active once it is approved: when the building approver signs its RA, or someone approves it on this page.`
-                : `Inactive ${ra.location.lowerPlural} can't get new assessments but keep their history. Making it inactive waits for someone else's approval.`"
-            >
-              <UCheckbox
-                v-model="state.is_active"
-                label="Active"
-                :disabled="waitingApproval"
-              />
-            </UFormField>
-          </div>
-        </UCard>
-
-        <UCard>
-          <template #header>
+         narrow (a phone, or beside the Assessments card on a location's Details tab).
+         Embedded in the RA's Building details card: Organization, then Building, as groups. -->
+    <div :class="embedded ? '' : '@container'">
+      <div :class="embedded ? 'flex flex-col gap-6' : 'grid items-start gap-6 @3xl:grid-cols-3'">
+        <!-- Embedded, Organization is inside the Building group, between its name and its
+             region description. -->
+        <component
+          :is="embedded ? 'section' : UCard"
+          v-if="!embedded"
+          :class="embedded ? 'space-y-4 border-t border-default pt-4' : '@3xl:col-start-3 @3xl:row-start-1'"
+          :aria-label="embedded ? 'Organization' : undefined"
+        >
+          <template
+            v-if="!embedded"
+            #header
+          >
             <h2 class="text-lg font-semibold">
               Organization
             </h2>
-            <p class="text-sm text-muted">
-              Who the {{ ra.location.lower }} belongs to, as the user master names it. Monitoring filters by it, and the access scope opens the {{ ra.location.lower }} to the users of its directorate.
-            </p>
           </template>
-          <div class="space-y-4">
-            <UFormField
-              v-for="field in ORG_FIELDS"
-              :key="field.key"
-              :label="field.label"
-              :name="orgName(field.key)"
-              :required="orgRequired(field.key)"
-              :help="orgHelp(field.key)"
-            >
-              <UInput
-                v-if="orgLocked(field.key)"
-                :model-value="orgValue(field.key)"
-                disabled
-                class="w-full"
-                :aria-label="field.label"
-              />
-              <USelectMenu
-                v-else
-                v-model="state[field.key]"
-                :items="orgItems(field)"
-                :create-item="!(field.key === 'directorate' && ambiguous)"
-                :placeholder="`Choose the ${field.label.toLowerCase()}`"
-                class="w-full"
-                :aria-label="field.label"
-                @create="(item: string) => (state[field.key] = item)"
-              />
-            </UFormField>
+          <h3
+            v-if="embedded"
+            class="text-sm font-medium text-highlighted"
+          >
+            Organization
+          </h3>
+          <div class="@container">
+            <RaOrganizationFields
+              :state="state"
+              :org="org"
+              :branch="branchOrg"
+            />
           </div>
-        </UCard>
+        </component>
+
+        <Teleport
+          :to="buildingTarget ?? 'body'"
+          :disabled="!embedded || !buildingTarget"
+          defer
+        >
+          <component
+            :is="embedded ? 'section' : UCard"
+            :class="embedded ? (buildingTarget ? 'space-y-4' : 'space-y-4 border-t border-default pt-4') : '@3xl:col-span-2 @3xl:col-start-1 @3xl:row-start-1'"
+            :aria-label="embedded ? 'Building' : undefined"
+          >
+            <template
+              v-if="!embedded"
+              #header
+            >
+              <h2 class="text-lg font-semibold">
+                Building Data
+              </h2>
+            </template>
+            <div class="space-y-4">
+              <UFormField
+                v-if="!embedded"
+                label="Type of building"
+                required
+              >
+                <USelect
+                  v-model="typeModel"
+                  :items="typeItems"
+                  :disabled="kindLocked || Boolean(location)"
+                  aria-label="Type of building"
+                  class="w-full sm:w-72"
+                />
+                <template #help>
+                  <span
+                    class="whitespace-pre-line"
+                    data-testid="building-type-hint"
+                  >{{ typeHint }}</span>
+                </template>
+              </UFormField>
+              <Teleport
+                :to="nameTarget ?? 'body'"
+                :disabled="!embedded || !nameTarget"
+                defer
+              >
+                <UFormField
+                  v-if="!hideName"
+                  :label="embedded ? `${capitalize(ra.location.lower)} name` : ra.kind === 'branch' ? 'Branch name' : 'Building name'"
+                  name="name"
+                  required
+                  eager-validation
+                >
+                  <UInput
+                    v-model="state.name"
+                    :placeholder="ra.kind === 'branch' ? 'e.g. KCP Bogor Pajajaran' : 'e.g. Griya CIMB Niaga 2'"
+                    class="w-full"
+                  />
+                </UFormField>
+              </Teleport>
+              <section
+                v-if="embedded"
+                class="space-y-4"
+                aria-label="Organization"
+              >
+                <div class="@container">
+                  <RaOrganizationFields
+                    :state="state"
+                    :org="org"
+                    :branch="branchOrg"
+                  >
+                    <UFormField
+                      label="Region Description"
+                      name="region_description"
+                      :help="isBranch ? 'In the branch\'s own words, e.g. as the Cabang workbook names its region. Optional.' : 'In the building\'s own words. Optional.'"
+                    >
+                      <UInput
+                        v-model="state.region_description"
+                        :placeholder="isBranch ? 'e.g. Region Jabar, Bandung Raya' : undefined"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </RaOrganizationFields>
+                </div>
+              </section>
+              <UFormField
+                v-if="!embedded"
+                label="Region Description"
+                name="region_description"
+                :help="isBranch ? 'In the branch\'s own words, e.g. as the Cabang workbook names its region. Optional.' : 'In the building\'s own words. Optional.'"
+              >
+                <UInput
+                  v-model="state.region_description"
+                  :placeholder="isBranch ? 'e.g. Region Jabar, Bandung Raya' : undefined"
+                  class="w-full"
+                />
+              </UFormField>
+              <!-- A branch's place in the Network organisation (the region directory; LDAP in
+                 production): Region = Sub Directorate, Area = Group. Without it, they are picked
+                 in Organization. -->
+              <template v-if="isBranch && fromDirectory">
+                <div class="space-y-4">
+                  <UFormField
+                    label="Region (Sub-directorate)"
+                    name="region"
+                    required
+                    help="The Sub Directorate of Network & Digital Banking."
+                  >
+                    <USelectMenu
+                      v-model="state.region"
+                      value-key="value"
+                      :items="regionItems"
+                      placeholder="Choose the region"
+                      class="w-full"
+                      aria-label="Region"
+                    />
+                  </UFormField>
+                  <UFormField
+                    label="Area (Group)"
+                    name="area"
+                    :required="areaItems.length > 0"
+                    :help="state.region ? (areaItems.length ? 'The Group within the region.' : 'This region has no areas.') : 'Choose the region first.'"
+                  >
+                    <USelectMenu
+                      v-model="state.area"
+                      value-key="value"
+                      :items="areaItems"
+                      :disabled="!areaItems.length"
+                      placeholder="Choose the area"
+                      class="w-full"
+                      aria-label="Area"
+                    />
+                  </UFormField>
+                </div>
+              </template>
+              <UFormField
+                v-if="!addressHidden"
+                label="Address"
+                name="address"
+                required
+                eager-validation
+              >
+                <UTextarea
+                  v-model="state.address"
+                  :rows="3"
+                  autoresize
+                  class="w-full"
+                />
+              </UFormField>
+              <div class="grid items-start gap-4 sm:grid-cols-2">
+                <RaAddressFields
+                  v-if="!addressHidden"
+                  v-model="address"
+                  @filled="clearAddressErrors"
+                />
+                <UFormField
+                  label="On-site capacity"
+                  name="onsite_capacity"
+                  help="How many people the building can hold on site."
+                >
+                  <UInputNumber
+                    v-model="state.onsite_capacity"
+                    :min="0"
+                    :max="100000"
+                    :step="1"
+                    placeholder="0"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField
+                  label="Evacuees it can receive"
+                  name="evacuee_allowance"
+                >
+                  <UInputNumber
+                    v-model="state.evacuee_allowance"
+                    :min="0"
+                    :max="100000"
+                    :step="1"
+                    placeholder="0"
+                    class="w-full"
+                    @blur="state.evacuee_allowance ??= 0"
+                  />
+                </UFormField>
+                <UFormField
+                  label="Hyspace Available?"
+                  name="hyspace_available"
+                  class="sm:col-span-2"
+                >
+                  <USelect
+                    v-model="hyspaceModel"
+                    :items="[{ label: 'Yes', value: 'yes' }, { label: 'No', value: 'no' }]"
+                    aria-label="Hyspace Available?"
+                    class="w-full sm:w-72"
+                  />
+                </UFormField>
+                <template v-if="state.hyspace_available">
+                  <UFormField
+                    label="Hyspace floor"
+                    name="hyspace_floor"
+                    required
+                    help="The floor, e.g. 12 or B1."
+                  >
+                    <!-- "Lantai" is fixed text inside the field: only the floor is typed. -->
+                    <UInput
+                      v-model="state.hyspace_floor"
+                      placeholder="12"
+                      :maxlength="32"
+                      :ui="{ base: 'ps-17', leading: 'pointer-events-none' }"
+                      class="w-full"
+                    >
+                      <template #leading>
+                        <span
+                          class="text-sm text-muted"
+                          data-testid="hyspace-floor-prefix"
+                        >{{ RA_HYSPACE_FLOOR_WORD }}</span>
+                      </template>
+                    </UInput>
+                  </UFormField>
+                  <UFormField
+                    label="Hyspace Capacity"
+                    name="hyspace_capacity"
+                    required
+                  >
+                    <UInputNumber
+                      v-model="state.hyspace_capacity"
+                      :min="1"
+                      :max="100000"
+                      :step="1"
+                      placeholder="e.g. 40"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </template>
+              </div>
+              <UFormField
+                v-if="location && !embedded"
+                name="is_active"
+                :help="waitingApproval
+                  ? `A new ${ra.location.lower} becomes active once it is approved: when the building approver signs its RA, or someone approves it on this page.`
+                  : `Inactive ${ra.location.lowerPlural} can't get new assessments but keep their history. Making it inactive waits for someone else's approval.`"
+              >
+                <UCheckbox
+                  v-model="state.is_active"
+                  label="Active"
+                  :disabled="waitingApproval"
+                />
+              </UFormField>
+            </div>
+          </component>
+        </Teleport>
       </div>
     </div>
 
     <div
-      v-if="!draft"
+      v-if="!draft && !embedded"
       class="flex justify-end gap-2"
     >
       <UButton

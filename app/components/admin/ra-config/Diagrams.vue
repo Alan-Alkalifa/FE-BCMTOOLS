@@ -106,7 +106,7 @@ async function reset(item: RaDiagramInfo) {
 <template>
   <div class="space-y-6">
     <p class="text-sm text-muted">
-      The charts {{ kindTitle }} locations open from their Recovery team and Call tree tabs, and the Excel and PDF downloads print. They start as the pictures of the HO workbook's LCP sheets. A change takes effect when the draft is published; each assessment keeps its own version's charts.
+      The charts {{ kindTitle }} locations open from their Recovery tab, and the Excel and PDF downloads print. They start as the pictures of the HO workbook's LCP sheets. A change takes effect when the draft is published; each assessment keeps its own version's charts.
     </p>
 
     <UAlert

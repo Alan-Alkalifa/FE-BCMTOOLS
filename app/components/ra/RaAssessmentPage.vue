@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import RaApprovalPanel from '~/components/ra/RaApprovalPanel.vue'
 
-const TABS = ['details', 'hazards', 'summary', 'signoff'] as const
-type Tab = (typeof TABS)[number]
+type Tab = RaTab
 
 /**
  * One RA cycle, opened from a section: Manage edits a draft, Monitoring reads any assessment,
@@ -66,11 +65,13 @@ const formKey = ref(0)
 provide(raDirtyKey, dirty)
 provide(raSavingKey, saving)
 
-const tab = computed<Tab>(() => {
-  const value = route.query.tab
-  if (typeof value === 'string' && TABS.includes(value as Tab)) return value as Tab
-  return props.section === 'approval' ? 'signoff' : 'details'
-})
+const tab = computed<Tab>(() => raTabOf(route.query.tab) ?? (props.section === 'approval' ? 'result' : 'details'))
+// An old link (?tab=map, contacts, team, calltree, risk, summary or signoff) moves to the tab that
+// holds it now, so the address shows the real tab.
+watch(() => route.query.tab, (value) => {
+  const next = raTabOf(value)
+  if (next && next !== value) void router.replace({ query: { ...route.query, tab: next } })
+}, { immediate: true })
 
 /** What this section may do with the assessment: Monitoring only reads it, except BCM's Reopen
  *  of a final RA (a final RA opened in Manage or Approval moves here). */
@@ -129,13 +130,14 @@ const windowNote = computed(() => {
   }
 })
 
-/** Manage: the open tab's Save is in the top bar (Risk Summary has nothing to save). It submits
- *  that tab's form by id. */
+/** Manage: the open tab's Save is in the top bar. It submits that tab's form by id. The building
+ *  tabs (Building location, Occupants, Recovery) save in their own cards. */
 const SAVE_LABELS: Partial<Record<Tab, string>> = {
   details: 'Save assessment',
   hazards: 'Save ratings',
-  signoff: 'Save signers',
+  result: 'Save signers',
 }
+const FORM_IDS: Partial<Record<Tab, string>> = { details: 'ra-form-details', hazards: 'ra-form-hazards', result: 'ra-form-signoff' }
 const saveLabel = computed(() =>
   props.section === 'manage' && assessment.value?.can_edit ? SAVE_LABELS[tab.value] : undefined,
 )
@@ -165,12 +167,21 @@ const missing = computed(() =>
 )
 const TAB_ITEMS = [
   { label: 'Details', value: 'details', icon: 'i-lucide-file-text', slot: 'details' },
+  { label: 'Building location', value: 'location', icon: 'i-lucide-map-pin', slot: 'location' },
+  { label: 'Occupants', value: 'occupants', icon: 'i-lucide-users', slot: 'occupants' },
+  { label: 'Recovery', value: 'recovery', icon: 'i-lucide-life-buoy', slot: 'recovery' },
   { label: 'Hazards', value: 'hazards', icon: 'i-lucide-list-checks', slot: 'hazards' },
-  { label: 'Risk summary', value: 'summary', icon: 'i-lucide-grid-3x3', slot: 'summary' },
-  { label: 'Sign-off', value: 'signoff', icon: 'i-lucide-badge-check', slot: 'signoff' },
+  { label: 'Result and sign-off', value: 'result', icon: 'i-lucide-badge-check', slot: 'result' },
 ] as const
+/** What is missing, per tab: the risk summary and the sign-off both belong to Result and sign-off. */
+function missingCount(item: Tab) {
+  const found = missing.value
+  if (!found) return 0
+  if (item === 'details' || item === 'hazards') return found[item].length
+  return item === 'result' ? found.summary.length + found.signoff.length : 0
+}
 const tabItems = computed(() => TAB_ITEMS.map((item) => {
-  const count = missing.value?.[item.value].length ?? 0
+  const count = missingCount(item.value)
   return count
     ? { ...item, badge: { label: String(count), color: 'error' as const, variant: 'subtle' as const } }
     : { ...item }
@@ -332,7 +343,7 @@ async function moveVersion() {
       <UButton
         v-if="saveLabel"
         type="submit"
-        :form="`ra-form-${tab}`"
+        :form="FORM_IDS[tab]"
         icon="i-lucide-save"
         :label="saveLabel"
         :disabled="!dirty"
@@ -403,7 +414,7 @@ async function moveVersion() {
           : assessment.status === 'in_signoff' ? 'Signers approve it in Approval.' : undefined"
       />
       <UAlert
-        v-else-if="!panelOnTop && assessment.status !== 'draft' && tab !== 'signoff'"
+        v-else-if="!panelOnTop && assessment.status !== 'draft' && tab !== 'result'"
         color="info"
         variant="subtle"
         :icon="assessment.status === 'approved' ? 'i-lucide-badge-check' : 'i-lucide-lock'"
@@ -419,7 +430,7 @@ async function moveVersion() {
             color="neutral"
             variant="outline"
             label="Open sign-off"
-            @click="selectTab('signoff')"
+            @click="selectTab('result')"
           />
         </template>
       </UAlert>
@@ -514,6 +525,30 @@ async function moveVersion() {
             />
           </div>
         </template>
+        <template #location>
+          <RaBuildingTab
+            part="location"
+            :location-id="assessment.location.id"
+            :editable="!!view?.can_edit"
+            :version-code="assessment.formula_version"
+          />
+        </template>
+        <template #occupants>
+          <RaBuildingTab
+            part="occupants"
+            :location-id="assessment.location.id"
+            :editable="!!view?.can_edit"
+            :version-code="assessment.formula_version"
+          />
+        </template>
+        <template #recovery>
+          <RaBuildingTab
+            part="recovery"
+            :location-id="assessment.location.id"
+            :editable="!!view?.can_edit"
+            :version-code="assessment.formula_version"
+          />
+        </template>
         <template #hazards>
           <div class="space-y-6">
             <RaTabComments
@@ -532,7 +567,7 @@ async function moveVersion() {
             />
           </div>
         </template>
-        <template #summary>
+        <template #result>
           <div class="space-y-6">
             <RaTabComments
               :assessment="assessment"
@@ -541,15 +576,6 @@ async function moveVersion() {
               :readonly="readonlyComments"
               @saved="onSaved"
             />
-            <RaRiskSummary
-              :assessment="assessment"
-              :formula="formula"
-              @select="openHazard"
-            />
-          </div>
-        </template>
-        <template #signoff>
-          <div class="space-y-6">
             <RaTabComments
               :assessment="assessment"
               :formula="formula"
@@ -564,6 +590,7 @@ async function moveVersion() {
               :actions="props.section !== 'monitoring'"
               :panel="!panelOnTop"
               @saved="onSaved"
+              @select-hazard="openHazard"
             />
           </div>
         </template>

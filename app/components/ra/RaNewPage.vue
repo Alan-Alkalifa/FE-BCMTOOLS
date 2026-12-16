@@ -11,9 +11,11 @@ import type { RaAssessmentSummary, RaLocation, RaLocationDetail, RaUserRef } fro
  * building says what its last RA is and copies from it, as SCCA copies an application's last
  * SCCA; a building that already has an RA for the period is flagged on the assessment date.
  *
+ * The six tabs of an RA (Details first); Hazards and Result and sign-off open once it exists.
  * New building (not opened from a building page): no building is picked. The new building is
- * entered here in full (details, map pin, emergency contacts and, for head office, occupants,
- * recovery team and call tree) and saved with the RA in one go, or nothing is.
+ * typed in the Details card and the tabs (Building location with the editable map and address
+ * search, Occupants, Recovery) and saved with the RA in one go, or nothing is. Create assessment
+ * checks every tab, shows what is missing on each, and asks first.
  */
 const ra = useRaModule()
 const { user } = useAuth()
@@ -389,39 +391,67 @@ const draftCity = computed(() => ({
   regencyCode: locationForm.value?.state.regency_code ?? null,
 }))
 
-type BuildingTab = 'details' | 'map' | 'contacts' | 'occupants' | 'team' | 'calltree'
-const LCP_TABS: BuildingTab[] = ['occupants', 'team', 'calltree']
-const buildingTab = ref<BuildingTab>('details')
-// Nearby places are suggested once the contacts have been opened: nothing the user hasn't seen
-// is saved with the building.
-const contactsSeen = ref(false)
-watch(buildingTab, (tab) => {
-  if (tab === 'contacts') contactsSeen.value = true
+/** The six tabs, as an RA has them; Hazards and Result and sign-off open once it is created. */
+const LOCKED: RaTab[] = ['hazards', 'result']
+const tab = computed<RaTab>(() => {
+  const value = raTabOf(route.query.tab)
+  return value && !LOCKED.includes(value) ? value : 'details'
 })
-const buildingTabs = computed(() => [
-  { label: 'Details', value: 'details', icon: 'i-lucide-building-2', slot: 'details' as const },
-  { label: 'Map', value: 'map', icon: 'i-lucide-map-pinned', slot: 'map' as const },
-  { label: 'Emergency contacts', value: 'contacts', icon: 'i-lucide-phone', slot: 'contacts' as const },
-  { label: 'Occupants', value: 'occupants', icon: 'i-lucide-users', slot: 'occupants' as const },
-  { label: 'Recovery team', value: 'team', icon: 'i-lucide-life-buoy', slot: 'team' as const },
-  { label: 'Call tree', value: 'calltree', icon: 'i-lucide-network', slot: 'calltree' as const },
-].filter((item) => ra.value.hasLcp || !LCP_TABS.includes(item.value as BuildingTab)))
+function selectTab(value: string | number) {
+  void router.replace({ query: { ...route.query, tab: String(value) } })
+}
+// Nearby places are suggested once Building location has been opened: nothing the user hasn't
+// seen is saved with the building.
+const contactsSeen = ref(false)
+watch(tab, (value) => {
+  if (value === 'location') contactsSeen.value = true
+}, { immediate: true })
 
-/** The building and its profile from the tabs, or null (showing the first tab that needs
- *  attention). Every tab is checked, so each shows its messages. */
+/** What each tab still needs, after the user tried to create (new building only; the header
+ *  fields of any other RA show their messages on Details). */
+const missing = reactive<Record<RaTab, number>>({ details: 0, location: 0, occupants: 0, recovery: 0, hazards: 0, result: 0 })
+const TAB_ITEMS: { label: string, value: RaTab, icon: string, slot: RaTab }[] = [
+  { label: 'Details', value: 'details', icon: 'i-lucide-file-text', slot: 'details' },
+  { label: 'Building location', value: 'location', icon: 'i-lucide-map-pin', slot: 'location' },
+  { label: 'Occupants', value: 'occupants', icon: 'i-lucide-users', slot: 'occupants' },
+  { label: 'Recovery', value: 'recovery', icon: 'i-lucide-life-buoy', slot: 'recovery' },
+  { label: 'Hazards', value: 'hazards', icon: 'i-lucide-list-checks', slot: 'hazards' },
+  { label: 'Result and sign-off', value: 'result', icon: 'i-lucide-badge-check', slot: 'result' },
+]
+// Hazards and Result and sign-off stay hidden until the assessment is created.
+const tabItems = computed(() => TAB_ITEMS.filter((item) => !LOCKED.includes(item.value) && (ra.value.hasLcp || (item.value !== 'occupants' && item.value !== 'recovery'))).map((item) => {
+  const count = missing[item.value]
+  return {
+    ...item,
+    ...(count ? { badge: { label: String(count), color: 'error' as const, variant: 'subtle' as const } } : {}),
+  }
+}))
+
+// The building's tabs after the building is picked: its own forms, as on an RA.
+const recoverySection = ref<'team' | 'call_tree'>('team')
+
+/** Where the Building group and the name of the form below sit in the Details card. */
+const slotId = useId()
+const buildingSlot = `ra-new-building-${slotId}`
+const nameSlot = `ra-new-name-${slotId}`
+const previousFinal = computed(() => (detail.value?.assessments ?? [])
+  .filter((row) => row.status === 'approved')
+  .toSorted((a, b) => (b.approved_at ?? '').localeCompare(a.approved_at ?? '') || b.id - a.id)[0] ?? null)
+
+/** The new building and its profile from the tabs, or null. Every tab is checked, so each shows
+ *  its messages and a count of what is missing; the first tab with a problem opens. */
 async function collectBuilding() {
+  const lcp = ra.value.hasLcp
   const location = await locationForm.value?.collect()
   const pin = mapTab.value?.collect()
   const contacts = contactsForm.value?.collect()
-  const lcp = ra.value.hasLcp
   const team = lcp ? teamForm.value?.collect() : []
   const callTree = lcp ? callTreeForm.value?.collect() : []
-  const failed = ([['details', location], ['map', pin], ['contacts', contacts], ['team', team], ['calltree', callTree]] as const)
-    .find(([, value]) => !value)
-  if (failed || !location || !pin || !contacts || !team || !callTree) {
-    if (failed) buildingTab.value = failed[0]
-    return null
-  }
+  const pinned = Boolean(pin && pin.latitude !== null && pin.longitude !== null)
+  missing.details += location ? 0 : Math.max(locationForm.value?.errorCount ?? 0, 1)
+  missing.location = (pinned ? 0 : 1) + (contacts ? 0 : 1)
+  missing.recovery = (team ? 0 : 1) + (callTree ? 0 : 1)
+  if (!location || !pin || !pinned || !contacts || !team || !callTree) return null
   return {
     location: { ...location, ...pin },
     contacts,
@@ -431,18 +461,53 @@ async function collectBuilding() {
   }
 }
 
+/** The name the new building is typed with, for the confirmation. */
+const typedName = computed(() => locationForm.value?.state.name.trim() || '')
+
 const submitting = ref(false)
 const { $posthog } = useNuxtApp()
-async function createWithBuilding() {
+
+/** Checks every tab. Returns what the API needs, or null (the problems show on the tabs). */
+async function check() {
+  for (const key of Object.keys(missing) as RaTab[]) missing[key] = 0
+  const header = await form.value?.validate({ silent: true })
+  if (!header) missing.details = Math.max(form.value?.errors?.length ?? 0, 1)
+  const building = newBuilding.value ? await collectBuilding() : undefined
+  if (!header || building === null) {
+    const first = (['details', 'location', 'occupants', 'recovery'] as const).find((key) => missing[key] > 0)
+    if (first) await router.replace({ query: { ...route.query, tab: first } })
+    return null
+  }
+  return { building }
+}
+
+/** Create assessment: check every tab, ask, then create (a new building with its RA in one go). */
+async function startCreate() {
   formError.value = null
+  const checked = await check()
+  if (!checked) {
+    formError.value = 'Some fields need attention. Check the tabs marked in red.'
+    return
+  }
+  const ok = await confirm({
+    title: 'Create assessment?',
+    description: checked.building
+      ? `${typedName.value} is added as a new ${ra.value.location.lower} waiting for approval, with a draft RA.`
+      : `A draft RA is created for ${chosen.value?.name ?? `this ${ra.value.location.lower}`}.`,
+    confirmLabel: 'Create assessment',
+  })
+  if (!ok) return
   submitting.value = true
   try {
-    const header = await form.value?.validate({ silent: true })
-    const building = await collectBuilding()
-    if (!header || !building) {
-      formError.value = 'Some fields need attention. Check the messages below each field.'
-      return
-    }
+    if (checked.building) await createWithBuilding(checked.building)
+    else await createForBuilding()
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function createWithBuilding(building: NonNullable<Awaited<ReturnType<typeof collectBuilding>>>) {
+  try {
     const created = await raApi.createWithBuilding({
       ...building,
       period_year: raPeriodOf(state.assessment_date) ?? new Date().getFullYear(),
@@ -458,16 +523,16 @@ async function createWithBuilding() {
     const errors = apiFieldErrors(error)
     const own = errors.filter((item) => item.name?.startsWith('location.')).map((item) => ({ ...item, name: item.name!.slice('location.'.length) }))
     locationForm.value?.setErrors(own)
-    if (own.length) buildingTab.value = 'details'
+    if (own.length) {
+      missing.details += own.length
+      await router.replace({ query: { ...route.query, tab: 'details' } })
+    }
     form.value?.setErrors(raHeaderErrors(errors.filter((item) => !item.name?.includes('.'))))
     formError.value = raErrorText(error, { lic: ra.value.lic.short, licom: ra.value.licom.short })
-  } finally {
-    submitting.value = false
   }
 }
 
-async function onSubmit() {
-  formError.value = null
+async function createForBuilding() {
   try {
     const created = await raApi.create({
       location_id: state.location_id!,
@@ -505,160 +570,194 @@ async function onSubmit() {
         label="Import from Excel"
         @click="importOpen = true"
       />
+      <UButton
+        label="Create assessment"
+        :loading="submitting"
+        @click="startCreate"
+      />
     </template>
     <RaWindowStatus
       class="mb-6 max-w-6xl"
       closed-only
     />
-    <UForm
-      ref="form"
-      :schema="schema"
-      :state="state"
-      class="grid max-w-6xl items-start gap-6 lg:grid-cols-2"
-      @submit="newBuilding ? createWithBuilding() : onSubmit()"
+    <UAlert
+      v-if="formError"
+      class="mb-6 max-w-6xl"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      title="Couldn't create the assessment"
+      :description="formError"
+      :ui="{ description: 'whitespace-pre-line' }"
+    />
+
+    <UTabs
+      :model-value="tab"
+      :items="tabItems"
+      :content="false"
+      variant="link"
+      class="mb-6 max-w-6xl"
+      @update:model-value="selectTab"
+    />
+
+    <div
+      v-show="tab === 'details'"
+      class="grid max-w-6xl items-start gap-6"
+      :class="formula?.how_ra_works_en ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''"
     >
-      <UAlert
-        v-if="formError"
-        class="lg:col-span-2"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-circle-alert"
-        title="Couldn't create the assessment"
-        :description="formError"
-        :ui="{ description: 'whitespace-pre-line' }"
-      />
-
-      <UCard>
-        <template #header>
-          <h2 class="text-lg font-semibold">
-            Assessment details
-          </h2>
-        </template>
-        <!-- As SCCA: the reason first (the select half width, its help the full row); the other
-             fields stay disabled until a reason is chosen. -->
-        <UFormField
-          label="Reason for assessment"
-          name="reason"
-          required
-          :help="raReasonHelp(state.reason, renewalMonths)"
-        >
-          <USelect
-            v-model="state.reason"
-            :items="reasonItems"
-            placeholder="Select a reason"
-            class="w-full sm:w-[calc(50%-0.5rem)]"
-            aria-label="Reason for assessment"
-          />
-        </UFormField>
-        <UAlert
-          v-if="reasonNote"
-          class="mt-4"
-          :color="reasonNote.color"
-          variant="subtle"
-          :icon="reasonNote.icon"
-          :title="reasonNote.title"
-          :description="reasonNote.description"
-          data-testid="reason-window"
-        />
-        <fieldset
-          :disabled="noReason"
-          class="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2"
-          :class="noReason ? 'opacity-60' : ''"
-        >
+      <UForm
+        ref="form"
+        :schema="schema"
+        :state="state"
+        class="space-y-6"
+        @submit.prevent="startCreate"
+      >
+        <UCard>
+          <template #header>
+            <h2 class="text-lg font-semibold">
+              Building details
+            </h2>
+          </template>
+          <!-- As SCCA: the reason first (the select half width, its help the full row); the other
+               fields stay disabled until a reason is chosen. -->
           <UFormField
-            v-if="!newBuilding"
-            class="sm:col-span-2"
-            :label="ra.location.single"
-            name="location_id"
+            label="Reason for assessment"
+            name="reason"
             required
-            :help="locationHelp"
+            :help="raReasonHelp(state.reason, renewalMonths)"
           >
-            <USelectMenu
-              v-model="state.location_id"
-              value-key="value"
-              :items="locationItems"
-              :placeholder="`Choose a ${ra.location.lower}`"
-              class="w-full"
+            <USelect
+              v-model="state.reason"
+              :items="reasonItems"
+              placeholder="Select a reason"
+              class="w-full sm:w-[calc(50%-0.5rem)]"
+              aria-label="Reason for assessment"
             />
           </UFormField>
-          <!-- As SCCA's note on a picked application: what the building's last RA is, and that
-               the new one starts from it. -->
           <UAlert
-            v-if="pickedNote"
-            class="sm:col-span-2"
-            :color="pickedNote.color"
+            v-if="reasonNote"
+            class="mt-4"
+            :color="reasonNote.color"
             variant="subtle"
-            :icon="pickedNote.color === 'error' ? 'i-lucide-circle-alert' : pickedNote.color === 'warning' ? 'i-lucide-triangle-alert' : 'i-lucide-history'"
-            :title="pickedNote.title"
-            :description="pickedNote.description"
-            data-testid="building-note"
+            :icon="reasonNote.icon"
+            :title="reasonNote.title"
+            :description="reasonNote.description"
+            data-testid="reason-window"
           />
-          <UAlert
-            v-if="pickedWaiting"
-            class="sm:col-span-2"
-            color="warning"
-            variant="subtle"
-            icon="i-lucide-hourglass"
-            :title="`This ${ra.location.lower} is waiting for approval`"
-            description="Its RA can be made now. Submitted while it waits, the RA is signed by the building approver first, before the other signers."
-            data-testid="building-waiting-note"
-          />
-          <UFormField
-            label="Assessment date"
-            name="assessment_date"
-            required
-            :help="raPeriodOf(state.assessment_date) ? `RA period ${raPeriodOf(state.assessment_date)}, the year of this date.` : undefined"
+          <fieldset
+            :disabled="noReason"
+            class="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2"
+            :class="noReason ? 'opacity-60' : ''"
           >
-            <DatePicker
-              v-model="assessmentDate"
-              :min="dateRange.min"
-              :max="dateRange.max"
-            />
-          </UFormField>
-          <UFormField
-            v-if="customDue"
-            label="Renewal due date"
-            name="due_date"
-            required
-            :help="`Standard renewal is ${renewalPeriod} after the assessment. A structural change can be sooner.`"
-          >
-            <DatePicker
-              v-model="chosenDue"
-              :min="assessmentDate"
-              :max="assessmentDate?.add({ months: renewalMonths })"
-            />
-          </UFormField>
-          <UFormField
-            v-else-if="dueDate && standardRenewal"
-            label="Renewal due date"
-            name="due_date"
-            :help="`Renewal is due ${renewalPeriod} after the assessment date.`"
-          >
-            <template #label>
-              <span class="invisible">Renewal due date</span>
-            </template>
+            <UFormField
+              v-if="!newBuilding"
+              class="sm:col-span-2"
+              :label="`${capitalize(ra.location.lower)} name`"
+              name="location_id"
+              required
+              :help="locationHelp"
+            >
+              <USelectMenu
+                v-model="state.location_id"
+                value-key="value"
+                :items="locationItems"
+                :placeholder="`Choose a ${ra.location.lower}`"
+                class="w-full"
+              />
+            </UFormField>
+            <!-- A new building is typed here: the name, then the Building group of the form
+                 below (organization, capacity, address). -->
             <div
-              class="h-9"
-              aria-hidden="true"
+              v-if="newBuilding"
+              :id="nameSlot"
+              class="min-w-0 sm:col-span-2"
             />
-          </UFormField>
-          <!-- As SCCA's Assessor: below the assessment date, the person creating it. -->
-          <UFormField
-            label="Assessor"
-            class="sm:col-start-1"
-            name="assessor"
-            help="Filled with the person who creates the assessment."
-          >
-            <UInput
-              :model-value="user?.name ?? ''"
-              disabled
-              class="w-full"
+            <div
+              v-if="newBuilding"
+              :id="buildingSlot"
+              class="min-w-0 sm:col-span-2"
             />
-          </UFormField>
-        </fieldset>
-      </UCard>
+            <!-- As SCCA's note on a picked application: what the building's last RA is, and that
+                 the new one starts from it. -->
+            <UAlert
+              v-if="pickedNote"
+              class="sm:col-span-2"
+              :color="pickedNote.color"
+              variant="subtle"
+              :icon="pickedNote.color === 'error' ? 'i-lucide-circle-alert' : pickedNote.color === 'warning' ? 'i-lucide-triangle-alert' : 'i-lucide-history'"
+              :title="pickedNote.title"
+              :description="pickedNote.description"
+              data-testid="building-note"
+            />
+            <UAlert
+              v-if="pickedWaiting"
+              class="sm:col-span-2"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-hourglass"
+              :title="`This ${ra.location.lower} is waiting for approval`"
+              description="Its RA can be made now. Submitted while it waits, the RA is signed by the building approver first, before the other signers."
+              data-testid="building-waiting-note"
+            />
+            <RaPreviousFinal
+              v-if="previousFinal"
+              :final="previousFinal"
+            />
+            <UFormField
+              label="Assessment date"
+              name="assessment_date"
+              required
+              :help="raPeriodOf(state.assessment_date) ? `RA period ${raPeriodOf(state.assessment_date)}, the year of this date.` : undefined"
+            >
+              <DatePicker
+                v-model="assessmentDate"
+                :min="dateRange.min"
+                :max="dateRange.max"
+              />
+            </UFormField>
+            <UFormField
+              v-if="customDue"
+              label="Renewal due date"
+              name="due_date"
+              required
+              :help="`Standard renewal is ${renewalPeriod} after the assessment. A structural change can be sooner.`"
+            >
+              <DatePicker
+                v-model="chosenDue"
+                :min="assessmentDate"
+                :max="assessmentDate?.add({ months: renewalMonths })"
+              />
+            </UFormField>
+            <UFormField
+              v-else-if="dueDate && standardRenewal"
+              label="Renewal due date"
+              name="due_date"
+              :help="`Renewal is due ${renewalPeriod} after the assessment date.`"
+            >
+              <template #label>
+                <span class="invisible">Renewal due date</span>
+              </template>
+              <div
+                class="h-9"
+                aria-hidden="true"
+              />
+            </UFormField>
+            <!-- As SCCA's Assessor: below the assessment date, the person creating it. -->
+            <UFormField
+              label="Assessor"
+              class="sm:col-start-1"
+              name="assessor"
+              help="Filled with the person who creates the assessment."
+            >
+              <UInput
+                :model-value="user?.name ?? ''"
+                disabled
+                class="w-full"
+              />
+            </UFormField>
+          </fieldset>
+        </UCard>
 
-      <div class="space-y-6">
         <UCard>
           <template #header>
             <h2 class="text-lg font-semibold">
@@ -698,103 +797,126 @@ async function onSubmit() {
             </fieldset>
           </fieldset>
         </UCard>
+      </UForm>
 
-        <div
-          v-if="!newBuilding"
-          class="flex justify-end gap-2"
-        >
-          <UButton
-            type="submit"
-            label="Create assessment"
-            loading-auto
-          />
-        </div>
-      </div>
-    </UForm>
+      <RaHowItWorks :text="formula?.how_ra_works_en" />
+    </div>
 
-    <!-- Outside the form above: the building tabs have forms of their own. -->
-    <section
-      v-if="newBuilding"
-      class="max-w-6xl space-y-4"
-      aria-label="Building details"
-    >
-      <UTabs
-        v-model="buildingTab"
-        :items="buildingTabs"
-        variant="link"
-        :unmount-on-hide="false"
-        :ui="{ content: 'pt-4' }"
+    <!-- Outside the form above: the new building's forms have a state of their own. The Building
+         group lands in the Details card; the rest are the tabs. -->
+    <template v-if="newBuilding">
+      <RaLocationForm
+        ref="locationForm"
+        draft
+        embedded
+        kind-locked
+        :building-target="`#${buildingSlot}`"
+        :name-target="`#${nameSlot}`"
+      />
+      <div
+        v-show="tab === 'location'"
+        class="max-w-6xl space-y-6"
       >
-        <template #details>
-          <RaLocationForm
-            ref="locationForm"
-            draft
-            kind-locked
-          />
-        </template>
-        <template #map>
-          <RaLocationMapTab
-            ref="mapTab"
-            draft
-            :location="mapLocation"
-          />
-        </template>
-        <template #contacts>
-          <RaContactsForm
-            ref="contactsForm"
-            draft
-            :location="blankLocation"
-            :pin="draftPin"
-            :city="draftCity"
-            :suggest="contactsSeen"
-          />
-        </template>
-        <template #occupants>
-          <RaOccupantsTab
-            draft
-            :location="occupantsDraft"
-            @saved="(next) => (occupantsDraft = next)"
-          />
-        </template>
-        <template #team>
-          <RaGroupedRowsForm
-            ref="teamForm"
-            draft
-            :groups="RA_RECOVERY_TEAMS"
-            group-key="team"
-            :lead="RA_TEAM_LEAD"
-            :fields="RA_TEAM_FIELDS"
-            :initial="[]"
-            item-label="member"
-            save-label="Save recovery team"
-            saved-message="Recovery team saved"
-            error-title="Check the recovery team"
-          />
-        </template>
-        <template #calltree>
-          <RaGroupedRowsForm
-            ref="callTreeForm"
-            draft
-            :groups="raCallTreeGroups(ra.kind)"
-            group-key="level"
-            :lead="raCallTreeLead(ra.kind)"
-            :fields="RA_CALL_TREE_FIELDS"
-            :initial="[]"
-            item-label="contact"
-            save-label="Save call tree"
-            saved-message="Call tree saved"
-            error-title="Check the call tree"
-          />
-        </template>
-      </UTabs>
-      <div class="flex justify-end gap-2">
-        <UButton
-          label="Create assessment"
-          :loading="submitting"
-          @click="createWithBuilding"
+        <RaLocationMapTab
+          ref="mapTab"
+          draft
+          :location="mapLocation"
+        />
+        <RaContactsForm
+          ref="contactsForm"
+          draft
+          :location="blankLocation"
+          :pin="draftPin"
+          :city="draftCity"
+          :suggest="contactsSeen"
         />
       </div>
-    </section>
+      <div
+        v-if="ra.hasLcp"
+        v-show="tab === 'occupants'"
+        class="max-w-6xl"
+      >
+        <RaOccupantsTab
+          draft
+          :location="occupantsDraft"
+          @saved="(next) => (occupantsDraft = next)"
+        />
+      </div>
+      <div
+        v-if="ra.hasLcp"
+        v-show="tab === 'recovery'"
+        class="max-w-6xl"
+      >
+        <RaSectionLayout
+          v-model="recoverySection"
+          label="Recovery"
+          :items="[
+            { value: 'team', label: 'Location recovery team' },
+            { value: 'call_tree', label: 'Call tree' },
+          ]"
+        >
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              {{ recoverySection === 'team' ? 'Location recovery team' : 'Call tree' }}
+            </h2>
+          </template>
+          <!-- Both stay mounted, so what is typed survives switching sections. -->
+          <div v-show="recoverySection === 'team'">
+            <RaGroupedRowsForm
+              ref="teamForm"
+              draft
+              :groups="RA_RECOVERY_TEAMS"
+              group-key="team"
+              :lead="RA_TEAM_LEAD"
+              :fields="RA_TEAM_FIELDS"
+              :initial="[]"
+              item-label="member"
+              save-label="Save recovery team"
+              saved-message="Recovery team saved"
+              error-title="Check the recovery team"
+            />
+          </div>
+          <div v-show="recoverySection === 'call_tree'">
+            <RaGroupedRowsForm
+              ref="callTreeForm"
+              draft
+              :groups="raCallTreeGroups(ra.kind)"
+              group-key="level"
+              :lead="raCallTreeLead(ra.kind)"
+              :fields="RA_CALL_TREE_FIELDS"
+              :initial="[]"
+              item-label="contact"
+              save-label="Save call tree"
+              saved-message="Call tree saved"
+              error-title="Check the call tree"
+            />
+          </div>
+        </RaSectionLayout>
+      </div>
+    </template>
+    <!-- A building already in the list: its own data, read-only here (it is edited on its page,
+         or on the RA once this is created). -->
+    <template v-else>
+      <div
+        v-for="part in (['location', 'occupants', 'recovery'] as const)"
+        v-show="tab === part"
+        :key="part"
+        class="max-w-6xl"
+      >
+        <RaBuildingTab
+          v-if="state.location_id && tab === part"
+          :part="part"
+          :location-id="state.location_id"
+          :editable="false"
+        />
+        <p
+          v-else-if="tab === part"
+          class="text-sm text-muted"
+        >
+          Choose the {{ ra.location.lower }} on Details first.
+        </p>
+      </div>
+    </template>
     <RaImportModal
       v-model:open="importOpen"
       :kind="ra.kind"

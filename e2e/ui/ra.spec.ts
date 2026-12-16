@@ -1,3 +1,4 @@
+import { mockRaLookups } from '../fixtures/lookups'
 import { expect, test } from '@playwright/test'
 import { LOCATION, LOCATIONS, SIGNOFF_STEPS, SUMMARY, fillAddress, mockRa } from '../fixtures/ra'
 import { typeName } from '../fixtures/users'
@@ -232,7 +233,7 @@ test('New assessment offers only the buildings the access scope opens for an Ann
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /Annual review/ }).click()
   await expect(page.getByText('Only head offices with a final RA to renew, while no other RA of it is open. Only the head offices your access scope opens.')).toBeVisible()
-  await page.getByRole('button', { name: /^Head Office\*?$/ }).click()
+  await page.getByRole('button', { name: /^Head office name\*?$/ }).click()
   // Griya has a final RA but is outside the scope.
   await expect(page.getByRole('option', { name: /Griya CIMB Niaga 2/ })).toHaveCount(0)
 })
@@ -279,7 +280,7 @@ test('a monitoring record is read-only and offers Approval to the signer', async
   await expect(page.getByText(/read-only/i).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Open in Approval' })).toHaveAttribute('href', '/ra/approval/1')
   await expect(page.getByRole('button', { name: 'Delete assessment' })).toHaveCount(0)
-  await page.getByRole('tab', { name: 'Sign-off' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
 })
 
@@ -477,9 +478,9 @@ test('in Manage, each tab shows in red what is still needed before Submit, as SC
   const tabs = page.getByRole('main').getByRole('tablist').first()
   // One hazard is not finished (H09); two steps still need a signer (the LIC and LICOM sign theirs).
   await expect(tabs.getByRole('tab', { name: 'Hazards 1' })).toBeVisible({ timeout: 60_000 })
-  await expect(tabs.getByRole('tab', { name: 'Sign-off 2' })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Result and sign-off 2' })).toBeVisible()
   await expect(tabs.getByRole('tab', { name: 'Details', exact: true })).toBeVisible()
-  await expect(tabs.getByRole('tab', { name: 'Risk summary', exact: true })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Occupants', exact: true })).toBeVisible()
 })
 
 test('Monitoring shows no counts on the tabs', async ({ page }) => {
@@ -487,14 +488,14 @@ test('Monitoring shows no counts on the tabs', async ({ page }) => {
   await page.goto('/ra/monitoring/1')
   const tabs = page.getByRole('main').getByRole('tablist')
   await expect(tabs.getByRole('tab', { name: 'Hazards', exact: true })).toBeVisible({ timeout: 60_000 })
-  await expect(tabs.getByRole('tab', { name: 'Sign-off', exact: true })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Result and sign-off', exact: true })).toBeVisible()
 })
 
 test('an approval record opens on the Sign-off tab', async ({ page }) => {
   await mockRa(page, { status: 'in_signoff' })
   await page.goto('/ra/approval/1')
   await expect(page.getByRole('button', { name: /^Approve/ })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('tab', { name: 'Sign-off' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Result and sign-off' })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('BCM acts for the signer from the Sign-off tab', async ({ page }) => {
@@ -534,7 +535,7 @@ test('old links land in the right section', async ({ page }) => {
   await page.goto('/ra/new?location_id=1')
   await expect(page).toHaveURL(/\/ra\/manage\/new\?location_id=1$/, { timeout: 60_000 })
   await page.goto('/ra/manage/1?tab=summary')
-  await expect(page).toHaveURL(/\/ra\/manage\/1\?tab=summary$/, { timeout: 60_000 })
+  await expect(page).toHaveURL(/\/ra\/manage\/1\?tab=result$/, { timeout: 60_000 })
 })
 
 /** The building picker's list, with Griya's earlier RA final (so Annual review can renew it). */
@@ -548,14 +549,14 @@ test('creating an assessment can start from the previous cycle', async ({ page }
   await mockRa(page)
   await griyaHasAFinalRa(page)
   await page.goto('/ra/manage/new')
-  await expect(page.getByRole('heading', { name: 'Assessment details' })).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Building details' })).toBeVisible({ timeout: 60_000 })
   // As SCCA: nothing else can be filled in before the reason.
   await expect(page.getByText('Pick the reason first: the other fields open once it is chosen, and it decides the renewal due date.')).toBeVisible()
-  const building = page.getByRole('button', { name: /^Head Office\*?$/ })
+  const building = page.getByRole('button', { name: /^Head office name\*?$/ })
   await expect(building).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Assessment date' })).toBeDisabled()
   // As SCCA's: the person creating it is the assessor.
-  await expect(page.getByLabel('Assessor', { exact: true })).toHaveValue('Test User')
+  await expect(page.getByRole('textbox', { name: /^LIC:/ })).toHaveValue('Test User')
   // The LIC is always the assessor: the signed-in user, looked up, not picked.
   const lic = page.getByLabel('LIC: Location incident coordinator (LIC)')
   await expect(lic).toBeDisabled()
@@ -587,6 +588,7 @@ test('creating an assessment can start from the previous cycle', async ({ page }
   await expect(page.getByText(`RA period ${year}, the year of this date.`)).toBeVisible()
   const request = page.waitForRequest((r) => r.url().endsWith('/api/ra/assessments') && r.method() === 'POST')
   await page.getByRole('button', { name: 'Create assessment' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Create assessment' }).click()
   const sent = (await request).postDataJSON()
   expect(sent).toMatchObject({ location_id: 1, reason: 'annual_review', period_year: year, copy_from_id: 1, licom_user_id: 3, lic_phone: '081312262739' })
   expect(sent).not.toHaveProperty('lic_user_id')
@@ -733,7 +735,7 @@ test('leaving a tab with unsaved ratings asks first', async ({ page }) => {
   // Back on the table the edit is kept, marked as unsaved.
   await page.getByRole('button', { name: 'Back to the hazards' }).click()
   await expect(page.getByText('1 hazard has unsaved changes')).toBeVisible()
-  await page.getByRole('tab', { name: 'Sign-off' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   await expect(page.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page).toHaveURL(/tab=hazards/)
@@ -742,7 +744,7 @@ test('leaving a tab with unsaved ratings asks first', async ({ page }) => {
 test('the Risk Summary counts hazards by level and compares gross and residual in one table', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1?tab=summary')
-  await expect(page.getByRole('tab', { name: 'Risk Summary' })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
+  await expect(page.getByRole('tab', { name: 'Result and sign-off' })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Risk Summary' })).toBeVisible()
   const note = page.getByTestId('cim-note')
   // English only, titled Risk Summary (no colon).
@@ -763,7 +765,7 @@ test('the Risk Summary counts hazards by level and compares gross and residual i
   await expect(page).toHaveURL(/tab=hazards&hazard=H28/)
   await expect(page.getByRole('button', { name: 'Type of hazard', exact: true })).toContainText('28 - Peretasan Sistem Komputer')
 
-  await page.getByRole('tab', { name: 'Risk Summary' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   // The Risk Assessment Matrix: gross and residual risk in one table.
   await expect(page.getByRole('heading', { name: 'Risk Assessment Matrix' })).toBeVisible()
   await page.getByRole('button', { name: 'Show the risk assessment matrix table' }).click()
@@ -808,9 +810,9 @@ test('as SCCA, Save is in the top bar for the open tab, beside View report; no D
   await expect(page.getByText('Assessment saved').first()).toBeVisible()
   await page.getByRole('tab', { name: 'Hazards' }).click()
   await expect(page.getByRole('button', { name: 'Save ratings', exact: true })).toBeDisabled()
-  await page.getByRole('tab', { name: 'Risk Summary' }).click()
-  await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0)
-  await page.getByRole('tab', { name: 'Sign-off' }).click()
+  await page.getByRole('tab', { name: 'Occupants' }).click()
+  await expect(page.getByRole('button', { name: /^Save (assessment|ratings|signers)/ })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   await expect(page.getByRole('button', { name: 'Save signers' })).toBeDisabled()
 })
 
@@ -1071,12 +1073,11 @@ test('adding a location opens its profile, starting with the emergency contacts'
   await expect(page.getByRole('heading', { name: 'Organization' })).toBeVisible()
   await page.getByLabel('Directorate', { exact: true }).click()
   await page.getByRole('option', { name: 'OPS' }).click()
-  await page.getByLabel('Sub Directorate', { exact: true }).click()
+  await page.getByLabel('Sub Directorate (region)', { exact: true }).click()
   await page.getByRole('option', { name: 'Ops Support' }).click()
-  await page.getByLabel('Group', { exact: true }).click()
+  await page.getByLabel('Group (area)', { exact: true }).click()
   await page.getByRole('option', { name: 'Building Management' }).click()
-  await page.getByLabel('Organization level', { exact: true }).click()
-  await page.getByRole('option', { name: 'D-2' }).click()
+  await expect(page.getByLabel('Organization level', { exact: true })).toHaveCount(0)
   // Division and Department are no longer asked.
   await expect(page.getByLabel('Department', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Division', { exact: true })).toHaveCount(0)
@@ -1099,7 +1100,7 @@ test('adding a location opens its profile, starting with the emergency contacts'
   await page.getByRole('button', { name: 'Save contacts' }).click()
   await expect(page.getByText('Contacts saved').first()).toBeVisible()
   expect(log.lists.contacts?.[0]).toEqual({ contacts: [expect.objectContaining({ kind: 'police', name: 'Polsek Setiabudi', phone: '(021) 520 0110', address: 'Jl. Setiabudi Raya' })] })
-  expect(log.created[0]).toMatchObject({ kind: 'head_office', province: 'DKI Jakarta', city: 'Jakarta Selatan', district: 'Setiabudi', zip_code: '12920', directorate: 'OPS', org_group: 'Building Management', org_level: 'D-2' })
+  expect(log.created[0]).toMatchObject({ kind: 'head_office', province: 'DKI Jakarta', city: 'Jakarta Selatan', district: 'Setiabudi', zip_code: '12920', directorate: 'OPS', org_group: 'Building Management' })
   expect(log.created[0]).not.toHaveProperty('department')
 })
 
@@ -1142,23 +1143,28 @@ test('Building details asks whether a Hyspace is available, then its floor and c
   expect((await cleared).postDataJSON()).toMatchObject({ hyspace_available: false, hyspace_floor: null, hyspace_capacity: null })
 })
 
-test('the Details tab shows the building and edits it, as on its page', async ({ page }) => {
+test('the Details tab shows the building with one name, and edits it with the RA', async ({ page }) => {
   await mockRa(page)
   await page.goto('/ra/manage/1')
-  const section = page.getByRole('region', { name: 'Building Data' })
-  await expect(section.getByRole('textbox', { name: /Building name/ })).toHaveValue('Griya CIMB Niaga 2', { timeout: 60_000 })
-  await expect(page.getByRole('link', { name: 'Open building profile' })).toHaveCount(0)
-  for (const name of ['Details', 'Map', 'Emergency contacts', 'Occupants', 'Recovery team', 'Call tree']) {
-    await expect(section.getByRole('tab', { name, exact: true })).toBeVisible()
+  const name = page.getByRole('textbox', { name: 'Head office name' })
+  await expect(name).toHaveValue('Griya CIMB Niaga 2', { timeout: 60_000 })
+  await expect(name).toBeDisabled()
+  // One name only, and no Building or Organization headings; the code sits beside the name.
+  await expect(page.getByRole('textbox', { name: /Building name/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Building', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Organization', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Head office code' })).toBeVisible()
+  const tabs = page.getByRole('main').getByRole('tablist')
+  for (const label of ['Details', 'Building location', 'Occupants', 'Recovery', 'Hazards', 'Result and sign-off']) {
+    await expect(tabs.getByRole('tab', { name: new RegExp(`^${label}`) })).toBeVisible()
   }
-  // Saved on its own: the RA's top-bar Save stays the RA's.
-  await section.getByRole('textbox', { name: /Address/ }).fill('Jl. Wahid Hasyim, Bintaro')
-  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+  // Saved with the RA from the top bar.
+  const capacity = page.getByRole('spinbutton', { name: 'On-site capacity' })
+  await capacity.fill('250')
+  await capacity.press('Tab')
   const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/ra/locations/1'))
-  await section.getByRole('button', { name: 'Save head office' }).click()
-  expect((await request).postDataJSON()).toMatchObject({ address: 'Jl. Wahid Hasyim, Bintaro' })
-  await section.getByRole('tab', { name: 'Emergency contacts' }).click()
-  await expect(section.getByRole('button', { name: 'Save contacts' })).toBeVisible()
+  await page.getByRole('button', { name: 'Save assessment' }).click()
+  expect((await request).postDataJSON()).toMatchObject({ onsite_capacity: 250 })
 })
 
 test('Manage shows a returned RA as Need revision, not Draft (as SCCA\'s)', async ({ page }) => {
@@ -1279,11 +1285,10 @@ test('the assessment date is picked from a calendar; the renewal follows it', as
   await page.goto('/ra/manage/1')
   const date = page.getByRole('button', { name: 'Assessment date' })
   await expect(date).toContainText('10 Mar 2025', { timeout: 60_000 })
-  await expect(page.getByRole('heading', { name: 'Building Data' })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('heading', { name: 'Building Details' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Building details' })).toBeVisible({ timeout: 60_000 })
   // As SCCA's: who made the RA, read-only, under the assessment date.
-  const assessor = page.getByLabel('Assessor', { exact: true })
-  await expect(assessor).toHaveValue('Test User')
+  const assessor = page.getByRole('textbox', { name: /^LIC:/ })
+  await expect(assessor).toHaveValue('Legiran')
   await expect(assessor).toBeDisabled()
   const dateBox = (await date.boundingBox())!
   const assessorBox = (await assessor.boundingBox())!
@@ -1295,8 +1300,7 @@ test('the assessment date is picked from a calendar; the renewal follows it', as
   // Standard renewal is automatic; keep its hint and the date column's layout without a field.
   const renewal = page.getByRole('button', { name: /Renewal due date/ })
   await expect(renewal).toHaveCount(0)
-  await expect(page.getByText('Renewal is due one year after the assessment date.', { exact: true })).toBeVisible()
-  await expect(page.getByText('RA period 2025, the year of this date.')).toBeVisible()
+  await expect(page.getByText(/Renewal due .*, one year after this assessment\./)).toBeVisible()
   const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/ra/assessments/1'))
   await page.getByRole('button', { name: 'Save assessment' }).click()
   const body = (await request).postDataJSON()
@@ -1311,8 +1315,7 @@ test('New assessment uses the configured renewal period and building data headin
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /New building/ }).click()
 
-  await expect(page.getByRole('heading', { name: 'Assessment details' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Building Data' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Building details' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'New Head office building' })).toHaveCount(0)
   await expect(page.getByText('Renewal is due 18 months after the assessment date.', { exact: true })).toBeVisible()
   const renewal = page.getByRole('button', { name: /Renewal due date/ })
@@ -1395,10 +1398,10 @@ test('picking the LICOM from the users makes them the Reviewed by signer', async
   expect((await request).postDataJSON()).toMatchObject({ licom_user_id: 4, licom_phone: '0811-5555-6666' })
   expect(log.signoff).toEqual([])
 
-  await page.getByRole('tab', { name: 'Sign-off' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   const reviewed = page.getByRole('listitem').filter({ hasText: 'Step 3 of 4' })
-  await expect(reviewed.getByRole('textbox', { name: 'Signer: Reviewed by' })).toHaveValue('Dewi Lestari')
-  await expect(reviewed.getByRole('textbox', { name: 'Signer: Reviewed by' })).not.toBeEditable()
+  await expect(reviewed.getByLabel('Signer: Reviewed by')).toContainText('Dewi Lestari')
+  await expect(reviewed.getByLabel('Signer: Reviewed by')).toBeVisible()
   await expect(reviewed.getByText('The LICOM: change them on the Details tab.')).toBeVisible()
   // As SCCA's: the designation is a line under the signer, from the user directory.
   await expect(reviewed.getByText('Head of BCM', { exact: true })).toBeVisible()
@@ -1424,11 +1427,11 @@ test('the reason decides which buildings can be picked, as SCCA\'s reason decide
   await mockRa(page)
   await page.goto('/ra/manage/new')
   const reason = page.getByLabel('Reason for assessment')
-  const building = page.getByRole('button', { name: /^Head Office\*?$/ })
+  const building = page.getByRole('button', { name: /^Head office name\*?$/ })
   await reason.click({ timeout: 60_000 })
   await page.getByRole('option', { name: /New building/ }).click()
   // A new building is entered on this page, not picked.
-  await expect(page.getByRole('heading', { name: 'Building Data' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Building details' })).toBeVisible()
   await expect(building).toHaveCount(0)
   await reason.click()
   await page.getByRole('option', { name: /Annual review/ }).click()
@@ -1453,14 +1456,14 @@ test('as SCCA, a building with another RA open, or overdue for a Structural chan
   await reason.click({ timeout: 60_000 })
   await page.getByRole('option', { name: /Annual review/ }).click()
   await expect(page.getByText('Only head offices with a final RA to renew, while no other RA of it is open.')).toBeVisible()
-  await page.getByRole('button', { name: /^Head Office\*?$/ }).click()
+  await page.getByRole('button', { name: /^Head office name\*?$/ }).click()
   const griya = page.getByRole('option', { name: /Griya CIMB Niaga 2/ })
   await expect(griya).toHaveAttribute('data-disabled', '')
   await expect(griya).toContainText(open)
   await page.keyboard.press('Escape')
   await reason.click()
   await page.getByRole('option', { name: /Structural change/ }).click()
-  await page.getByRole('button', { name: /^Head Office\*?$/ }).click()
+  await page.getByRole('button', { name: /^Head office name\*?$/ }).click()
   await expect(griya).toHaveAttribute('data-disabled', '')
   await expect(griya).toContainText(overdue)
 })
@@ -1482,7 +1485,7 @@ test('a reason the picked building doesn\'t fit asks first, then clears the buil
   await griyaHasAFinalRa(page)
   await page.goto('/ra/manage/new')
   const reason = page.getByLabel('Reason for assessment')
-  const building = page.getByRole('button', { name: /^Head Office\*?$/ })
+  const building = page.getByRole('button', { name: /^Head office name\*?$/ })
   await reason.click({ timeout: 60_000 })
   await page.getByRole('option', { name: /Structural change/ }).click()
   await building.click()
@@ -1508,52 +1511,61 @@ test('a reason the picked building doesn\'t fit asks first, then clears the buil
 
 test('a new building is entered in full with its RA, and saved with it in one go', async ({ page }) => {
   const log = await mockRa(page)
+  // The organization structure, and the region list down (the address is typed).
+  await mockRaLookups(page, { wilayahDown: true, nearby: 'off' })
   await page.goto('/ra/manage/new')
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /New building/ }).click()
   const tabs = page.getByRole('main').getByRole('tablist')
-  for (const name of ['Details', 'Map', 'Emergency contacts', 'Occupants', 'Recovery team', 'Call tree']) {
-    await expect(tabs.getByRole('tab', { name })).toBeVisible()
+  for (const name of ['Details', 'Building location', 'Occupants', 'Recovery']) {
+    await expect(tabs.getByRole('tab', { name })).toBeEnabled()
+  }
+  // Hazards and Result and sign-off are not shown until the assessment exists.
+  for (const name of ['Hazards', 'Result and sign-off']) {
+    await expect(tabs.getByRole('tab', { name: new RegExp(`^${name}`) })).toHaveCount(0)
   }
   await expect(page.getByRole('button', { name: 'Add head office' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Save contacts' })).toHaveCount(0)
 
-  // Nothing is sent while the building's details are missing: the Details tab shows why.
-  await page.getByRole('tab', { name: 'Map' }).click()
+  // Nothing is sent while the building's details are missing: the tab with the problem opens.
+  await page.getByRole('tab', { name: 'Building location' }).click()
   await page.getByRole('button', { name: 'Create assessment' }).click()
   await expect(tabs.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('Enter the building name.')).toBeVisible()
   expect(log.created).toHaveLength(0)
 
-  await page.getByRole('textbox', { name: /Building name/ }).fill('Menara Sentraya')
+  await page.getByRole('textbox', { name: 'Head office name' }).fill('Menara Sentraya')
   await fillAddress(page)
-  await page.getByLabel('Sub Directorate', { exact: true }).click()
-  await page.getByRole('option', { name: 'Ops Support' }).click()
-  await page.getByLabel('Group', { exact: true }).click()
-  await page.getByRole('option', { name: 'Building Management' }).click()
-  await page.getByRole('tab', { name: 'Map' }).click()
+  for (const [label, option] of [['Directorate', 'OPS'], ['Sub Directorate (region)', 'General Services'], ['Group (area)', 'Building Management']]) {
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+  }
+  await page.getByRole('tab', { name: 'Building location' }).click()
   await page.getByPlaceholder('-6.271633, 106.719358').fill('-6.2, 106.8')
   await page.getByRole('button', { name: 'Show on map' }).click()
-  await page.getByRole('tab', { name: 'Emergency contacts' }).click()
   await page.getByRole('button', { name: 'Add police station' }).click()
   await page.getByPlaceholder('Name').fill('Polsek Menteng')
-  await page.getByRole('tab', { name: 'Recovery team' }).click()
 
-  // An incomplete contact stops it too, on its own tab.
-  await page.getByRole('button', { name: 'Create assessment' }).click()
-  await expect(tabs.getByRole('tab', { name: 'Emergency contacts' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByText('Required.').first()).toBeVisible()
-  await page.getByRole('textbox', { name: /^Phone/ }).fill('110')
-  await page.getByRole('textbox', { name: /^Address/ }).last().fill('Jl. Menteng')
-
+  await page.getByRole('tab', { name: 'Details' }).click()
   await page.getByLabel('LICOM: Location incident commander (LICOM) / alternate').click()
   await page.getByRole('option', { name: /Budi/ }).first().click()
   await page.getByRole('textbox', { name: 'LICOM mobile number' }).fill('081234567890')
+  // An incomplete contact stops it too, on its own tab.
   await page.getByRole('button', { name: 'Create assessment' }).click()
+  await expect(tabs.getByRole('tab', { name: 'Building location' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('Required.').first()).toBeVisible()
+  await page.getByRole('textbox', { name: /^Phone/ }).fill('110')
+  await page.getByRole('textbox', { name: /^Address/ }).last().fill('Jl. Menteng')
+  await page.getByRole('button', { name: 'Create assessment' }).click()
+  // It asks first.
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Create assessment?')).toBeVisible()
+  await expect(dialog).toContainText('Menara Sentraya is added as a new head office waiting for approval, with a draft RA.')
+  expect(log.created).toHaveLength(0)
+  await dialog.getByRole('button', { name: 'Create assessment' }).click()
   await expect(page).toHaveURL(/\/ra\/manage\/\d+$/)
   expect(log.created).toHaveLength(1)
   const body = log.created[0] as Record<string, unknown>
-  expect(body.location).toMatchObject({ kind: 'head_office', name: 'Menara Sentraya', latitude: -6.2, longitude: 106.8 })
+  expect(body.location).toMatchObject({ kind: 'head_office', name: 'Menara Sentraya', latitude: -6.2, longitude: 106.8, directorate: 'OPS', sub_directorate: 'General Services' })
   expect(body.contacts).toEqual([expect.objectContaining({ kind: 'police', name: 'Polsek Menteng', phone: '110', address: 'Jl. Menteng' })])
   expect(body).toMatchObject({ occupants: [], recovery_team: [], call_tree: [], licom_phone: '081234567890' })
   expect(body).not.toHaveProperty('location_id')
@@ -1623,8 +1635,8 @@ test('signers are chosen per role; an incomplete assessment cannot be submitted'
   // Prepared by and Reviewed by are the LIC and LICOM picked on the Details tab.
   await expect(checks.getByRole('listitem').filter({ hasText: /^Signer: / })).toHaveCount(2)
   const prepared = page.getByRole('listitem').filter({ hasText: 'Step 1 of 4' })
-  await expect(prepared.getByRole('textbox', { name: 'Signer: Prepared by' })).toHaveValue('Legiran')
-  await expect(prepared.getByRole('textbox', { name: 'Signer: Prepared by' })).not.toBeEditable()
+  await expect(prepared.getByLabel('Signer: Prepared by')).toContainText('Legiran')
+  await expect(prepared.getByLabel('Signer: Prepared by')).toBeVisible()
 
   const step = page.getByRole('listitem').filter({ hasText: 'Step 2 of 4' })
   await step.getByRole('combobox').or(step.getByRole('button').first()).first().click()
@@ -1656,8 +1668,8 @@ test('the Sign-off tab follows the configured steps: fixed and optional steps', 
   // Nothing else to pick: the LIC and LICOM sign theirs, the fixed signer is put on at Submit.
   await expect(checks.getByRole('listitem').filter({ hasText: /^Signer: / })).toHaveCount(0)
   const fixed = page.getByRole('listitem').filter({ hasText: 'Step 4 of 4' })
-  await expect(fixed.getByRole('textbox', { name: 'Signer: Acknowledged by' })).not.toBeEditable()
-  await expect(fixed.getByText('Fixed signer, set by BCM in RA configuration. It is applied at Submit.')).toBeVisible()
+  await expect(fixed.getByLabel('Signer: Acknowledged by')).toBeVisible()
+  await expect(fixed.getByText('Fixed signer, set by BCM in the RA configuration. It is applied at Submit.')).toBeVisible()
   const optional = page.getByRole('listitem').filter({ hasText: 'Step 2 of 4' })
   await expect(optional.getByText('Optional', { exact: true })).toBeVisible()
   await expect(optional.getByText('Optional. The step is skipped when no one signs it.')).toBeVisible()
@@ -1678,7 +1690,7 @@ test('submitting, approving and returning an assessment', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Submit for approval?' }).getByRole('button', { name: 'Submit for approval' }).click()
   await expect(page.getByTestId('ra-approval-status')).toContainText('Waiting for Prepared by Location Incident Coordinator (LIC)')
   // Submitted, it belongs in Approval for its signer: the page moves there and keeps the tab.
-  await expect(page).toHaveURL(/\/ra\/approval\/1\?tab=signoff$/)
+  await expect(page).toHaveURL(/\/ra\/approval\/1\?tab=result$/)
   await expect(page.getByText('In approval', { exact: true }).first()).toBeVisible()
 
   await page.getByRole('textbox', { name: 'Approval note' }).fill('Checked with the floor wardens.')
@@ -1698,7 +1710,7 @@ test('submitting, approving and returning an assessment', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Reject this RA?' }).getByRole('button', { name: 'Reject' }).click()
   expect(log.signoff.at(-1)).toEqual(['return', { comment: 'Floor wardens are out of date.' }])
   // Back to draft in Manage, editable at once, as SCCA's (no Accept revision step).
-  await expect(page).toHaveURL(/\/ra\/manage\/1\?tab=signoff$/)
+  await expect(page).toHaveURL(/\/ra\/manage\/1\?tab=result$/)
   const banner = page.getByTestId('revision-banner')
   await expect(banner).toContainText('Need revision: rejected by Test User')
   await expect(banner).toContainText('Floor wardens are out of date.')
@@ -1736,11 +1748,10 @@ test('a location gets its map pin on the Map tab', async ({ page }) => {
   await expect(page.getByText('No pin yet.')).toBeVisible()
   // Coordinates are required: a location without a pin is not on the Building map (said on
   // the page and on the Map tab).
-  await expect(page.getByText('Map coordinates required')).toHaveCount(2)
-  const tabNote = page.getByText('Place a pin and save it for this location to appear on the Building map.')
+  await expect(page.getByText('Map coordinates required')).toHaveCount(1)
+  const tabNote = page.getByText('Place a pin and save it so this head office shows on the map.')
   await expect(tabNote).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save pin' })).toBeDisabled()
-  await expect(page.getByRole('link', { name: 'Find the address in Google Maps' })).toHaveAttribute('href', /google\.com\/maps\/search/)
 
   const coordinates = page.getByRole('textbox', { name: 'Coordinates' })
   await coordinates.fill('somewhere')
@@ -1755,7 +1766,7 @@ test('a location gets its map pin on the Map tab', async ({ page }) => {
   expect((await request).postDataJSON()).toEqual({ latitude: -6.271633, longitude: 106.719358 })
   await expect(page.getByText('Map pin saved').first()).toBeVisible()
   await expect(tabNote).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'Open the pin in Google Maps' })).toHaveAttribute('href', /query=-6\.271633%2C106\.719358/)
+  await expect(page.getByRole('link', { name: 'Open in Google Maps' })).toHaveAttribute('href', /q=-6\.271633,106\.719358/)
 
   // Clicking the map moves the pin; the coordinates follow.
   const box = (await map.boundingBox())!
@@ -1857,7 +1868,7 @@ test('a structural change picks its renewal date, like SCCA\'s System change', a
   await expect(page.getByText('Standard renewal is one year after the assessment. A structural change can be sooner.')).toBeVisible()
   // As SCCA: the reason on its own row (half width), the building under it, the dates side by side.
   const reason = await page.getByLabel('Reason for assessment').boundingBox()
-  const building = await page.getByRole('button', { name: /^Head Office\*?$/ }).boundingBox()
+  const building = await page.getByRole('button', { name: /^Head office name\*?$/ }).boundingBox()
   const date = await page.getByRole('button', { name: 'Assessment date' }).boundingBox()
   const due = await page.getByRole('button', { name: 'Renewal due date' }).boundingBox()
   expect(reason!.y).toBeLessThan(building!.y)
@@ -1898,6 +1909,7 @@ test('an assessment date whose period already has an RA says so on the date', as
   await page.getByLabel('LICOM: Location incident commander (LICOM) / alternate').click()
   await page.getByRole('option', { name: /Dewi Lestari/ }).click()
   await page.getByRole('button', { name: 'Create assessment' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Create assessment' }).click()
   // There is no period field: the message replaces the date's help ("RA period …").
   await expect(page.getByText('This location already has an assessment for 2026.', { exact: true })).toBeVisible()
   await expect(page.getByText(/^RA period \d{4}, the year of this date\.$/)).toHaveCount(0)
