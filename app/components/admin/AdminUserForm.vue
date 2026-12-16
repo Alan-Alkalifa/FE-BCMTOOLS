@@ -20,6 +20,7 @@ const form = reactive({
   org_group: props.user?.org_group ?? '',
   division: props.user?.division ?? '',
   org_level: props.user?.org_level ?? '',
+  office_location: props.user?.office_location ?? '',
   city: props.user?.city ?? '',
   province: props.user?.province ?? '',
   district: props.user?.district ?? '',
@@ -42,6 +43,7 @@ const HR_FIELDS = [
   { key: 'org_group', label: 'Group' },
   { key: 'division', label: 'Division' },
   { key: 'org_level', label: 'Organization level', help: 'D-1, D-2, D-3 … The access scope rules use it.' },
+  { key: 'office_location', label: 'Location' },
   { key: 'city', label: 'Town or city' },
   { key: 'province', label: 'Province' },
   { key: 'district', label: 'District', help: 'Kecamatan. Filters the user search.' },
@@ -71,6 +73,7 @@ async function save() {
     org_group: form.org_group,
     division: form.division,
     org_level: form.org_level,
+    office_location: form.office_location,
     city: form.city,
     province: form.province,
     district: form.district,
@@ -212,7 +215,12 @@ async function save() {
               :help="'help' in field ? field.help : undefined"
               :error="errors[field.key]"
             >
+              <AdminBuildingPicker
+                v-if="field.key === 'office_location'"
+                v-model="form.office_location"
+              />
               <UInput
+                v-else
                 v-model="form[field.key]"
                 class="w-full"
               />

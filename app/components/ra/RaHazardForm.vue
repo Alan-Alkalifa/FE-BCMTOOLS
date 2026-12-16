@@ -212,12 +212,9 @@ const mitigationRequired = computed(() => {
   const result = activeEvaluation.value?.result
   return result ? raMitigationRequired(result, kind.value) : false
 })
-const mitigationHelp = computed(() => {
-  if (mitigationRequired.value) return undefined
-  return singleRisk.value
-    ? 'If any. Not needed when the hazard is not applicable.'
-    : 'If any. Not needed when the gross risk is 1 × 1 or not applicable.'
-})
+/** The Existing mitigation note of Statements and notes (an older API: the rule in words). */
+const mitigationHelp = computed(() => props.formula.mitigation_note_en
+  ?? 'Every gross risk with a probability or impact of 1 doesn\'t need existing mitigation measures.')
 const highResidual = computed(() => activeEvaluation.value?.result.residual_level === 'High')
 
 /** Issues that aren't about one empty rating (those show under each field). */
@@ -747,21 +744,23 @@ async function save() {
       </div>
 
       <template #footer>
+        <!-- The first hazard has no Previous, the last no Next (not shown, not disabled). -->
         <div class="flex justify-between gap-2">
           <UButton
+            v-if="activeIndex > 0"
             color="neutral"
             variant="outline"
             icon="i-lucide-arrow-left"
             label="Previous hazard"
-            :disabled="activeIndex <= 0"
             @click="go(-1)"
           />
           <UButton
+            v-if="activeIndex < codes.length - 1"
+            class="ms-auto"
             color="neutral"
             variant="outline"
             trailing-icon="i-lucide-arrow-right"
             label="Next hazard"
-            :disabled="activeIndex >= codes.length - 1"
             @click="go(1)"
           />
         </div>

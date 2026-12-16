@@ -23,6 +23,8 @@ const hazardItems = computed(() => [
 const form = reactive({ enabled: true, radius_km: 100 })
 /** The event types shown on the map and the hazard page. */
 const shown = ref<string[]>([])
+const confirm = useConfirm()
+
 function toggleType(kind: string, on: boolean | 'indeterminate') {
   const next = new Set(shown.value)
   if (on === true) next.add(kind)
@@ -46,6 +48,12 @@ const reading = ref(false)
 const errors = ref<Record<string, string>>({})
 
 async function save() {
+  const ok = await confirm({
+    title: 'Save GDACS alerts settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {
@@ -65,6 +73,12 @@ async function save() {
 }
 
 async function readAgain() {
+  const ok = await confirm({
+    title: 'Read GDACS now?',
+    description: 'At the next scheduled run GDACS is read again, instead of waiting for its usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readGdacs()

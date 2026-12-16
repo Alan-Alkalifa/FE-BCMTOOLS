@@ -45,7 +45,15 @@ const busy = ref(false)
 const reading = ref(false)
 const errors = ref<Record<string, string>>({})
 
+const confirm = useConfirm()
+
 async function save() {
+  const ok = await confirm({
+    title: 'Save NASA FIRMS fire hotspots settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {
@@ -60,6 +68,12 @@ async function save() {
 }
 
 async function readAgain() {
+  const ok = await confirm({
+    title: 'Read NASA FIRMS now?',
+    description: 'At the next scheduled run NASA FIRMS is read again, instead of waiting for its usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readFirms()

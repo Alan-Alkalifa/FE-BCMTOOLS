@@ -92,6 +92,25 @@ function teamMember(role: string) {
   return mode === 'lic' || mode === 'licom' ? ra.value[mode].short : null
 }
 
+/** The LICOM (NRSOH) step: signed by the LICOM of the Details tab, or picked here when RA
+ *  configuration says so. Never the assessor, and only the assessor picks it (as the API). */
+function isLicomStep(role: string) {
+  return modeOf(role) === 'licom' || role === 'reviewed_by'
+}
+const assessorIds = computed(() => [props.assessment.lic_user?.id].filter((id): id is number => typeof id === 'number'))
+const licomNote = computed(() => `Only the assessor can pick another ${ra.value.licom.short}.`)
+/** The LICOM step can't be picked by this reader (not the assessor; an older API says nothing). */
+function licomLocked(role: string) {
+  return isLicomStep(role) && props.assessment.is_assessor === false
+}
+/** Why the LICOM step's signer can't stay: they are the assessor. */
+function licomError(role: string) {
+  if (!isLicomStep(role)) return undefined
+  if (modeOf(role) === 'licom') return props.assessment.licom_problem ?? undefined
+  const id = state[role]?.signer_id
+  return id && assessorIds.value.includes(id) ? `The ${ra.value.licom.short} must be someone other than the assessor.` : undefined
+}
+
 /** A step signed by the fixed signer BCM sets in RA configuration (put on it at Submit). */
 function isFixed(role: string) {
   return modeOf(role) === 'fixed'
@@ -99,7 +118,7 @@ function isFixed(role: string) {
 
 function payload(): RaSignoffInput[] {
   return roles.value
-    .filter(({ value }) => !teamMember(value) && !isFixed(value))
+    .filter(({ value }) => !teamMember(value) && !isFixed(value) && !licomLocked(value))
     .map(({ value }) => ({ role: value, signer_id: state[value]!.signer_id }))
 }
 
@@ -209,107 +228,84 @@ function stepKey(role: string) {
       @failed="onFailed"
     />
 
-    <UCard>
-      <template #header>
-        <h2 class="text-lg font-semibold">
-          Risk assessment sign-off
-        </h2>
-        <p class="text-sm text-muted">
-          The statement or conditions that each signer is required to review and formally acknowledge their agreement to before signing the document.
-        </p>
-      </template>
-      <blockquote
-        v-if="formula.signoff_statement_en"
-        lang="en"
-        class="border-l-2 border-accented pl-4 text-sm whitespace-pre-line text-default"
-        data-testid="signoff-statement-en"
-      >
-        {{ formula.signoff_statement_en }}
-      </blockquote>
-    </UCard>
+    <!-- As SCCA's sign-off: the statement beside one Sign-off card with the steps in order. -->
+    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <UCard>
+        <template #header>
+          <h2 class="text-lg font-semibold">
+            Risk assessment sign-off
+          </h2>
+          <p class="mt-1 text-sm text-muted">
+            The statement or conditions that each signer is required to review and formally acknowledge their agreement to before signing the document.
+          </p>
+        </template>
+        <blockquote
+          v-if="formula.signoff_statement_en"
+          lang="en"
+          class="border-l-2 border-accented pl-4 text-sm whitespace-pre-line text-default"
+          data-testid="signoff-statement-en"
+        >
+          {{ formula.signoff_statement_en }}
+        </blockquote>
+      </UCard>
 
-    <section
-      aria-labelledby="ra-signers"
-      class="space-y-3"
-    >
-      <div>
-        <h2
-          id="ra-signers"
-          class="text-lg font-semibold"
-        >
-          Signers
-        </h2>
-        <p class="text-sm text-muted">
-          Approval follows the specified sequence, and only BCM Tools users are authorized to sign.
-        </p>
-      </div>
-      <ol
-        class="grid gap-6 md:grid-cols-2"
-        :class="{ 'xl:grid-cols-3': roles.length === 3 }"
+      <UCard
+        class="lg:sticky lg:top-6"
+        aria-labelledby="ra-signers"
       >
-        <li
-          v-for="(role, index) in roles"
-          :key="role.value"
-        >
-          <UCard
-            class="h-full"
-            :class="{ 'ring-2 ring-info': assessment.status === 'in_signoff' && role.value === assessment.current_signoff_role }"
+        <template #header>
+          <h2
+            id="ra-signers"
+            class="text-lg font-semibold"
           >
-            <template #header>
-              <div class="flex items-start justify-between gap-3">
-                <div>
-                  <p class="text-xs text-muted">
-                    Step {{ index + 1 }} of {{ roles.length }}
-                  </p>
-                  <h3 class="font-semibold">
-                    {{ role.label }}
-                  </h3>
-                  <p class="text-sm text-muted">
-                    {{ role.hint }}
-                  </p>
-                </div>
-                <StatusBadge
-                  v-if="stepKey(role.value)"
-                  :scale="raSignoffStep"
-                  :value="stepKey(role.value)"
-                  size="sm"
-                />
-              </div>
+            Sign-off
+          </h2>
+          <p class="mt-1 text-sm text-muted">
+            Approval follows the specified sequence, and only BCM Tools users are authorized to sign.
+            <template v-if="roles.some((role) => role.mandatory === false)">
+              An optional step without a signer is skipped.
             </template>
-
-            <div
-              v-if="editing"
-              class="space-y-4"
+          </p>
+        </template>
+        <ol class="space-y-4">
+          <li
+            v-for="(role, index) in roles"
+            :key="role.value"
+            class="space-y-1.5"
+            :class="{ 'rounded-md bg-info/5 p-2 -m-2': assessment.status === 'in_signoff' && role.value === assessment.current_signoff_role }"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="text-sm font-medium">
+                <span class="sr-only">Step {{ index + 1 }} of {{ roles.length }}: </span>
+                <span aria-hidden="true">{{ index + 1 }}. </span>{{ role.label }}
+              </h3>
+              <StatusBadge
+                v-if="stepKey(role.value)"
+                :scale="raSignoffStep"
+                :value="stepKey(role.value)"
+                size="sm"
+              />
+            </div>
+            <p
+              v-if="role.hint"
+              class="text-xs text-muted"
             >
+              {{ role.hint }}
+            </p>
+
+            <template v-if="editing">
               <UFormField
-                v-if="teamMember(role.value)"
-                label="Signer"
+                v-if="teamMember(role.value) || isFixed(role.value) || licomLocked(role.value)"
                 :name="`signoffs.${role.value}`"
-                :help="`The ${teamMember(role.value)}: change them on the Details tab.`"
-                :error="fieldErrors[`signoffs.${role.value}`]"
-                required
-              >
-                <UInput
-                  :model-value="state[role.value]!.signer?.name ?? ''"
-                  :placeholder="`Pick the ${teamMember(role.value)} on the Details tab`"
-                  :aria-label="`Signer: ${role.label}`"
-                  icon="i-lucide-lock"
-                  readonly
-                  disabled
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField
-                v-else-if="isFixed(role.value)"
-                label="Signer"
-                :name="`signoffs.${role.value}`"
-                help="The fixed signer BCM sets in RA configuration. Put on the step at Submit."
-                :error="fieldErrors[`signoffs.${role.value}`]"
+                :help="teamMember(role.value)
+                  ? (licomLocked(role.value) ? licomNote : `The ${teamMember(role.value)}: change them on the Details tab.`)
+                  : isFixed(role.value) ? 'Fixed signer, set by BCM in RA configuration. It is applied at Submit.' : licomNote"
+                :error="fieldErrors[`signoffs.${role.value}`] ?? licomError(role.value)"
                 :required="role.mandatory !== false"
               >
                 <UInput
                   :model-value="state[role.value]!.signer?.name ?? ''"
-                  placeholder="Set by BCM in RA configuration"
+                  :placeholder="teamMember(role.value) ? `Pick the ${teamMember(role.value)} on the Details tab` : isFixed(role.value) ? 'Set by BCM in RA configuration' : undefined"
                   :aria-label="`Signer: ${role.label}`"
                   icon="i-lucide-lock"
                   readonly
@@ -319,16 +315,16 @@ function stepKey(role: string) {
               </UFormField>
               <UFormField
                 v-else
-                label="Signer"
                 :name="`signoffs.${role.value}`"
                 :help="role.mandatory === false ? 'Optional. The step is skipped when no one signs it.' : role.mode === 'default' ? 'Filled in from RA configuration. You can change it.' : undefined"
-                :error="fieldErrors[`signoffs.${role.value}`] ?? fieldErrors[`signoffs.${role.value}.signer_id`]"
+                :error="fieldErrors[`signoffs.${role.value}`] ?? fieldErrors[`signoffs.${role.value}.signer_id`] ?? licomError(role.value)"
                 :required="role.mandatory !== false"
               >
                 <div class="flex gap-2">
                   <RaSignerSelect
                     v-model="state[role.value]!.signer_id"
                     :current="state[role.value]!.signer"
+                    :exclude="isLicomStep(role.value) ? assessorIds : []"
                     :aria-label="`Signer: ${role.label}`"
                     class="min-w-0 flex-1"
                     @picked="(picked) => onPicked(role.value, picked)"
@@ -347,82 +343,48 @@ function stepKey(role: string) {
                   </UTooltip>
                 </div>
               </UFormField>
-              <UFormField
-                label="Designation"
-                help="The signer's job title in the user directory."
+              <p
+                v-if="state[role.value]!.signer"
+                class="text-xs text-muted"
               >
-                <UInput
-                  :model-value="state[role.value]!.signer?.job_title ?? ''"
-                  :placeholder="state[role.value]!.signer ? 'No job title in their profile' : 'Pick a signer first'"
-                  :aria-label="`Designation: ${role.label}`"
-                  readonly
-                  disabled
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+                {{ state[role.value]!.signer?.job_title || 'No designation' }}
+              </p>
+            </template>
 
-            <dl
-              v-else
-              class="space-y-3 text-sm"
-            >
-              <div>
-                <dt class="text-muted">
-                  Signer
-                </dt>
-                <dd class="font-medium text-highlighted">
-                  {{ saved(role.value)?.name ?? '—' }}
-                </dd>
-                <dd
+            <template v-else>
+              <p class="text-sm">
+                <span class="font-medium text-highlighted">{{ saved(role.value)?.name ?? '—' }}</span>
+                <span
                   v-if="saved(role.value)?.signer?.email"
                   class="text-muted"
-                >
-                  {{ saved(role.value)?.signer?.email }}
-                </dd>
-              </div>
-              <div>
-                <dt class="text-muted">
-                  Designation
-                </dt>
-                <dd>{{ saved(role.value)?.designation || '—' }}</dd>
-              </div>
-              <div v-if="saved(role.value)?.approved_at">
-                <dt class="text-muted">
-                  Approved
-                </dt>
-                <dd>
-                  {{ formatDateTime(saved(role.value)?.approved_at) }}
-                  <span
-                    v-if="saved(role.value)?.approved_by && saved(role.value)?.approved_by !== saved(role.value)?.name"
-                    class="text-muted"
-                  >· by {{ saved(role.value)?.approved_by }} on their behalf</span>
-                </dd>
-                <dd v-if="saved(role.value)?.evidence">
-                  <ULink
-                    :href="saved(role.value)?.evidence?.url"
-                    external
-                    class="inline-flex items-center gap-1 text-primary hover:underline"
-                  >
-                    <UIcon
-                      name="i-lucide-paperclip"
-                      class="size-3.5"
-                    />
-                    Evidence: {{ saved(role.value)?.evidence?.filename }}
-                  </ULink>
-                </dd>
-              </div>
-              <div v-if="saved(role.value)?.comment">
-                <dt class="text-muted">
-                  Comment
-                </dt>
-                <dd class="whitespace-pre-line">
-                  {{ saved(role.value)?.comment }}
-                </dd>
-              </div>
-            </dl>
-          </UCard>
-        </li>
-      </ol>
-    </section>
+                > · {{ saved(role.value)?.signer?.email }}</span>
+              </p>
+              <p class="text-xs text-muted">
+                {{ saved(role.value)?.designation || 'No designation' }}
+              </p>
+            </template>
+
+            <p
+              v-if="saved(role.value)?.approved_at"
+              class="text-xs text-muted"
+            >
+              Approved {{ formatDateTime(saved(role.value)?.approved_at) }}<span v-if="saved(role.value)?.approved_by && saved(role.value)?.approved_by !== saved(role.value)?.name"> on behalf, by {{ saved(role.value)?.approved_by }}</span><span v-if="saved(role.value)?.comment">: “{{ saved(role.value)?.comment }}”</span>
+            </p>
+            <a
+              v-if="saved(role.value)?.evidence"
+              :href="saved(role.value)?.evidence?.url"
+              class="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+              download
+            >
+              <UIcon
+                name="i-lucide-paperclip"
+                class="size-3.5"
+              />
+              Evidence: {{ saved(role.value)?.evidence?.filename }}
+            </a>
+          </li>
+        </ol>
+      </UCard>
+    </div>
   </form>
 </template>

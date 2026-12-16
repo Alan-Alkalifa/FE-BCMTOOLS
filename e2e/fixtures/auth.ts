@@ -132,6 +132,8 @@ const MENUS = [
   { code: 'scca.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/scca/control-center', parent: 'scca', permission: 'scca.control_center.view' },
   { code: 'ra.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/ra/control-center', parent: 'ra', permission: 'ra.control_center.view' },
   { code: 'ra_branch.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/ra-branch/control-center', parent: 'ra_branch', permission: 'ra_branch.control_center.view' },
+  // Master data › Historical data (2026-12-15); last, so the ids of the items above stay.
+  { code: 'masterdata.historical_data', label: 'Historical data', icon: 'i-lucide-history', route: '/masterdata/historical-data', parent: 'admin.masterdata', permission: 'ra.config.view' },
 ] as const
 
 /** GET /api/me/menu for these permissions, built the way the backend builds it. */

@@ -97,10 +97,10 @@ async function mockAdmin(page: Page) {
   await signIn(page)
   const users = [
     adminUser(1, 'Test User', { roles: [{ id: 1, code: 'administrator', name: 'Administrator' }] }),
-    adminUser(2, 'Rina Analyst', { is_locked: true }),
+    adminUser(2, 'Rina Analyst', { is_locked: true, office_location: 'Menara Sentraya' }),
     adminUser(3, 'Budi Baru', { has_password: false, last_login_at: null, roles: [] }),
   ]
-  const calls: { method: string, url: string, body: unknown, raw: unknown }[] = []
+  const calls: { method: string, url: string, query: string, body: unknown, raw: unknown }[] = []
   const menus = ADMIN_MENU.map((m, index) => ({
     id: index + 1,
     code: m.code,
@@ -133,7 +133,7 @@ async function mockAdmin(page: Page) {
     }
     // Passwords arrive sealed: open them as the backend would; `raw` is what went on the wire.
     const body = (raw ? unseal(raw) : null) as ReturnType<typeof request.postDataJSON>
-    calls.push({ method, url: url.pathname, body, raw })
+    calls.push({ method, url: url.pathname, query: url.searchParams.toString(), body, raw })
     const path = url.pathname
     if (path === '/api/admin/users' && method === 'GET') {
       const q = (url.searchParams.get('q') ?? '').toLowerCase()
@@ -144,6 +144,16 @@ async function mockAdmin(page: Page) {
       const created = adminUser(9, body.display_name, { email: body.email, username: body.email, has_password: false, last_login_at: null })
       users.push(created)
       return route.fulfill({ status: 201, json: { user: created, invitation_sent: true } })
+    }
+    if (path === '/api/admin/users/buildings') {
+      const term = (url.searchParams.get('q') ?? '').toLowerCase()
+      const buildings = [
+        { id: 1, code: 'HO-0001', name: 'Griya CIMB Niaga 2', kind: 'head_office' },
+        { id: 7, code: 'HO-0007', name: 'Menara Bintaro', kind: 'head_office' },
+        { id: 9, code: 'BR-0009', name: 'KC Fatmawati', kind: 'branch' },
+      ]
+      const items = buildings.filter((row) => !term || row.name.toLowerCase().includes(term) || row.code.toLowerCase().includes(term))
+      return route.fulfill({ json: { items } })
     }
     if (path === '/api/admin/users/org-values') {
       return route.fulfill({ json: { directorates: ['Operations, Technology, Analytics & AI'], sub_directorates: [], divisions: ['IT Application'], departments: [], org_levels: ['D-2', 'D-4'] } })
@@ -301,6 +311,52 @@ test('Import from HR file previews the rows, then applies them', async ({ page }
   expect(calls.some((call) => call.url === '/api/admin/users/import')).toBe(true)
   await dialog.getByRole('button', { name: 'Apply (2 changes)' }).click()
   await expect(page.getByText('Imported: 1 new, 1 updated', { exact: true })).toBeVisible()
+})
+
+async function editRina(page: Page) {
+  await page.goto('/admin/users')
+  await page.getByRole('button', { name: 'Actions for Rina Analyst' }).click({ timeout: 30_000 })
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit Rina Analyst' })
+  return { dialog, location: dialog.getByRole('button', { name: 'Location', exact: true }) }
+}
+
+async function saveRina(page: Page, calls: { method: string, url: string, body: unknown }[], dialog: ReturnType<Page['getByRole']>) {
+  await dialog.getByRole('button', { name: 'Save user' }).click()
+  await expect(page.getByText('User saved', { exact: true })).toBeVisible()
+  return calls.findLast((call) => call.method === 'PUT' && call.url === '/api/admin/users/2')!.body as Record<string, unknown>
+}
+
+test('Location is picked from the buildings in service and saves the building\'s name', async ({ page }) => {
+  const { calls } = await mockAdmin(page)
+  const { dialog, location } = await editRina(page)
+  // In HR's column order: after Organization level, before Town or city.
+  const labels = await dialog.locator('label').allTextContents()
+  const at = (text: string) => labels.findIndex((label) => label.trim().startsWith(text))
+  expect(at('Organization level')).toBeLessThan(at('Location'))
+  expect(at('Location')).toBeLessThan(at('Town or city'))
+
+  await location.click()
+  await expect(page.getByRole('option', { name: 'HO-0001 · Griya CIMB Niaga 2' })).toBeVisible()
+  await page.keyboard.type('fatma')
+  await expect(page.getByRole('option', { name: 'HO-0001 · Griya CIMB Niaga 2' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'BR-0009 · KC Fatmawati' }).click()
+  expect(calls.some((call) => call.url === '/api/admin/users/buildings' && call.query === 'q=fatma')).toBe(true)
+  await expect(location).toContainText('BR-0009 · KC Fatmawati')
+  expect(await saveRina(page, calls, dialog)).toMatchObject({ office_location: 'KC Fatmawati' })
+})
+
+test('a Location that matches no building is kept as it is, and can be cleared', async ({ page }) => {
+  const { calls } = await mockAdmin(page)
+  let { dialog, location } = await editRina(page)
+  // "Menara Sentraya" is no building in service: shown and saved unchanged.
+  await expect(location).toContainText('Menara Sentraya')
+  expect(await saveRina(page, calls, dialog)).toMatchObject({ office_location: 'Menara Sentraya' })
+
+  ;({ dialog, location } = await editRina(page))
+  await dialog.getByRole('button', { name: 'Clear Location' }).click()
+  await expect(location).not.toContainText('Menara Sentraya')
+  expect(await saveRina(page, calls, dialog)).toMatchObject({ office_location: null })
 })
 
 test('a locked user is unlocked from the row menu', async ({ page }) => {

@@ -15,6 +15,13 @@ const router = useRouter()
 const perPage = useRowsPerPage()
 const THIS_YEAR = new Date().getFullYear()
 
+/** The Status filter: a draft never rejected, or one an approver rejected (as SCCA's Manage). */
+const STATES = ['draft', 'need_revision', 'in_revision'] as const
+const stateItems = [
+  { label: 'All statuses', value: 'all' as const },
+  ...STATES.map((value) => ({ label: raStatus[value].label, value })),
+]
+
 function asNumber(value: unknown): number | undefined {
   const number = Number(value)
   return typeof value === 'string' && Number.isInteger(number) && number > 0 ? number : undefined
@@ -30,6 +37,7 @@ const query = computed<RaListQuery>(() => ({
   location_id: asNumber(route.query.location_id),
   year: asNumber(route.query.year),
   reason: RA_REASONS.some((reason) => reason.value === route.query.reason) ? route.query.reason as RaReason : undefined,
+  state: STATES.find((item) => item === route.query.state),
   mine: '1' as const,
   page: Math.max(1, Number(route.query.page) || 1),
   per_page: perPage.value,
@@ -62,6 +70,10 @@ const reasonFilter = computed<RaReason | 'all'>({
   get: () => query.value.reason ?? 'all',
   set: (value) => setQuery('reason', value),
 })
+const stateFilter = computed<typeof STATES[number] | 'all'>({
+  get: () => query.value.state ?? 'all',
+  set: (value) => setQuery('state', value),
+})
 const reasonItems = [
   { label: 'All reasons', value: 'all' as const },
   ...RA_REASONS.map((reason) => ({ label: reason.label, value: reason.value })),
@@ -75,7 +87,7 @@ if (route.query.import !== undefined && can(ra.value.perm.edit)) {
 }
 const { data: locations } = useRaLocations(() => ({ kind: ra.value.kind }))
 const showSkeleton = useDelayedLoading(() => status.value === 'pending' && !data.value)
-const hasFilters = computed(() => Boolean(query.value.q || query.value.location_id || query.value.year || query.value.reason))
+const hasFilters = computed(() => Boolean(query.value.q || query.value.location_id || query.value.year || query.value.reason || query.value.state))
 function clearFilters() {
   search.value = ''
   // The sort survives Clear filters (docs/design-system.md > Sorting).
@@ -193,6 +205,14 @@ function openRow(_event: Event, row: { original: RaAssessmentSummary }) {
           :aria-label="`Filter by ${ra.location.lower}`"
         />
         <USelectMenu
+          v-model="stateFilter"
+          value-key="value"
+          :items="stateItems"
+          :search-input="false"
+          class="w-40"
+          aria-label="Filter by status"
+        />
+        <USelectMenu
           v-model="reasonFilter"
           value-key="value"
           :items="reasonItems"
@@ -273,7 +293,7 @@ function openRow(_event: Event, row: { original: RaAssessmentSummary }) {
         <template #status-cell="{ row }">
           <StatusBadge
             :scale="raStatus"
-            :value="row.original.status"
+            :value="raStatusKey(row.original)"
             size="sm"
           />
         </template>
@@ -318,7 +338,7 @@ function openRow(_event: Event, row: { original: RaAssessmentSummary }) {
         <template #next_step-cell="{ row }">
           <span
             class="text-sm whitespace-nowrap"
-            :class="/overdue|Returned/.test(row.original.next_step ?? '') ? 'font-medium text-error' : /due in|Ready/.test(row.original.next_step ?? '') ? 'font-medium text-warning' : 'text-muted'"
+            :class="/overdue|Returned|Rejected/.test(row.original.next_step ?? '') ? 'font-medium text-error' : /due in|Ready/.test(row.original.next_step ?? '') ? 'font-medium text-warning' : 'text-muted'"
           >{{ row.original.next_step || '—' }}</span>
         </template>
         <template #updated_at-cell="{ row }">

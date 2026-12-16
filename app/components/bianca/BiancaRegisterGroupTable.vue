@@ -175,9 +175,30 @@ function daysLeft(row: BiaMonitorGroupRow) {
           size="sm"
         />
         <p class="mt-1 text-xs text-muted">
-          {{ row.original.open ? 'Initial BIA in progress' : 'No BIA submitted yet' }}
+          {{ row.original.open ? 'Initial BIA in progress' : row.original.covered_by ? 'Covered by Shared BIA' : 'No BIA submitted yet' }}
         </p>
       </template>
+      <div
+        v-if="row.original.covered_by"
+        class="mt-1.5"
+      >
+        <NuxtLink
+          :to="record(row.original.covered_by.target_assessment_id)"
+          class="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success hover:underline"
+        >
+          <UIcon
+            name="i-lucide-git-merge"
+            class="size-3 shrink-0"
+          />
+          Covered by {{ row.original.covered_by.target_ref_no || row.original.covered_by.target_org_group }}
+        </NuxtLink>
+      </div>
+      <p
+        v-else-if="row.original.covered_groups?.length"
+        class="mt-1 text-[11px] text-primary"
+      >
+        Covers {{ row.original.covered_groups.length }} shared {{ row.original.covered_groups.length === 1 ? 'group' : 'groups' }}
+      </p>
     </template>
     <template #open-cell="{ row }">
       <template v-if="row.original.open">

@@ -9,6 +9,23 @@ const emit = defineEmits<{ saved: [assessment: RaAssessment] }>()
 const ra = useRaModule()
 /** In sign-off or approved: shown, not edited. */
 const locked = computed(() => !props.assessment.can_edit)
+const dateRange = raAssessmentDateRange()
+/** The assessor (who made the RA, its LIC) is never the LICOM: left out of the picker. */
+const assessorIds = computed(() => [props.assessment.lic_user?.id].filter((id): id is number => typeof id === 'number'))
+/** Only the assessor picks the LICOM: anyone else (the LICOM themself) sees it locked and can
+ *  still edit the LICOM mobile number. An older backend says nothing: not locked. */
+const licomLock = computed(() => !locked.value && props.assessment.is_assessor === false
+  ? `Only the assessor can pick another ${ra.value.licom.short}.`
+  : undefined)
+/** A draft whose LICOM is the assessor (from before the rule), until another is picked. */
+const licomProblem = computed(() => state.licom_user_id === (props.assessment.licom_user?.id ?? null)
+  ? props.assessment.licom_problem ?? undefined
+  : undefined)
+/** A draft kept with a date outside this year up to today: why it can't be submitted, on the
+ *  field until the date is changed (the API says the same, `assessment_date_problem`). */
+const dateProblem = computed(() => state.assessment_date === (props.assessment.assessment_date ?? '')
+  ? props.assessment.assessment_date_problem ?? undefined
+  : undefined)
 const toast = useToast()
 const form = useTemplateRef('form')
 const dirty = useRaDirty()
@@ -33,11 +50,11 @@ const schema = z.object({
   licom_user_id: z.number(`Choose the ${ra.value.licom.short}.`),
   licom_phone: phoneField(`Enter the ${ra.value.licom.short} mobile number.`),
 }).superRefine((value, context) => {
-  // As SCCA's New application: a New building can be back-dated, not to an earlier year. Only
-  // when the date or the reason changes, so a draft kept from an earlier year still saves.
-  if (value.assessment_date !== (props.assessment.assessment_date ?? '') || value.reason !== (props.assessment.reason ?? null)) {
-    const backYear = raNewBuildingDateProblem(value.reason, value.assessment_date)
-    if (backYear) context.addIssue({ code: 'custom', path: ['assessment_date'], message: backYear })
+  // From 1 January of this year to today (WIB). Only when the date changes, so a draft kept
+  // with an older date still saves; the field shows why it can't be submitted (dateProblem).
+  if (value.assessment_date !== (props.assessment.assessment_date ?? '')) {
+    const outside = raAssessmentDateProblem(value.assessment_date)
+    if (outside) context.addIssue({ code: 'custom', path: ['assessment_date'], message: outside })
   }
   const months = props.formula.renewal_months || 12
   const period = raRenewalPeriod(months)
@@ -257,9 +274,12 @@ async function onSubmit() {
               name="assessment_date"
               required
               :help="`RA period ${periodShown}, the year of this date.`"
+              :error="dateProblem"
             >
               <DatePicker
                 v-model="assessmentDate"
+                :min="dateRange.min"
+                :max="dateRange.max"
                 :disabled="locked"
               />
             </UFormField>
@@ -342,6 +362,9 @@ async function onSubmit() {
               :phone-label="`${ra[member].short} mobile number`"
               :fixed="member === 'lic'"
               :disabled="locked"
+              :locked-note="member === 'licom' ? licomLock : undefined"
+              :exclude="member === 'licom' ? assessorIds : []"
+              :error="member === 'licom' ? licomProblem : undefined"
             />
           </div>
         </UCard>

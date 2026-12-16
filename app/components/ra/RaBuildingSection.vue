@@ -146,15 +146,12 @@ function saveCallTree(rows: RowValues[]) {
         />
       </template>
       <template #occupants>
-        <fieldset
-          :disabled="!canEdit"
-          class="min-w-0"
-        >
-          <RaOccupantsTab
-            :location="location"
-            @saved="onSaved"
-          />
-        </fieldset>
+        <!-- Not a disabled fieldset: a reviewer still searches and switches the view. -->
+        <RaOccupantsTab
+          :location="location"
+          :readonly="!canEdit"
+          @saved="onSaved"
+        />
       </template>
       <template #team>
         <div class="mb-4 flex justify-end">

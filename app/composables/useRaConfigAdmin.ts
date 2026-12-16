@@ -30,6 +30,7 @@ export type RaConfigTextField
     | 'signoff_statement_en'
     | 'risk_summary_note_en'
     | 'building_pending_note_en'
+    | 'mitigation_note_en'
 
 export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVersionMeta {
   stored_texts: Record<RaConfigTextField, string | null>
@@ -40,7 +41,18 @@ export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVers
   availability: Record<string, WindowAvailability>
   windows: ConfigWindow[]
   problems: string[]
-  can: { edit: boolean, request_publish: boolean, withdraw_request: boolean, publish: boolean, discard: boolean }
+  /** Disaster or incident per hazard code: live, not part of the version (an older backend
+   *  leaves it out). */
+  hazard_types?: Record<string, RaCrisisType>
+  can: {
+    edit: boolean
+    request_publish: boolean
+    withdraw_request: boolean
+    publish: boolean
+    discard: boolean
+    /** May change a hazard's type of event (live, on any version). */
+    set_hazard_type?: boolean
+  }
 }
 
 /** A default or fixed step of the active and draft versions, with its live signer (not
@@ -78,8 +90,8 @@ export interface RaConfigChange {
 export interface RaHazardsInput {
   categories: {
     code: string | null
+    /** The group's one name (the former English label is no longer edited or sent). */
     name: string
-    label: string
     hazards: { code: string | null, short_name: string, name: string }[]
   }[]
 }
@@ -142,6 +154,9 @@ export const raConfigApi = {
   discard: (version: RaVersionRef) => $fetch(at(version), { method: 'DELETE' }),
   setHazards: (version: RaVersionRef, body: RaHazardsInput) =>
     $fetch<RaConfigVersion>(at(version, '/hazards'), { method: 'PUT', body }),
+  /** Disaster or incident for one hazard: live, saved at once on every version. */
+  setHazardType: (code: string, type: RaCrisisType) =>
+    $fetch<{ code: string, type: RaCrisisType }>(`${BASE}/hazard-types/${encodeURIComponent(code)}`, { method: 'PUT', body: { type } }),
   setGuides: (version: RaVersionRef, guides: RaFormula['guides']) =>
     $fetch<RaConfigVersion>(at(version, '/guides'), { method: 'PUT', body: { guides } }),
   setMitigationExamples: (version: RaVersionRef, examples: { area: string, example: string }[]) =>
@@ -162,7 +177,8 @@ export const raConfigApi = {
   publish: (version: RaVersionRef) => $fetch<RaConfigVersion>(at(version, '/publish'), { method: 'POST' }),
   setWindows: (version: RaVersionRef, body: { windows: ConfigWindow[], availability: Record<string, WindowAvailability> }) =>
     $fetch<RaConfigVersion>(at(version, '/windows'), { method: 'PUT', body }),
-  divisions: (version: RaVersionRef) => $fetch<{ items: RaDivision[] }>(at(version, '/divisions')),
+  /** `directorates`: what a division picks from (the user directory's; an older API leaves it out). */
+  divisions: (version: RaVersionRef) => $fetch<{ items: RaDivision[], directorates?: string[] }>(at(version, '/divisions')),
   createDivision: (version: RaVersionRef, body: RaDivisionInput) =>
     $fetch<RaDivision>(at(version, '/divisions'), { method: 'POST', body }),
   updateDivision: (version: RaVersionRef, id: number, body: Partial<RaDivisionInput> & { is_active?: boolean }) =>
@@ -310,69 +326,6 @@ export interface RaDibiInput {
   every_days: number
   years: number
   hazards: Record<string, string | null>
-}
-
-/** An area of the stored DIBI records: a regency and province as stored from BNPB. */
-export interface RaDibiArea {
-  /** The area in `dibi/records/area`. */
-  area_key: string
-  area: string
-  /** Its records that match the search and filters. */
-  times: number
-  /** The buildings and branches in service there. */
-  affected_buildings: number
-}
-
-export type RaDibiSort = 'area' | 'times' | 'affected_buildings'
-
-/** The area table's search, filters (stored values) and order. */
-export interface RaDibiRecordFilters {
-  q?: string
-  event_type?: RaCrisisType
-  hazard_type?: string
-  hazard?: string
-  /** "2025", or "2020-2025". */
-  year?: string
-  /** Only areas with, or without, affected buildings. */
-  affected?: 'with' | 'without'
-  sort?: RaDibiSort
-  order?: 'asc' | 'desc'
-}
-
-export interface RaDibiAreaPage {
-  items: RaDibiArea[]
-  total_areas: number
-  /** The sum of `times` over every matching area. */
-  total_events: number
-  page: number
-  page_size: number
-  pages: number
-}
-
-/** One area opened: what happened there, grouped, and its buildings. */
-export interface RaDibiAreaDetail {
-  area_key: string
-  area: string
-  times: number
-  records: {
-    /** The Disaster or incident setting of the hazard the category is mapped to, '' when mapped to none. */
-    event_type: RaCrisisType | ''
-    /** DIBI's "Jenis Bencana". */
-    hazard_type: string
-    /** DIBI's "Nama Kejadian". */
-    hazard: string
-    year: number
-    times: number
-  }[]
-  buildings: { id: number, code: string | null, name: string, kind: RaKind }[]
-}
-
-/** What the table's filters offer. */
-export interface RaDibiRecordOptions {
-  event_types: RaCrisisType[]
-  hazard_types: string[]
-  hazards: string[]
-  years: number[]
 }
 
 /** The message of a refused download, whose answer arrives as a file's bytes. */
@@ -712,17 +665,6 @@ export const raLiveSourcesApi = {
   dibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi`),
   saveDibi: (body: RaDibiInput) => $fetch<RaDibiStatus>(`${BASE}/dibi`, { method: 'PUT', body }),
   readDibi: () => $fetch<RaDibiStatus>(`${BASE}/dibi/read`, { method: 'POST' }),
-  dibiRecords: (query: RaDibiRecordFilters & { page: number, page_size: number }) =>
-    $fetch<RaDibiAreaPage>(`${BASE}/dibi/records`, { query }),
-  dibiArea: (areaKey: string, filters: RaDibiRecordFilters) =>
-    $fetch<RaDibiAreaDetail>(`${BASE}/dibi/records/area`, { query: { area_key: areaKey, ...filters } }),
-  dibiRecordFilters: () => $fetch<RaDibiRecordOptions>(`${BASE}/dibi/records/filters`),
-  /** Every area the search and filters match, and its records, as Excel; throws when the
-   *  server refuses. */
-  downloadDibiRecords: (filters: RaDibiRecordFilters) => {
-    const query = new URLSearchParams(Object.entries(filters).filter((entry): entry is [string, string] => !!entry[1]))
-    return downloadNamed(`${BASE}/dibi/records/export?${query}`, 'dibi-records.xlsx')
-  },
   /** A DIBI download (Excel or CSV), kept by record id. */
   importDibi: (file: File) => {
     const body = new FormData()

@@ -23,8 +23,16 @@ const props = defineProps<{
   dirty: boolean
   busy: boolean
   error: string | null
+  /** Ask before adding or removing a window (RA configuration). Save and reset are confirmed
+   *  by the parent, which owns them. */
+  confirmChanges?: boolean
 }>()
 const emit = defineEmits<{ save: [], reset: [] }>()
+const confirm = useConfirm()
+
+async function allowed(title: string, description: string, confirmLabel: string, destructive = false) {
+  return !props.confirmChanges || await confirm({ title, description, confirmLabel, destructive })
+}
 
 const reasonItems = computed(() => props.reasons.map((item) => ({ label: item.label, value: item.code })))
 const reasonLabel = (code: string) => props.reasons.find((item) => item.code === code)?.label ?? code
@@ -118,7 +126,8 @@ function yearItems(window: ConfigWindow) {
   return [...years].sort().map((value) => ({ label: window.repeat_yearly ? `From ${value}` : String(value), value }))
 }
 
-function add() {
+async function add() {
+  if (!await allowed('Add an assessment window?', 'A window for next quarter is added to the draft. Adjust it, then save the windows.', 'Add window')) return
   // A new window starts as next quarter.
   const now = quarterAround(todayIso())
   const next = now.quarter === 4 ? { year: now.year + 1, quarter: 1 } : { year: now.year, quarter: now.quarter + 1 }
@@ -202,6 +211,11 @@ function dayMonth(value: string) {
   return (formatDate(value) ?? '').replace(/\s\d{4}$/, '')
 }
 
+async function remove(index: number) {
+  const name = windows.value[index]?.name || 'this window'
+  if (await allowed(`Remove ${name}?`, 'It is left out of the draft when you save the windows.', 'Remove window', true)) windows.value.splice(index, 1)
+}
+
 function addDays(value: string, days: number) {
   return parseDate(value).add({ days }).toString()
 }
@@ -280,7 +294,7 @@ function addDays(value: string, days: number) {
             variant="ghost"
             icon="i-lucide-trash-2"
             label="Remove"
-            @click="windows.splice(index, 1)"
+            @click="remove(index)"
           />
         </div>
         <div class="grid gap-4 md:grid-cols-2">

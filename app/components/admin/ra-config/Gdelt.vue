@@ -23,6 +23,8 @@ const form = reactive({ enabled: true, incident_radius_km: 2, every_days: 1 })
 const themes = ref<Record<string, string>>({})
 const keywords = ref<Record<string, string>>({})
 const joined = (lists: Record<string, string[]>) => Object.fromEntries(Object.entries(lists).map(([code, words]) => [code, words.join(', ')]))
+const confirm = useConfirm()
+
 function fill(source: { themes: Record<string, string[]>, keywords: Record<string, string[]> }) {
   themes.value = joined(source.themes)
   keywords.value = joined(source.keywords)
@@ -33,8 +35,14 @@ watch(data, (value) => {
   fill(value)
 }, { immediate: true })
 
-function useDefaults() {
-  if (data.value) fill({ themes: data.value.default_themes, keywords: data.value.default_keywords })
+async function useDefaults() {
+  if (!data.value) return
+  const ok = await confirm({
+    title: 'Use the default themes and words?',
+    description: 'They replace what is typed here; save the settings to keep them.',
+    confirmLabel: 'Use defaults',
+  })
+  if (ok && data.value) fill({ themes: data.value.default_themes, keywords: data.value.default_keywords })
 }
 const split = (text: string | undefined) => (text ?? '').split(',').map((word) => word.trim()).filter(Boolean)
 function lists(typed: Record<string, string>) {
@@ -46,6 +54,12 @@ const reading = ref(false)
 const errors = ref<Record<string, string>>({})
 
 async function save() {
+  const ok = await confirm({
+    title: 'Save GDELT news settings?',
+    description: 'The new settings apply right away, for every version.',
+    confirmLabel: 'Save settings',
+  })
+  if (!ok) return
   errors.value = {}
   busy.value = true
   try {
@@ -61,6 +75,12 @@ async function save() {
 }
 
 async function readAgain() {
+  const ok = await confirm({
+    title: 'Read GDELT now?',
+    description: 'At the next scheduled run GDELT is read again, instead of waiting for its usual time.',
+    confirmLabel: 'Read now',
+  })
+  if (!ok) return
   reading.value = true
   try {
     data.value = await raLiveSourcesApi.readGdelt()

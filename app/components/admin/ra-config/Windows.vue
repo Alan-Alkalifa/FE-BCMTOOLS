@@ -27,6 +27,26 @@ const part = useRaConfigPart(
   'Assessment windows saved',
 )
 const { draft, error, busy, dirty, submit, reset } = part
+const confirm = useConfirm()
+
+async function save() {
+  const ok = await confirm({
+    title: 'Save assessment windows?',
+    description: 'The draft keeps the new windows; they apply once the draft is published.',
+    confirmLabel: 'Save windows',
+  })
+  if (ok) await submit()
+}
+
+async function undo() {
+  const ok = await confirm({
+    title: 'Undo changes?',
+    description: 'Your changes since the last save are lost.',
+    confirmLabel: 'Undo changes',
+    destructive: true,
+  })
+  if (ok) reset()
+}
 
 const location = computed(() => RA_MODULES[props.version.kind].location)
 const AVAILABILITY = [
@@ -53,8 +73,9 @@ function setAvailability(code: string, value: unknown) {
     :dirty="dirty"
     :busy="busy"
     :error="error"
-    @save="submit"
-    @reset="reset"
+    confirm-changes
+    @save="save"
+    @reset="undo"
   >
     <template #intro>
       A reason marked <b>Windows only</b> can be started only inside its windows, or under a window exception from BCM Admin. Other reasons stay open all year. Windows of the same reason can't overlap. They take effect when this version is published.

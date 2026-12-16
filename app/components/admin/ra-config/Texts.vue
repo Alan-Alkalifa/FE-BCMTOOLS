@@ -2,49 +2,80 @@
 import type { RaConfigTextField, RaConfigVersion } from '~/composables/useRaConfigAdmin'
 
 /**
- * The texts of this version, all in English: the building type description on Building Data
- * Entry, the introduction above the hazards, the sign-off statement, the Risk Summary note
- * (the CIM follow-up) and the building approver card. An empty text uses the default.
+ * The texts of this version, all in English, as one table: where each appears, its title and
+ * its text. Each box holds the text used today (the saved one, or the default when none is
+ * saved), to edit as it is. A box cleared, or left as the default, uses the default. One Save.
  */
 const props = defineProps<{ version: RaConfigVersion }>()
 const emit = defineEmits<{ saved: [version: RaConfigVersion] }>()
+const confirm = useConfirm()
 
-const FIELDS: { key: RaConfigTextField, label: string, help: string, rows: number }[] = [
-  { key: 'type_description', label: 'Building type description', help: 'The hint under the type on Building Data Entry.', rows: 2 },
-  { key: 'hazard_intro', label: 'Hazards introduction', help: 'Shown at the top of the Hazards tab.', rows: 3 },
-  { key: 'signoff_statement_en', label: 'Sign-off statement', help: 'What every signer agrees to, on the Sign-off tab and the report.', rows: 6 },
-  { key: 'risk_summary_note_en', label: 'Risk Summary note', help: 'The CIM follow-up at the top of the Risk Summary tab and in the report.', rows: 6 },
-  { key: 'building_pending_note_en', label: 'Building approver card', help: 'On the Sign-off tab of an RA whose building waits for approval: the building approver must sign it first.', rows: 3 },
+type TextRow = { key: RaConfigTextField, where: string, title: string, rows: number }
+const FIELDS: TextRow[] = [
+  { key: 'type_description', where: 'Manage › New assessment › Building details', title: 'Building type description', rows: 2 },
+  { key: 'hazard_intro', where: 'Assessment › Hazards tab, at the top', title: 'Hazards introduction', rows: 3 },
+  { key: 'risk_summary_note_en', where: 'Assessment › Risk summary tab, at the top, and the report', title: 'Risk summary note', rows: 5 },
+  { key: 'signoff_statement_en', where: 'Assessment › Sign-off tab, and the report', title: 'Sign-off statement', rows: 5 },
+  { key: 'building_pending_note_en', where: 'Assessment › Sign-off tab, when the building waits for approval', title: 'Building approver card', rows: 3 },
+  { key: 'mitigation_note_en', where: 'Assessment › Hazards tab, under Existing mitigation measures', title: 'Existing mitigation note', rows: 2 },
 ]
+
+/** Every text of the version: the known ones in order, then any other the version stores. */
+function keysOf(version: RaConfigVersion): RaConfigTextField[] {
+  const known = FIELDS.map((field) => field.key)
+  return [...known, ...(Object.keys(version.stored_texts) as RaConfigTextField[]).filter((key) => !known.includes(key))]
+}
+
+/** A title from a text's name, for a text added after this screen was written. */
+function titleOf(key: string) {
+  const words = key.replace(/_en$/, '').replaceAll('_', ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+const rows = computed<TextRow[]>(() => keysOf(props.version).map((key) =>
+  FIELDS.find((field) => field.key === key) ?? { key, where: 'Assessment', title: titleOf(key), rows: 3 }))
 
 const part = useRaConfigPart(
   computed(() => props.version),
-  (value) => Object.fromEntries(FIELDS.map(({ key }) => [key, value.stored_texts[key] ?? ''])) as Record<RaConfigTextField, string>,
-  (code, value) => raConfigApi.setTexts(code, Object.fromEntries(Object.entries(value).map(([key, text]) => [key, text.trim() || null]))),
+  (value) => Object.fromEntries(keysOf(value).map((key) => [key, value.stored_texts[key] || value.default_texts[key] || ''])) as Record<RaConfigTextField, string>,
+  // The default as it is (or nothing) is not stored: the version keeps using the default.
+  (code, value) => raConfigApi.setTexts(code, Object.fromEntries(Object.entries(value).map(([key, text]) => {
+    const kept = text.trim()
+    return [key, kept && kept !== (props.version.default_texts[key as RaConfigTextField] ?? '').trim() ? kept : null]
+  }))),
   (saved) => emit('saved', saved),
   'Statements and notes saved',
 )
 const { draft, error, busy, dirty, submit, reset } = part
 const editable = computed(() => props.version.can.edit)
 
-function placeholder(key: RaConfigTextField) {
-  const value = props.version.default_texts[key]
-  return value ? `Default: ${value}` : ''
+async function save() {
+  const ok = await confirm({
+    title: 'Save statements?',
+    description: 'The draft keeps the new texts; an empty text uses the default.',
+    confirmLabel: 'Save statements',
+  })
+  if (ok) await submit()
+}
+
+async function undo() {
+  const ok = await confirm({
+    title: 'Undo changes?',
+    description: 'Your changes since the last save are lost.',
+    confirmLabel: 'Undo changes',
+    destructive: true,
+  })
+  if (ok) reset()
 }
 </script>
 
 <template>
-  <UCard>
+  <UCard :ui="{ body: 'p-0 sm:p-0' }">
     <template #header>
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 class="font-semibold text-highlighted">
-            Statements and notes
-          </h2>
-          <p class="mt-1 max-w-3xl text-sm text-muted">
-            Leave a text empty to use the default, shown in the empty box.
-          </p>
-        </div>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="font-semibold text-highlighted">
+          Statements and notes
+        </h2>
         <div
           v-if="editable"
           class="flex gap-2"
@@ -54,50 +85,74 @@ function placeholder(key: RaConfigTextField) {
             color="neutral"
             variant="outline"
             label="Undo changes"
-            @click="reset"
+            @click="undo"
           />
           <UButton
             icon="i-lucide-save"
-            label="Save texts"
+            label="Save statements"
             :disabled="!dirty"
             :loading="busy"
-            @click="submit"
+            @click="save"
           />
         </div>
       </div>
     </template>
-    <div class="space-y-4">
-      <UAlert
-        v-if="error"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-circle-alert"
-        title="Couldn't save the texts"
-        :ui="{ description: 'whitespace-pre-line' }"
-        :description="error"
-      />
-      <fieldset
-        :disabled="!editable"
-        class="grid gap-4 lg:grid-cols-2"
-      >
-        <UFormField
-          v-for="field in FIELDS"
-          :key="field.key"
-          :label="field.label"
-          :name="field.key"
-          :help="field.help"
-          :class="{ 'lg:col-span-2': ['type_description', 'hazard_intro'].includes(field.key) }"
-        >
-          <UTextarea
-            v-model="draft[field.key]"
-            lang="en"
-            :rows="field.rows"
-            :placeholder="placeholder(field.key)"
-            autoresize
-            class="w-full"
-          />
-        </UFormField>
-      </fieldset>
+    <UAlert
+      v-if="error"
+      class="m-4"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      title="Couldn't save the statements"
+      :ui="{ description: 'whitespace-pre-line' }"
+      :description="error"
+    />
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <caption class="sr-only">
+          Statements and notes
+        </caption>
+        <thead class="bg-muted text-left text-xs text-muted uppercase">
+          <tr>
+            <th class="w-64 px-3 py-2 ps-4">
+              Where it appears
+            </th>
+            <th class="w-48 px-3 py-2">
+              Title
+            </th>
+            <th class="px-3 py-2 pe-4">
+              Text
+            </th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-default">
+          <tr
+            v-for="row in rows"
+            :key="row.key"
+          >
+            <td class="px-3 py-2 ps-4 align-top text-muted">
+              {{ row.where }}
+            </td>
+            <th
+              scope="row"
+              class="px-3 py-2 text-left align-top font-medium text-highlighted"
+            >
+              {{ row.title }}
+            </th>
+            <td class="px-3 py-2 pe-4 align-top">
+              <UTextarea
+                v-model="draft[row.key]"
+                lang="en"
+                :rows="row.rows"
+                :disabled="!editable"
+                autoresize
+                class="w-full min-w-72"
+                :aria-label="row.title"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </UCard>
 </template>

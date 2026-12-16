@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { BiancaBoardResult, BiancaBoardRow } from '~/composables/useBiancaApproval'
+import type { BiancaBoardActionResult, BiancaBoardRow } from '~/composables/useBiancaApproval'
 
 /** BCM board: approve the current step of a BIA on behalf of its approver, with reason and evidence. */
 const props = defineProps<{ row: BiancaBoardRow }>()
-const emit = defineEmits<{ close: [result?: BiancaBoardResult] }>()
+const emit = defineEmits<{ close: [result?: BiancaBoardActionResult] }>()
 
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.msg,.eml,application/pdf,image/png,image/jpeg'
 const MAX_BYTES = 10 * 1024 * 1024
@@ -32,10 +32,14 @@ async function save() {
   if (Object.values(errors.value).some(Boolean)) return
   busy.value = true
   try {
-    const result = await biancaBoardApi.approveOnBehalf(props.row.id, reason.value.trim(), file.value!)
+    const result = await biancaBoardApi.approveOnBehalf(props.row.id, reason.value.trim(), file.value!, props.row.kind)
     toast.add({
       title: `Approved on behalf of ${props.row.approver ?? 'the approver'}`,
-      description: result.status === 'final' ? 'That was the last step: the BIA is final.' : 'The next approver has been emailed.',
+      description: result.status === 'active'
+        ? 'That was the last step: the Shared BIA is active.'
+        : result.status === 'final'
+          ? 'That was the last step: the BIA is final.'
+          : 'The next approver has been emailed.',
       color: 'success',
       icon: 'i-lucide-circle-check',
     })

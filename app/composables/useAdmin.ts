@@ -268,6 +268,14 @@ export interface HrImportResult {
   }[]
 }
 
+/** Administration > Users > Location: a building or branch in service. */
+export interface AdminUserBuilding {
+  id: number
+  code: string | null
+  name: string
+  kind: 'head_office' | 'branch'
+}
+
 export interface UserOrgValues {
   directorates: string[]
   sub_directorates: string[]
@@ -281,6 +289,8 @@ export function useUserOrgValues() {
 }
 
 export const adminApi = {
+  userBuildings: (q: string) =>
+    $fetch<{ items: AdminUserBuilding[] }>(`${BASE}/users/buildings`, { query: q ? { q } : {} }),
   importUsers: (file: File, dryRun: boolean) => {
     const body = new FormData()
     body.append('file', file)

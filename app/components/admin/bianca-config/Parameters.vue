@@ -72,6 +72,45 @@ async function removeStep(step: BiancaStep) {
   if (!confirmed || props.disabled || model.value.signoff_steps.length <= 2 || index <= 0) return
   model.value.signoff_steps.splice(index, 1)
   model.value.signoff_steps.at(-1)!.required = true
+  const cfg = model.value.shared_bia_approval
+  if (cfg) {
+    cfg.origin_steps = cfg.origin_steps.filter((code) => code !== step.code)
+    cfg.target_steps = cfg.target_steps.filter((code) => code !== step.code)
+  }
+}
+
+function defaultSharedApproval() {
+  return {
+    require_approval: true,
+    origin_steps: [] as string[],
+    target_steps: model.value.signoff_steps
+      .map((s) => s.code)
+      .filter((code) => code === 'group_head' || code === 'bcm_head'),
+  }
+}
+
+function ensureSharedApproval() {
+  if (!model.value.shared_bia_approval) {
+    model.value.shared_bia_approval = defaultSharedApproval()
+  }
+  return model.value.shared_bia_approval
+}
+
+const sharedApproval = computed(() => model.value.shared_bia_approval ?? defaultSharedApproval())
+
+function setSharedRequireApproval(value: boolean) {
+  if (props.disabled) return
+  ensureSharedApproval().require_approval = value
+}
+
+function toggleSharedStep(side: 'origin_steps' | 'target_steps', code: string, enabled: boolean) {
+  if (props.disabled) return
+  const cfg = ensureSharedApproval()
+  const list = [...cfg[side]]
+  const idx = list.indexOf(code)
+  if (enabled && idx < 0) list.push(code)
+  else if (!enabled && idx >= 0) list.splice(idx, 1)
+  cfg[side] = model.value.signoff_steps.map((s) => s.code).filter((c) => list.includes(c))
 }
 const signerModes = {
   creator: { label: 'Assessment creator', value: 'creator', description: 'The coordinator signs by submitting the BIA.' },
@@ -538,6 +577,94 @@ function selectedSigner(id: number | null) {
             <span class="rounded-md bg-muted px-2.5 py-1.5 wrap-anywhere">{{ step.title || step.code }}</span>
           </li>
         </ol>
+      </UCard>
+
+      <UCard>
+        <template #header>
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="font-semibold text-highlighted">
+                Cancelled &amp; Shared BIA approval
+              </h2>
+              <p class="mt-0.5 text-sm text-muted">
+                Choose whether assigning a cancelled Group's BIA to another Final BIA (Shared BIA) requires approval, and select which roles from the origin or target Approval Template must approve.
+              </p>
+            </div>
+            <USwitch
+              :model-value="sharedApproval.require_approval"
+              :disabled="disabled"
+              aria-label="Require approval when assigning a Shared BIA"
+              label="Require approval"
+              @update:model-value="setSharedRequireApproval(Boolean($event))"
+            />
+          </div>
+        </template>
+
+        <div
+          v-if="!sharedApproval.require_approval"
+          class="text-sm text-muted"
+        >
+          Approval is turned off: assigning a Shared BIA in Monitoring becomes active immediately once saved by BCM Admin.
+        </div>
+
+        <div
+          v-else
+          class="space-y-4"
+        >
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="space-y-2 rounded-lg border border-default p-3.5">
+              <p class="text-xs font-semibold uppercase tracking-wide text-muted">
+                From Cancelled BIA (Origin Group)
+              </p>
+              <p class="text-xs text-muted">
+                Signers from the cancelled BIA's Group who approve moving coverage to the Shared BIA.
+              </p>
+              <div class="space-y-1.5 pt-1">
+                <label
+                  v-for="step in model.signoff_steps"
+                  :key="`origin-${step.code}`"
+                  class="flex items-center gap-2 rounded-md border border-default px-2.5 py-1.5 text-xs"
+                >
+                  <UCheckbox
+                    :model-value="sharedApproval.origin_steps.includes(step.code)"
+                    :disabled="disabled"
+                    :aria-label="`Origin: ${step.title || step.code}`"
+                    @update:model-value="toggleSharedStep('origin_steps', step.code, Boolean($event))"
+                  />
+                  <span class="font-medium text-highlighted">{{ step.title || step.code }}</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="space-y-2 rounded-lg border border-default p-3.5">
+              <p class="text-xs font-semibold uppercase tracking-wide text-muted">
+                From Target Shared BIA (Receiving Group)
+              </p>
+              <p class="text-xs text-muted">
+                Signers from the Final Shared BIA who confirm covering the added Group.
+              </p>
+              <div class="space-y-1.5 pt-1">
+                <label
+                  v-for="step in model.signoff_steps"
+                  :key="`target-${step.code}`"
+                  class="flex items-center gap-2 rounded-md border border-default px-2.5 py-1.5 text-xs"
+                >
+                  <UCheckbox
+                    :model-value="sharedApproval.target_steps.includes(step.code)"
+                    :disabled="disabled"
+                    :aria-label="`Target: ${step.title || step.code}`"
+                    @update:model-value="toggleSharedStep('target_steps', step.code, Boolean($event))"
+                  />
+                  <span class="font-medium text-highlighted">{{ step.title || step.code }}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <p class="text-xs text-muted">
+            Sequence: Origin selected steps run first, followed by Target selected steps. Duplicate corporate signers (same role and user on both sides) are automatically deduplicated to a single sign-off.
+          </p>
+        </div>
       </UCard>
     </div>
 

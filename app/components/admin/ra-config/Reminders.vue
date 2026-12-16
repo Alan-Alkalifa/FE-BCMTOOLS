@@ -45,6 +45,8 @@ const example = computed(() => {
   return `Reminders on working days ${repeats.join(', ')}, …; escalation on day ${form.escalate_after_days}.`
 })
 
+const confirm = useConfirm()
+
 async function save() {
   errors.value = {}
   const days = noticeDays.value.split(/[\s,]+/).filter(Boolean).map(Number)
@@ -52,6 +54,12 @@ async function save() {
     errors.value.renewal_notice_days = 'Whole numbers of days from 0 to 365, separated by commas.'
     return
   }
+  const ok = await confirm({
+    title: 'Save reminder rules?',
+    description: 'Reminders and escalations follow the new rules from their next run, for every version.',
+    confirmLabel: 'Save rules',
+  })
+  if (!ok) return
   busy.value = true
   try {
     const saved = await raConfigApi.saveSettings({

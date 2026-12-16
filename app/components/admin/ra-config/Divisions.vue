@@ -5,7 +5,9 @@ import type { RaConfigVersion } from '~/composables/useRaConfigAdmin'
 
 /**
  * The division list of a configuration version: the divisions that work in buildings, each with
- * its MTD and critical rating. A building's divisions are picked from the active version's list,
+ * its directorate (from the user directory's list), MTD and critical rating. A division without a
+ * directorate (from before) needs one when edited, and the version isn't published until each
+ * has one. A building's divisions are picked from the active version's list,
  * so a published change (name, MTD) reaches every building it works in. Edited in the draft;
  * read-only on the active and retired versions. A division in use can only be made inactive.
  */
@@ -34,14 +36,20 @@ const search = ref('')
 watch(() => `${props.version.kind}-${props.version.code}`, () => (formOpen.value = false))
 const rows = computed(() => {
   const term = search.value.trim().toLowerCase()
-  return (data.value?.items ?? []).filter((row) => !term || row.name.toLowerCase().includes(term))
+  return (data.value?.items ?? []).filter((row) => !term
+    || row.name.toLowerCase().includes(term)
+    || (row.directorate ?? '').toLowerCase().includes(term))
 })
 
 const mtdItems = RA_MTD_BANDS.map((value): { label: string, value: string } => ({ label: value, value }))
 const ratingItems = RA_CRITICAL_RATINGS.map((value): { label: string, value: string } => ({ label: value, value }))
+/** The user directory's directorates, and a division's own when it isn't (any longer) in it. */
+const directorateItems = computed(() => [...new Set([...(data.value?.directorates ?? []), form.directorate].filter(Boolean))]
+  .sort((a, b) => a.localeCompare(b)))
 
 const columns: TableColumn<RaDivision>[] = [
   { accessorKey: 'name', header: 'Division' },
+  { accessorKey: 'directorate', header: 'Directorate' },
   { accessorKey: 'critical_rating', header: 'Critical rating' },
   { accessorKey: 'mtd', header: 'MTD' },
   { accessorKey: 'used_by', header: 'Buildings\' units', meta: { class: { th: 'text-right', td: 'text-right tabular-nums' } } },
@@ -54,15 +62,15 @@ const divisionStatus = defineStatusScale({
 })
 
 /** The add / edit form. */
-const form = reactive({ id: null as number | null, name: '', critical_rating: '', mtd: '' })
+const form = reactive({ id: null as number | null, name: '', directorate: '', critical_rating: '', mtd: '' })
 const formOpen = ref(false)
 const formError = ref<string | null>(null)
 const saving = ref(false)
 
 function openForm(row?: RaDivision) {
   Object.assign(form, row
-    ? { id: row.id, name: row.name, critical_rating: row.critical_rating, mtd: row.mtd }
-    : { id: null, name: '', critical_rating: '', mtd: '' })
+    ? { id: row.id, name: row.name, directorate: row.directorate ?? '', critical_rating: row.critical_rating, mtd: row.mtd }
+    : { id: null, name: '', directorate: '', critical_rating: '', mtd: '' })
   formError.value = null
   formOpen.value = true
 }
@@ -73,13 +81,21 @@ watch(() => form.critical_rating, (rating) => {
 
 async function save() {
   formError.value = null
-  if (!form.name.trim() || !form.mtd || !form.critical_rating) {
-    formError.value = 'Enter the name and choose the critical rating and MTD.'
+  if (!form.name.trim() || !form.directorate || !form.mtd || !form.critical_rating) {
+    formError.value = 'Enter the name and choose the directorate, critical rating and MTD.'
     return
   }
+  const ok = await confirm({
+    title: form.id ? 'Save division?' : 'Add division?',
+    description: form.id
+      ? `${form.name.trim()} is saved with its directorate, rating and MTD in this draft.`
+      : `${form.name.trim()} is added to the division list of this draft.`,
+    confirmLabel: form.id ? 'Save division' : 'Add division',
+  })
+  if (!ok) return
   saving.value = true
   try {
-    const body = { name: form.name.trim(), mtd: form.mtd, critical_rating: form.critical_rating }
+    const body = { name: form.name.trim(), directorate: form.directorate, mtd: form.mtd, critical_rating: form.critical_rating }
     if (form.id) await raConfigApi.updateDivision(ref_.value, form.id, body)
     else await raConfigApi.createDivision(ref_.value, body)
     toast.add({ title: form.id ? 'Division saved' : 'Division added', color: 'success', icon: 'i-lucide-circle-check' })
@@ -93,6 +109,15 @@ async function save() {
 }
 
 async function setActive(row: RaDivision, active: boolean) {
+  const ok = await confirm({
+    title: active ? `Make '${row.name}' active?` : `Make '${row.name}' inactive?`,
+    description: active
+      ? 'Buildings can list it again in this draft.'
+      : 'Buildings that list it keep it, but it can no longer be picked in this draft.',
+    confirmLabel: active ? 'Make active' : 'Make inactive',
+    destructive: !active,
+  })
+  if (!ok) return
   try {
     await raConfigApi.updateDivision(ref_.value, row.id, { is_active: active })
     await changed()
@@ -146,8 +171,8 @@ async function remove(row: RaDivision) {
         <UInput
           v-model="search"
           icon="i-lucide-search"
-          placeholder="Search divisions"
-          aria-label="Search divisions"
+          placeholder="Search by division or directorate"
+          aria-label="Search by division or directorate"
           class="w-full sm:w-80"
         />
       </div>
@@ -169,6 +194,9 @@ async function remove(row: RaDivision) {
       >
         <template #name-cell="{ row }">
           <span class="font-medium text-highlighted">{{ row.original.name }}</span>
+        </template>
+        <template #directorate-cell="{ row }">
+          {{ row.original.directorate || '—' }}
         </template>
         <template #is_active-cell="{ row }">
           <StatusBadge
@@ -257,6 +285,18 @@ async function remove(row: RaDivision) {
           <UInput
             v-model="form.name"
             aria-label="Division name"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          label="Directorate"
+          required
+        >
+          <USelectMenu
+            v-model="form.directorate"
+            :items="directorateItems"
+            placeholder="Search a directorate"
+            aria-label="Directorate"
             class="w-full"
           />
         </UFormField>

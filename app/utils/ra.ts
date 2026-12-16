@@ -3,6 +3,7 @@
  * the kind: the HO workbook (RA, office buildings) and the Cabang workbook (RA Branch).
  */
 
+import { parseDate } from '@internationalized/date'
 import type { RaCommentTab, RaCrisis, RaCrisisType, RaMapMarker } from '~/composables/useRa'
 
 export type RaKind = 'head_office' | 'branch'
@@ -54,14 +55,18 @@ export function raStatusKey(item: { status: RaStatus, is_returned?: boolean, rev
   return item.revision_state ?? (item.is_returned ? 'in_revision' : 'draft')
 }
 
-/** As SCCA's New application: a New building's assessment date can be earlier than today (back
- *  date), but not in an earlier year (no back year). The API says the same. */
-export function raNewBuildingDateProblem(reason: string | null | undefined, date: string | null | undefined, todayIso = raTodayIso()) {
-  if (reason !== 'new_building' || !date) return null
+/** BCM's rule (Dec 2026), RA and RA Branch, every reason: the assessment date is from
+ *  1 January of this year (WIB) to today. The API says the same, and refuses to submit a draft
+ *  kept with a date outside it. */
+export function raAssessmentDateProblem(date: string | null | undefined, todayIso = raTodayIso()) {
+  if (!date) return null
   const year = todayIso.slice(0, 4)
-  return date.slice(0, 4) < year
-    ? `A new building's assessment date can be earlier this year, but not before 1 Jan ${year}.`
-    : null
+  return date > todayIso || date.slice(0, 4) < year ? `Pick a date from 1 January ${year} to today.` : null
+}
+
+/** The first and last day the assessment date picker offers: 1 January of this year to today. */
+export function raAssessmentDateRange(todayIso = raTodayIso()) {
+  return { min: parseDate(`${todayIso.slice(0, 4)}-01-01`), max: parseDate(todayIso) }
 }
 
 export const RA_PHONE_EXAMPLE = '0813 1226 2739'
@@ -363,10 +368,14 @@ export function raHazardIssues(
 }
 
 /** HO: unless the gross risk is 1 × 1 or not applicable. Branch: every applicable hazard. */
+/** BCM's rule (Dec 2026), RA and RA Branch: a risk with a probability or an impact of 1 needs no
+ *  existing mitigation measures, so they are required only when both are 2 or more. The risk is
+ *  the gross one; a branch rates only one (its residual). Not applicable: never. As the API. */
 export function raMitigationRequired(result: RaHazardResult, kind: RaKind = 'head_office') {
-  if (kind === 'branch') return Boolean(result.residual_level)
-  const oneByOne = result.gross_probability === 1 && result.gross_impact === 1
-  return Boolean(result.gross_level) && !oneByOne
+  const [level, probability, impact] = kind === 'branch'
+    ? [result.residual_level, result.residual_probability, result.residual_impact]
+    : [result.gross_level, result.gross_probability, result.gross_impact]
+  return Boolean(level) && (probability ?? 0) >= 2 && (impact ?? 0) >= 2
 }
 
 export function raHazardWarnings(result: RaHazardResult, kind: RaKind = 'head_office'): RaIssue[] {

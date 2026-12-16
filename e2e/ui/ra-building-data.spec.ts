@@ -597,6 +597,45 @@ test('an edited suggestion is an unsaved change, and Nearby places adds others o
   await expect(page.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeVisible()
 })
 
+test('a contact whose name or address is changed is no longer linked to its nearby place', async ({ page }) => {
+  const { log } = await mocks(page)
+  await building(page, { ...PIN, contacts: [WARDEN] })
+  await page.goto('/admin/buildings/1?tab=contacts')
+  const hospital = page.getByRole('textbox', { name: 'Hospital 1' })
+  await expect(hospital).toHaveValue('RS Pondok Indah', { timeout: 60_000 })
+  await expect(page.getByText('From the nearby places, check before saving')).toHaveCount(3)
+
+  // Only the case and the spaces differ: still the place's own name.
+  await hospital.fill('  rs   pondok INDAH ')
+  await expect(page.getByText('From the nearby places, check before saving')).toHaveCount(3)
+  // Another name: the user's own contact, with no badge, distance or update.
+  await hospital.fill('RS Pondok Indah Wing B')
+  await expect(page.getByText('From the nearby places, check before saving')).toHaveCount(2)
+  await expect(page.getByText('Typed in by you. Not linked to a nearby place.')).toHaveCount(1)
+  // Changing it back doesn't link it again: the place is added again from Nearby places.
+  await hospital.fill('RS Pondok Indah')
+  await expect(page.getByText('Typed in by you. Not linked to a nearby place.')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Nearby places: Hospitals' }).click()
+  const list = page.getByRole('dialog', { name: 'Nearby: Hospitals' })
+  await expect(list.getByRole('listitem', { name: 'RS Pondok Indah' }).getByText('Already added')).toHaveCount(0)
+  await expect(list.getByRole('button', { name: 'Use RS Pondok Indah' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // A changed address unlinks too; a phone number added keeps the link (the police station).
+  await page.getByRole('textbox', { name: 'Address' }).nth(2).fill('Jl. Lain No. 1')
+  await expect(page.getByText('Typed in by you. Not linked to a nearby place.')).toHaveCount(2)
+  await page.getByRole('textbox', { name: 'Phone' }).nth(2).fill('(021) 555 0110')
+  await page.getByRole('button', { name: 'Save contacts' }).click()
+  await expect(page.getByText('Contacts saved').first()).toBeVisible()
+  const contacts = log.lists.contacts![0]!.contacts as Record<string, unknown>[]
+  expect(contacts.map((row) => [row.kind, row.osm_ref])).toEqual([
+    ['floor_warden', undefined],
+    ['hospital', undefined],
+    ['police', 'osm:way/3'],
+    ['fire_brigade', undefined],
+  ])
+})
+
 test('the Overpass fallback is credited to OpenStreetMap alone', async ({ page }) => {
   await mocks(page, { source: 'overpass' })
   await building(page, { ...PIN, contacts: [] })
@@ -785,14 +824,14 @@ test('the evacuees a building can receive sit next to its capacity and never exc
   await page.goto(NEW_BUILDING)
   const capacity = page.getByRole('spinbutton', { name: 'On-site capacity' })
   const evacuees = page.getByRole('spinbutton', { name: 'Evacuees it can receive' })
-  // Empty by default (not set), on the same row as the capacity, as a number input.
-  await expect(evacuees).toHaveValue('', { timeout: 60_000 })
+  // 0 by default (receives nobody), on the same row as the capacity, as a number input.
+  await expect(evacuees).toHaveValue('0', { timeout: 60_000 })
   const [capacityBox, evacueesBox] = [await capacity.boundingBox(), await evacuees.boundingBox()]
   expect(Math.abs((capacityBox?.y ?? 0) - (evacueesBox?.y ?? 1))).toBeLessThan(2)
   await fillNewBuilding(page)
   await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(1)
-  expect(log.created[0]).toMatchObject({ evacuee_allowance: null })
+  expect(log.created[0]).toMatchObject({ evacuee_allowance: 0 })
 
   // Above the capacity: refused on the field, nothing sent.
   await page.goto(NEW_BUILDING)
@@ -807,6 +846,16 @@ test('the evacuees a building can receive sit next to its capacity and never exc
   await page.getByRole('button', { name: 'Add head office' }).click()
   await expect.poll(() => log.created.length).toBe(2)
   expect(log.created[1]).toMatchObject({ onsite_capacity: 100, evacuee_allowance: 80 })
+
+  // Cleared, it can't stay empty: it saves as 0.
+  await page.goto(NEW_BUILDING)
+  await evacuees.fill('', { timeout: 60_000 })
+  await evacuees.blur()
+  await expect(evacuees).toHaveValue('0')
+  await fillNewBuilding(page)
+  await page.getByRole('button', { name: 'Add head office' }).click()
+  await expect.poll(() => log.created.length).toBe(3)
+  expect(log.created[2]).toMatchObject({ evacuee_allowance: 0 })
 })
 
 test('a saved building shows the evacuees it can receive and saves a change', async ({ page }) => {
