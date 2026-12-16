@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BiancaBcpNoticeDialog from '~/components/bianca/BiancaBcpNoticeDialog.vue'
 import BiancaReviewDialog from '~/components/bianca/BiancaReviewDialog.vue'
 import type {
   BiancaComment,
@@ -1111,6 +1112,7 @@ const raMissing = computed(() => {
 })
 // --- "Is this correct?" before going on -----------------------------------------------------
 const reviewDialog = useOverlay().create(BiancaReviewDialog)
+const bcpNotice = useOverlay().create(BiancaBcpNoticeDialog)
 /** The building picked on each side, by name (the form keeps only its id). */
 const placeLabel = reactive<{ main: string | null, alt: string | null }>({ main: null, alt: null })
 const answer = (value: boolean | null | undefined) => (value == null ? null : value ? 'Yes' : 'No')
@@ -1328,6 +1330,8 @@ async function submit() {
     toast.add({ title: `${sent.ref_no} submitted for approval`, color: 'success', icon: 'i-lucide-circle-check' })
     // Pages that read this BIA (the report, its tab here) now show it locked for approval.
     refreshNuxtData(`bianca-assessment-${result.id}`)
+    // Business critical functions: a BCP follows once the BIA is final (MoM 14 Dec).
+    if (sent.bcp_required) await bcpNotice.open({ refNo: sent.ref_no, required: sent.bcp_required }).result
     await navigateTo('/bianca/manage')
   } catch (error) {
     failure.value = formError(error)
