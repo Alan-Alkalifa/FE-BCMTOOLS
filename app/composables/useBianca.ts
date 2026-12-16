@@ -398,6 +398,14 @@ export interface BiancaOrg {
 /** One BIA a Group a period: the BIA the Group already has this period (GET /api/bianca/org-period). */
 /** One BIA a Group a period: the run of the assessment window a BIA started today would be in,
  *  or the calendar year; null while its window is closed (period.py). */
+/** A submitted BIA's functions in BCP › Manage's required categories (Business Critical by
+ *  default): the Group must fill in a BCP once the BIA is final (MoM 14 Dec). */
+export interface BiancaBcpRequired {
+  categories: string[]
+  functions: number
+  names: string[]
+}
+
 export interface BiancaOrgPeriod {
   period: string | null
   period_detail: { key: string, label: string, starts_on: string, ends_on: string, window: string | null } | null
@@ -581,7 +589,7 @@ export const biancaApi = {
   create: (body: BiancaInput) => $fetch<BiancaAssessment>(BASE, { method: 'POST', body }),
   update: (id: number, body: BiancaInput) => $fetch<BiancaAssessment>(`${BASE}/${id}`, { method: 'PUT', body }),
   remove: (id: number) => $fetch(`${BASE}/${id}`, { method: 'DELETE' }),
-  submit: (id: number) => $fetch<BiancaAssessment>(`${BASE}/${id}/submit`, { method: 'POST' }),
+  submit: (id: number) => $fetch<BiancaAssessment & { bcp_required?: BiancaBcpRequired | null }>(`${BASE}/${id}/submit`, { method: 'POST' }),
   uploadOrgStructure: (id: number, file: File) => $fetch<BiancaAssessment>(`${BASE}/${id}/org-structure`, { method: 'POST', body: upload(file) }),
   removeOrgStructure: (id: number) => $fetch<BiancaAssessment>(`${BASE}/${id}/org-structure`, { method: 'DELETE' }),
   importPreview: (file: File) => $fetch<BiancaImportResult>('/api/bianca/imports/preview', { method: 'POST', body: upload(file) }),
