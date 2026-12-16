@@ -325,7 +325,7 @@ async function setupBiancaMocks(page: Page, initial = makeAssessment()) {
     }
     if (path === '/api/bianca/assessments/1/submit' && method === 'POST') {
       current = { ...current, status: 'in_approval', pending_role: 'group_head', can_edit: false, can_decide: true, submitted_at: '2026-11-25T10:05:00Z' }
-      return route.fulfill({ json: current })
+      return route.fulfill({ json: { ...current, bcp_required: { categories: ['Business Critical'], functions: 1, names: ['Payment Processing'] } } })
     }
     if (path === '/api/bianca/assessments/1/reject' && method === 'POST') {
       const body = route.request().postDataJSON()
@@ -945,6 +945,28 @@ test('Manage -> Edit/Submit -> Report PDF & Excel buttons work without regressio
   await pdfReq
 
   expect(pageErrors).toEqual([])
+})
+
+test('submitting a BIA with a business critical function says a BCP follows once it is final', async ({ page }) => {
+  await signIn(page, { permissions: BIANCA_PERMISSIONS })
+  await setupBiancaMocks(page, makeAssessment({ status: 'draft' }))
+  await page.goto('/bianca/manage/1?tab=approval')
+  const submitButton = page.getByRole('button', { name: 'Submit for approval' })
+  await expect(submitButton).toBeEnabled({ timeout: 60_000 })
+  await submitButton.click()
+  const submitted = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/api/bianca/assessments/1/submit'))
+  await page.getByRole('dialog').getByRole('button', { name: 'Submit for approval' }).click()
+  await submitted
+
+  // MoM 14 Dec: thanks, and the BCP follows the final BIA.
+  const notice = page.getByRole('dialog', { name: 'Thank you for completing this period\'s BIA' })
+  await expect(notice).toBeVisible()
+  await expect(notice.getByText('1 business function is Business Critical')).toBeVisible()
+  await expect(notice.getByText(/must fill in a BCP once this BIA is fully approved \(final\)/)).toBeVisible()
+  await expect(notice.getByText('Payment Processing')).toBeVisible()
+  if (process.env.SHOT) await page.screenshot({ path: 'test-results/bianca-bcp-notice.png' })
+  await notice.getByRole('button', { name: 'OK, understood' }).click()
+  await expect(page).toHaveURL(/\/bianca\/manage$/)
 })
 
 test('an organization change shows the BIA as Invalid in Manage, read-only, with its reason', async ({ page }) => {
