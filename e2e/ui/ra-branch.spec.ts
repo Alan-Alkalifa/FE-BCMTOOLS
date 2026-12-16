@@ -126,7 +126,7 @@ test('RA Branch has its own Monitoring, Manage and Approval', async ({ page }) =
   for (const heading of ['Draft', 'In approval', 'Final', 'In renewal']) {
     await expect(page.getByRole('region', { name: heading, exact: true })).toBeVisible()
   }
-  await expect(page.getByRole('region', { name: 'Final', exact: true }).getByLabel('Branches assessed: 1')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Final', exact: true }).getByLabel('Branches assessed: 2')).toBeVisible()
   await expect(page.getByRole('region', { name: 'In approval', exact: true }).getByLabel('Escalated: 0')).toBeVisible()
   await expect(page.getByRole('region', { name: 'In renewal', exact: true }).getByRole('link')).toHaveText([/^Overdue/, /^Due in 30 days/, /^Due in 60 days/, /^Due in 90 days/])
   // The List names the branch's LICOM as NRSOH, after Assessor.

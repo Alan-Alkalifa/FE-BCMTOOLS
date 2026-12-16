@@ -235,6 +235,8 @@ type MockAssessment = {
   is_complete: boolean
   current_signoff_role: string | null
   awaiting_signer: ReturnType<typeof userRef>
+  /** The waiting step when it is the LIC or LICOM step, and its number in the sign-off list. */
+  awaiting_step_team: { kind: 'lic' | 'licom', number: number } | null
   can_edit: boolean
   can_submit: boolean
   can_approve: boolean
@@ -293,6 +295,8 @@ function setStatus(assessment: MockAssessment, status: string, role: string | nu
   assessment.status = status
   assessment.current_signoff_role = role
   assessment.awaiting_signer = role ? assessment.signoffs.find((row) => row.role === role)?.signer ?? null : null
+  const team = role ? TEAM_ROLES[role] : undefined
+  assessment.awaiting_step_team = role && team ? { kind: team, number: (assessment.kind === 'branch' ? BRANCH_ROLES : HO_ROLES).indexOf(role) + 1 } : null
   assessment.can_edit = assessment.can_submit = status === 'draft'
   assessment.can_approve = status === 'in_signoff'
   assessment.can_return = status !== 'draft'
@@ -495,6 +499,8 @@ export async function mockRa(
     pendingLocation?: boolean
     /** Signed in as BCM, not the waiting step's signer: change the signer or approve on behalf. */
     actForSigner?: boolean
+    /** The step waiting in `status: 'in_signoff'` (default: Prepared by, the LIC step). */
+    waiting?: string
     /** Signed in with only these permissions (default: an Administrator). */
     permissions?: string[]
     /** The region directory has regions (the DataRegion sheet, LDAP in production). */
@@ -544,7 +550,7 @@ export async function mockRa(
       ratings: current.ratings.map((row) => row.code === options.emptyHistorical ? { ...row, historical: null } : row),
     })
   }
-  if (options.status === 'in_signoff') setStatus(current, 'in_signoff', 'prepared_by')
+  if (options.status === 'in_signoff') setStatus(current, 'in_signoff', options.waiting ?? 'prepared_by')
   if (options.status === 'approved') {
     setStatus(current, 'approved')
     Object.assign(current, { approved_at: NOW })
@@ -833,6 +839,11 @@ export async function mockRa(
       const index = assessment.signoffs.findIndex((row) => row.role === role)
       const previous = assessment.signoffs[index]?.name ?? null
       assessment.signoffs[index] = signoffRow(role, body.user_id)
+      // The LICOM step signs as the LICOM of Details: they change together (the backend does).
+      if (TEAM_ROLES[role] === 'licom') {
+        const licom = userRef(body.user_id)
+        Object.assign(assessment, { licom_user: licom, licom_name: licom?.name ?? null, licom_phone: USERS.find((user) => user.id === body.user_id)?.mobile_phone ?? null })
+      }
       assessment.awaiting_signer = assessment.signoffs[index]!.signer
       assessment.signoff_history.push({
         action: 'reassigned', role, user: 'Test User', comment: body.reason, at: NOW,
@@ -1143,7 +1154,9 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
     if (name === 'monitoring/overview') {
       await route.fulfill({
         json: {
-          cards: { locations: 2, assessed: 1, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 0, high_residual: 0, stuck_approvals: 0, waiting_submission: 0, escalated: 0, overdue: 1, due_30: 0, due_90: 1, due_31_60: 0, due_61_90: 1 },
+          // The same buildings as the Renewals mock below: Griya overdue, Menara Sentraya due in 20
+          // days, both with a final RA (the API counts both tabs from one list).
+          cards: { locations: 3, assessed: 2, not_assessed: 1, drafts: 0, need_revision: 0, in_revision: 1, returned: 1, in_signoff: 1, overdue_renewals: 1, due_in_90_days: 1, high_residual: 0, stuck_approvals: 0, waiting_submission: 0, escalated: 0, overdue: 1, due_30: 1, due_90: 0, due_31_60: 0, due_61_90: 0 },
           by_level: [{ level: 'Low', locations: 0 }, { level: 'Medium', locations: 1 }, { level: 'High', locations: 0 }, { level: 'none', locations: 1 }],
           approved_per_month: Array.from({ length: 12 }, (_, index) => ({
             month: `${index < 2 ? 2025 : 2026}-${String(((index + 10) % 12) + 1).padStart(2, '0')}`,
@@ -1154,10 +1167,13 @@ async function mockRaWorkflow(page: Page, log: RaMockLog) {
     } else if (name === 'monitoring/renewals') {
       // Griya's renewal is a draft already; Menara's can be generated.
       const problem = log.renewals?.problem ?? null
-      const rows = [
+      const all = [
         { ...locations[0], renewal_status: 'draft', can_generate: false },
         { ...renewable(branch), renewal_status: 'not_started', can_generate: !problem, window_problem: problem },
       ]
+      // A card picked: only its window's rows; the counts stay those of every window.
+      const window = url.searchParams.get('bucket')
+      const rows = window ? all.filter((row) => row.bucket === window) : all
       await route.fulfill({ json: paged(rows, { counts: { overdue: 1, due_30: 1, due_90: 0, due_31_60: 0, due_61_90: 0, later: 0 }, contributor_levels: ['D-2'], window: log.renewals?.window ?? null }) })
     } else if (name === 'renewals/contributors') {
       await route.fulfill({ json: { levels: ['D-2'], items: [{ id: 7, display_name: 'Sari Dewi', email: 'sari.dewi@example.co.id', job_title: null, division: null, directorate: 'FIN', org_level: 'D-2' }, { id: 8, display_name: 'Dede Kurnia', email: 'dede@example.co.id', job_title: null, division: null, directorate: 'OPS', org_level: 'D-2' }] } })

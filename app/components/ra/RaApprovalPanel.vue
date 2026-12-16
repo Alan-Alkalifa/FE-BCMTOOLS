@@ -175,6 +175,9 @@ async function actForSigner(dialog: 'change' | 'on_behalf') {
     location: assessment.location?.name ?? '',
     step: currentRole.value ? raSignoffRoleName(currentRole.value.value, roles.value) : 'The waiting step',
     signer: assessment.awaiting_signer?.name ?? null,
+    team: assessment.awaiting_step_team ?? null,
+    assessorId: assessment.lic_user?.id ?? null,
+    licomId: assessment.licom_user?.id ?? null,
   }
   const modal = dialog === 'change' ? changeSignerModal : onBehalfModal
   const saved = await modal.open({ step }).result
@@ -410,10 +413,11 @@ const history = computed<TimelineEvent[]>(() => {
             @click="actForSigner('on_behalf')"
           />
           <UButton
+            v-if="assessment.awaiting_step_team?.kind !== 'lic'"
             color="neutral"
             variant="outline"
             icon="i-lucide-user-round-cog"
-            label="Change the signer"
+            :label="assessment.awaiting_step_team?.kind === 'licom' ? `Reassign the ${ra.licom.short}` : 'Change the signer'"
             @click="actForSigner('change')"
           />
           <UButton

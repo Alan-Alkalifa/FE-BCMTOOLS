@@ -69,3 +69,8 @@ export function formatSentence(text: string) {
   const trimmed = text.trim()
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
 }
+
+/** Sentence case for a phrase that starts a label: "head offices" → "Head offices". */
+export function capitalize(text: string) {
+  return text ? text[0]!.toUpperCase() + text.slice(1) : text
+}

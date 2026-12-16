@@ -52,6 +52,8 @@ const props = withDefaults(defineProps<{
   compactFilters?: boolean
   /** Free text: the name shown, which may be a user's or not. */
   text?: string
+  /** Users never offered, whatever the search (e.g. the assessor, for the LICOM). */
+  exclude?: readonly number[]
 }>(), {
   selected: null,
   placeholder: 'Search by name or email',
@@ -63,6 +65,7 @@ const props = withDefaults(defineProps<{
   filters: false,
   compactFilters: false,
   text: undefined,
+  exclude: () => [],
 })
 
 const emit = defineEmits<{ pick: [user: PickedUser | null], type: [text: string] }>()
@@ -93,10 +96,10 @@ function label(user: PickedUser) {
 }
 
 const items = computed(() => {
-  const users = [...found.value]
+  const users = found.value.filter((user) => !props.exclude.includes(user.id))
   const kept = withFilters.value && chosen.value?.id === model.value ? chosen.value : null
   for (const extra of [kept, props.selected]) {
-    if (extra && !users.some((user) => user.id === extra.id)) users.unshift(extra)
+    if (extra && !props.exclude.includes(extra.id) && !users.some((user) => user.id === extra.id)) users.unshift(extra)
   }
   const options: { label: string, value: number, description?: string }[] = users.map((user) => ({
     label: label(user),
