@@ -326,7 +326,6 @@ export interface RaDibiInput {
   enabled: boolean
   every_days: number
   years: number
-  hazards: Record<string, string | null>
 }
 
 /** The message of a refused download, whose answer arrives as a file's bytes. */
@@ -406,7 +405,6 @@ export interface RaWeatherStatus {
 
 export interface RaWeatherInput {
   enabled: boolean
-  hazard_code: string
 }
 
 /** RA configuration > Past disasters: GDELT's disaster news, the map's places every hour and
@@ -544,7 +542,6 @@ export interface RaFirmsStatus {
 export interface RaFirmsInput {
   enabled: boolean
   radius_km: number
-  hazard_code: string
   sources: string[]
   confidence: 'low' | 'nominal' | 'high'
   every_days: number
@@ -575,7 +572,6 @@ export interface RaGdacsInput {
   enabled: boolean
   radius_km: number
   types: string[]
-  hazards: Record<string, string | null>
 }
 
 /** RA configuration > Past disasters: the disasters and incidents read from the Sites app. */

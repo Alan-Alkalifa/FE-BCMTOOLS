@@ -13,8 +13,6 @@ const toast = useToast()
 const { can } = useAuth()
 const editable = computed(() => can('ra.config.manage'))
 const { data, error, refresh } = useAsyncData('ra-config-firms', () => raLiveSourcesApi.firms())
-const { data: hazardTypes } = useRaHazardTypes()
-const hazardItems = computed(() => (hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })))
 const SOURCE_LABELS: Record<string, string> = {
   VIIRS_SNPP_NRT: 'VIIRS on Suomi NPP',
   VIIRS_NOAA20_NRT: 'VIIRS on NOAA-20',
@@ -28,13 +26,12 @@ const confidenceItems = [
   { label: 'High only', value: 'high' },
 ]
 
-const form = reactive<RaFirmsInput>({ enabled: true, radius_km: 5, hazard_code: 'H09', sources: [], confidence: 'nominal', every_days: 1 })
+const form = reactive<RaFirmsInput>({ enabled: true, radius_km: 5, sources: [], confidence: 'nominal', every_days: 1 })
 watch(data, (value) => {
   if (!value) return
   Object.assign(form, {
     enabled: value.switched_on,
     radius_km: value.radius_km,
-    hazard_code: value.hazard_code,
     sources: [...value.sources],
     confidence: value.confidence,
     every_days: value.every_days,
@@ -165,20 +162,7 @@ async function readAgain() {
             class="w-full"
           />
         </UFormField>
-        <UFormField
-          label="History counts for"
-          name="hazard_code"
-          :error="errors.hazard_code"
-        >
-          <USelectMenu
-            v-model="form.hazard_code"
-            value-key="value"
-            :items="hazardItems"
-            :disabled="!editable"
-            class="w-full"
-            aria-label="Hazard NASA FIRMS's hotspots count for"
-          />
-        </UFormField>
+        <AdminRaConfigHazardLinkNote />
         <UFormField
           label="Satellites on the map"
           name="sources"

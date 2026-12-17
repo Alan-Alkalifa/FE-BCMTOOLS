@@ -2,10 +2,9 @@
 /**
  * RA configuration > Past disasters. GDACS's disaster alerts: on the building map, the alerts
  * over Indonesia of the last 7 days (read every hour) with the buildings within the radius; on
- * the hazard page, every alert kept (the past year read once), each event type counting for one
- * RA hazard. BCM switches it on or off, sets the radius, picks the disasters shown (every type is
- * still read and kept), the hazard per event type (or none), can go back to the defaults and
- * read again.
+ * the hazard page, every alert kept (the past year read once). BCM switches it on or off, sets
+ * the radius, picks the disasters shown (every type is still read and kept) and can read again.
+ * Which hazard each event type counts for is set in Master data › Master hazard.
  */
 import type { RaGdacsInput } from '~/composables/useRaConfigAdmin'
 
@@ -13,13 +12,6 @@ const toast = useToast()
 const { can } = useAuth()
 const editable = computed(() => can('ra.config.manage'))
 const { data, error, refresh } = useAsyncData('ra-config-gdacs', () => raLiveSourcesApi.gdacs())
-const { data: hazardTypes } = useRaHazardTypes()
-const NONE = 'none'
-const hazardItems = computed(() => [
-  { label: 'None (not on the hazard page)', value: NONE },
-  ...(hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })),
-])
-
 const form = reactive({ enabled: true, radius_km: 100 })
 /** The event types shown on the map and the hazard page. */
 const shown = ref<string[]>([])
@@ -31,16 +23,10 @@ function toggleType(kind: string, on: boolean | 'indeterminate') {
   else next.delete(kind)
   shown.value = Object.keys(data.value?.event_types ?? {}).filter((code) => next.has(code))
 }
-/** Per GDACS event type, the hazard picked ("none" for none). */
-const hazards = ref<Record<string, string>>({})
-function fill(source: Record<string, string>) {
-  hazards.value = Object.fromEntries(Object.keys(data.value?.event_types ?? {}).map((kind) => [kind, source[kind] ?? NONE]))
-}
 watch(data, (value) => {
   if (!value) return
   Object.assign(form, { enabled: value.enabled, radius_km: value.radius_km })
   shown.value = [...value.types]
-  fill(value.hazards)
 }, { immediate: true })
 
 const busy = ref(false)
@@ -60,7 +46,6 @@ async function save() {
     const body: RaGdacsInput = {
       ...form,
       types: [...shown.value],
-      hazards: Object.fromEntries(Object.entries(hazards.value).map(([kind, code]) => [kind, code === NONE ? null : code])),
     }
     data.value = await raLiveSourcesApi.saveGdacs(body)
     toast.add({ title: 'GDACS settings saved', color: 'success', icon: 'i-lucide-circle-check' })
@@ -175,29 +160,7 @@ async function readAgain() {
           {{ errors.types }}
         </p>
       </fieldset>
-      <fieldset class="space-y-2">
-        <legend class="text-sm font-medium text-highlighted">
-          Each alert type counts for
-        </legend>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField
-            v-for="(label, kind) in data.event_types"
-            :key="kind"
-            :label="`${label} (${kind})`"
-            :name="`hazards.${kind}`"
-            :error="errors[`hazards.${kind}`]"
-          >
-            <USelectMenu
-              v-model="hazards[kind]"
-              value-key="value"
-              :items="hazardItems"
-              :disabled="!editable"
-              class="w-full"
-              :aria-label="`Hazard GDACS's ${label.toLowerCase()} alerts count for`"
-            />
-          </UFormField>
-        </div>
-      </fieldset>
+      <AdminRaConfigHazardLinkNote />
 
       <p
         class="text-sm text-muted"
@@ -229,12 +192,6 @@ async function readAgain() {
         v-if="editable"
         class="flex flex-wrap justify-end gap-2"
       >
-        <UButton
-          color="neutral"
-          variant="ghost"
-          label="Use the defaults"
-          @click="fill(data.default_hazards)"
-        />
         <UButton
           color="neutral"
           variant="outline"

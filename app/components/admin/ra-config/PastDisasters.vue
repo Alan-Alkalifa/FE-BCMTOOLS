@@ -3,8 +3,8 @@
  * RA configuration > Past disasters. BNPB's DIBI (Data Informasi Bencana Indonesia), read by the
  * backend on schedule, shows each hazard the disasters recorded in the building's regency over
  * its review years. BCM switches the read on or off, sets how often and how many years (also the
- * review years when none are picked), and which RA hazard each DIBI category counts for (or
- * none). The records themselves are in Master data › Historical data ("View the records").
+ * review years when none are picked). Which hazard each category counts for is set in Master
+ * data › Master hazard. The records themselves are in Master data › Historical data ("View the records").
  */
 import type { RaDibiInput } from '~/composables/useRaConfigAdmin'
 
@@ -12,9 +12,8 @@ const toast = useToast()
 const { can } = useAuth()
 const editable = computed(() => can('ra.config.manage'))
 const { data, status, error, refresh } = useAsyncData('ra-config-dibi', () => raLiveSourcesApi.dibi())
-const { data: hazardTypes } = useRaHazardTypes()
 
-const form = reactive<RaDibiInput>({ enabled: true, every_days: 7, years: 10, hazards: {} })
+const form = reactive<RaDibiInput>({ enabled: true, every_days: 7, years: 10 })
 const busy = ref(false)
 const reading = ref(false)
 const errors = ref<Record<string, string>>({})
@@ -25,20 +24,10 @@ watch(data, (value) => {
     enabled: value.enabled,
     every_days: value.every_days,
     years: value.years,
-    hazards: Object.fromEntries(value.categories.map((item) => [item.category, item.hazard_code])),
   })
 }, { immediate: true })
 
-const NONE = '__none'
-const hazardItems = computed(() => [
-  { label: 'No hazard', value: NONE },
-  ...(hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })),
-])
 const confirm = useConfirm()
-
-function setHazard(category: string, value: string) {
-  form.hazards[category] = value === NONE ? null : value
-}
 
 /** The records under the settings follow what was saved or imported. */
 function refreshRecords() {
@@ -55,7 +44,7 @@ async function save() {
   errors.value = {}
   busy.value = true
   try {
-    data.value = await raLiveSourcesApi.saveDibi({ ...form, hazards: { ...form.hazards } })
+    data.value = await raLiveSourcesApi.saveDibi({ ...form })
     refreshRecords()
     toast.add({ title: 'Past disaster settings saved', description: 'The suggestions follow them right away.', color: 'success', icon: 'i-lucide-circle-check' })
   } catch (failure) {
@@ -209,58 +198,7 @@ async function readNow() {
           </div>
         </UCard>
 
-        <UCard :ui="{ body: 'p-0 sm:p-0' }">
-          <template #header>
-            <h2 class="font-semibold text-highlighted">
-              Which hazard each DIBI category counts for
-            </h2>
-            <p
-              v-if="errors.hazards"
-              class="mt-1 text-sm text-error"
-            >
-              {{ errors.hazards }}
-            </p>
-          </template>
-          <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b border-default text-left text-xs text-muted uppercase">
-                <th class="px-4 py-2 font-medium">
-                  DIBI category
-                </th>
-                <th class="px-4 py-2 text-right font-medium">
-                  Records
-                </th>
-                <th class="px-4 py-2 font-medium">
-                  RA hazard
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="item in data.categories"
-                :key="item.category"
-                class="border-b border-default last:border-b-0"
-              >
-                <td class="px-4 py-2">
-                  {{ item.category }}
-                </td>
-                <td class="px-4 py-2 text-right tabular-nums">
-                  {{ formatNumber(item.rows, 0) }}
-                </td>
-                <td class="px-4 py-2">
-                  <USelectMenu
-                    :model-value="form.hazards[item.category] ?? NONE"
-                    value-key="value"
-                    :items="hazardItems"
-                    class="w-full min-w-56"
-                    :aria-label="`RA hazard for ${item.category}`"
-                    @update:model-value="(value: string) => setHazard(item.category, value)"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </UCard>
+        <AdminRaConfigHazardLinkNote />
 
         <div class="flex justify-end">
           <UButton

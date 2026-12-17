@@ -11,12 +11,10 @@ const toast = useToast()
 const { can } = useAuth()
 const editable = computed(() => can('ra.config.manage'))
 const { data, error, refresh } = useAsyncData('ra-config-weather', () => raLiveSourcesApi.weather())
-const { data: hazardTypes } = useRaHazardTypes()
-const hazardItems = computed(() => (hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })))
 
-const form = reactive<RaWeatherInput>({ enabled: true, hazard_code: 'H06' })
+const form = reactive<RaWeatherInput>({ enabled: true })
 watch(data, (value) => {
-  if (value) Object.assign(form, { enabled: value.enabled, hazard_code: value.hazard_code })
+  if (value) Object.assign(form, { enabled: value.enabled })
 }, { immediate: true })
 
 const busy = ref(false)
@@ -110,20 +108,7 @@ async function readNext() {
         icon="i-lucide-circle-alert"
         :title="errors.form"
       />
-      <UFormField
-        label="History counts for"
-        name="hazard_code"
-        :error="errors.hazard_code"
-      >
-        <USelectMenu
-          v-model="form.hazard_code"
-          value-key="value"
-          :items="hazardItems"
-          :disabled="!editable"
-          class="w-full"
-          aria-label="Hazard BMKG's weather warnings count for"
-        />
-      </UFormField>
+      <AdminRaConfigHazardLinkNote />
       <p
         class="text-sm text-muted"
         data-testid="weather-status"
