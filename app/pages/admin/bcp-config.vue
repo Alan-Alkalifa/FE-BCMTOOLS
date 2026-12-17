@@ -9,7 +9,7 @@ import type { BcpConfigTab } from '~/utils/bcp-config'
  * draft is edited; publishing takes two people (one requests, another approves). Laid out as
  * SCCA configuration.
  */
-definePageMeta({ permission: 'bcp.config.view' })
+definePageMeta({ permission: ['bcp.config.view', 'bcp.reminders.manage', 'bcp.approval.manage'] })
 
 const route = useRoute()
 const router = useRouter()
@@ -17,19 +17,31 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const { can } = useAuth()
+const hasConfigView = computed(() => can('bcp.config.view'))
 // Reminders and escalation: live rules only BCM admin changes (bcp.reminders.manage).
-const shownTabs = computed(() => BCP_CONFIG_TABS.filter((item) => item.value !== 'reminders' || can('bcp.reminders.manage')))
+// Email templates: readable/editable by config view/manage, BCM admin (bcp.reminders.manage), or bcp.approval.manage.
+const shownTabs = computed(() => BCP_CONFIG_TABS.filter((item) => {
+  if (item.value === 'reminders') return can('bcp.reminders.manage')
+  if (item.value === 'email-templates') return hasConfigView.value || can('bcp.reminders.manage') || can('bcp.approval.manage')
+  return hasConfigView.value
+}))
 const TABS = computed(() => shownTabs.value.map((item) => item.value) as BcpConfigTab[])
 const tab = computed<BcpConfigTab>({
   get: () => {
     const value = route.query.tab as BcpConfigTab
-    return TABS.value.includes(value) ? value : 'versions'
+    return TABS.value.includes(value) ? value : (TABS.value[0] ?? 'versions')
   },
-  set: (value) => router.replace({ query: { ...route.query, tab: value === 'versions' ? undefined : value } }),
+  set: (value) => router.replace({ query: { ...route.query, tab: value === (TABS.value[0] ?? 'versions') ? undefined : value } }),
 })
 const tabItems = computed(() => shownTabs.value.map((item) => ({ label: item.label, value: item.value, icon: item.icon, slot: item.value })))
 
-const versions = useAsyncData('bcp-config-versions', () => bcpConfigApi.versions())
+const versions = useAsyncData(
+  'bcp-config-versions',
+  () => (hasConfigView.value
+    ? bcpConfigApi.versions()
+    : Promise.resolve({ items: [], can_start_draft: false })),
+  { watch: [hasConfigView] },
+)
 const draftCode = computed(() => versions.data.value?.items.find((row) => row.status === 'draft')?.code)
 const activeCode = computed(() => versions.data.value?.items.find((row) => row.status === 'active')?.code)
 const code = computed<string | undefined>({
@@ -43,8 +55,8 @@ const versionItems = computed(() => (versions.data.value?.items ?? []).map((row)
 
 const current = useAsyncData(
   () => `bcp-config-version-${code.value ?? 'none'}`,
-  () => (code.value ? bcpConfigApi.get(code.value) : Promise.resolve(null)),
-  { watch: [code] },
+  () => (hasConfigView.value && code.value ? bcpConfigApi.get(code.value) : Promise.resolve(null)),
+  { watch: [hasConfigView, code] },
 )
 const version = computed(() => current.data.value ?? null)
 const showSkeleton = useDelayedLoading(() =>
@@ -137,7 +149,7 @@ async function discard() {
     :crumbs="[{ label: 'Administration' }, { label: 'BCP configuration' }]"
   >
     <template
-      v-if="tab !== 'reminders'"
+      v-if="hasConfigView && tab !== 'reminders' && tab !== 'email-templates'"
       #actions
     >
       <USelect
@@ -217,8 +229,8 @@ async function discard() {
       </template>
     </UAlert>
 
-    <template v-else-if="version">
-      <template v-if="tab !== 'reminders'">
+    <template v-else-if="tabItems.length && (tab === 'reminders' || tab === 'email-templates' || version)">
+      <template v-if="hasConfigView && version && tab !== 'reminders' && tab !== 'email-templates'">
         <UAlert
           v-if="version.status === 'draft' && version.requested_by_id"
           class="mb-6"
@@ -261,7 +273,10 @@ async function discard() {
         :ui="{ list: 'overflow-x-auto overflow-y-hidden [scrollbar-width:thin]', indicator: 'bottom-0', trigger: 'shrink-0' }"
       >
         <template #versions>
-          <div class="mt-4 space-y-6">
+          <div
+            v-if="version"
+            class="mt-4 space-y-6"
+          >
             <AdminBcpConfigVersions
               :versions="versions.data.value?.items ?? []"
               :version="version"
@@ -273,6 +288,7 @@ async function discard() {
         </template>
         <template #scope>
           <AdminBcpConfigScope
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -280,6 +296,7 @@ async function discard() {
         </template>
         <template #text>
           <AdminBcpConfigStandardText
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -287,6 +304,7 @@ async function discard() {
         </template>
         <template #glossary>
           <AdminBcpConfigGlossary
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -294,6 +312,7 @@ async function discard() {
         </template>
         <template #teams>
           <AdminBcpConfigCrisisTeams
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -301,6 +320,7 @@ async function discard() {
         </template>
         <template #lod>
           <AdminBcpConfigLod
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -308,6 +328,7 @@ async function discard() {
         </template>
         <template #workaround>
           <AdminBcpConfigWorkaround
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -315,6 +336,7 @@ async function discard() {
         </template>
         <template #contacts>
           <AdminBcpConfigContacts
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -322,6 +344,7 @@ async function discard() {
         </template>
         <template #steps>
           <AdminBcpConfigSteps
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -329,6 +352,7 @@ async function discard() {
         </template>
         <template #rules>
           <AdminBcpConfigRules
+            v-if="version"
             class="mt-4"
             :version="version"
             @saved="onSaved"
@@ -342,6 +366,7 @@ async function discard() {
         </template>
         <template #changes>
           <AdminBcpConfigChanges
+            v-if="version"
             class="mt-4"
             :version="version"
           />

@@ -38,6 +38,7 @@ const parts: Record<string, [section: string, label: string]> = {
   shared_bia_approval: ['Approval template', 'Cancelled & Shared BIA approval'],
   window_reasons: ['Assessment windows', 'Reason availability'],
   windows: ['Assessment windows', 'Assessment windows'],
+  email_templates: ['Email templates', 'Email templates'],
 }
 
 const changeStatus = defineStatusScale<'added' | 'removed' | 'changed'>({
@@ -68,6 +69,24 @@ const fieldLabels: Record<string, string> = {
   'require_approval': 'Require approval',
   'origin_steps': 'Origin BIA approval steps',
   'target_steps': 'Target BIA approval steps',
+  'subject': 'Subject line',
+  'heading': 'Email header',
+  'body': 'Message body',
+  'fields': 'Summary fields',
+}
+const emailTemplateLabels: Record<string, string> = {
+  approval_turn: 'Sign-off Approval Request',
+  returned: 'Returned for Amendment',
+  approved_final: 'Final Approval Confirmation',
+  reassigned: 'Sign-off Reassignment Notice',
+  reassigned_away: 'Sign-off Transfer Notice',
+  reminder_manual: 'Follow-up Approval Reminder',
+  reminder_scheduled: 'Scheduled Pending Approval Reminder',
+  escalation: 'Approval SLA Escalation Alert',
+  review_due_soon: 'Upcoming Annual Review Notice',
+  review_due_today: 'Annual Review Due Today',
+  review_overdue: 'Overdue Annual Review Alert',
+  renewal_draft_created: 'Annual Renewal Draft Initiated',
 }
 const guideLabels: Record<string, string> = {
   suggested_mtd: 'Suggested MTD', expected_mtd: 'Expected MTD', regulatory: 'Regulatory impact',
@@ -80,6 +99,10 @@ function changeLabel(change: BiancaConfigVersion['changes'][number], fallback: s
   const [, item, ...fields] = change.path ?? []
   if (!item) return fallback
   if (change.part === 'guides') return guideLabels[item] ?? labelOf(item)
+  if (change.part === 'email_templates') {
+    const tplName = emailTemplateLabels[item] ?? labelOf(item)
+    return [fallback, tplName, ...fields.map((field) => fieldLabels[field] ?? labelOf(field))].join(' / ')
+  }
   const name = change.part === 'impact_matrix' ? `Score ${item}` : item
   return [fallback, name, ...fields.map((field) => fieldLabels[field] ?? labelOf(field))].join(' / ')
 }

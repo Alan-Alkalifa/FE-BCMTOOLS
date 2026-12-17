@@ -603,7 +603,6 @@ test('the old reminders address opens the Reminders and escalation section', asy
 
 test('administrators configure BIA email templates, toggle summary fields, preview live, and save', async ({ page }) => {
   await signIn(page, { permissions: [...permissions, 'bianca.config.manage'] })
-  await page.route(/\/api\/admin\/bianca-config\/versions(?:\/.*)?$/, (route) => route.fulfill({ json: { items: [version()] } }))
 
   const state = {
     templates: {
@@ -663,7 +662,58 @@ test('administrators configure BIA email templates, toggle summary fields, previ
     updated_by: 'Rina Admin',
   }
 
+  const v1: BiancaConfigVersion = {
+    ...version(),
+    payload: { ...payload(), email_templates: structuredClone(state.templates) },
+  }
+  let v2: BiancaConfigVersion | null = null
   let savedBody: Record<string, unknown> | null = null
+
+  await page.route(/\/api\/admin\/bianca-config\/versions(?:\/\d+\/email-templates)?$/, async (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    if (req.method() === 'POST' && path.endsWith('/versions')) {
+      v2 = {
+        ...v1,
+        id: 2,
+        code: 'V2',
+        name: 'BIA configuration V2',
+        status: 'draft',
+        revision: 1,
+        previous_version: 'V1',
+        current_version: 'V2',
+        payload: structuredClone(v1.payload),
+        changes: [],
+      }
+      return route.fulfill({ status: 201, json: v2 })
+    }
+    if (req.method() === 'PUT' && path.endsWith('/email-templates')) {
+      savedBody = req.postDataJSON() as Record<string, unknown>
+      const updated = savedBody.templates as typeof state.templates
+      state.templates = updated
+      v2 = {
+        ...v2!,
+        revision: v2!.revision + 1,
+        payload: { ...v2!.payload, email_templates: updated },
+        changes: [
+          {
+            part: 'email_templates',
+            path: ['email_templates', 'returned', 'subject'],
+            change: 'changed',
+            before: v1.payload.email_templates!.returned.subject,
+            after: updated.returned.subject,
+            previous_version: 'V1',
+            previous_value: v1.payload.email_templates!.returned.subject,
+            current_version: 'V2',
+            current_value: updated.returned.subject,
+          },
+        ],
+      }
+      return route.fulfill({ json: v2 })
+    }
+    return route.fulfill({ json: { items: v2 ? [v2, v1] : [v1] } })
+  })
+
   await page.route('**/api/bianca/email-templates/preview', async (route) => {
     const req = route.request().postDataJSON() as { key: string, subject: string, heading?: string, body: string, fields: string[], show_actions?: boolean }
     const renderedSubject = req.subject
@@ -679,17 +729,15 @@ test('administrators configure BIA email templates, toggle summary fields, previ
       },
     })
   })
-  await page.route('**/api/bianca/email-templates', async (route) => {
-    if (route.request().method() === 'PUT') {
-      savedBody = route.request().postDataJSON() as Record<string, unknown>
-      state.templates = savedBody.templates as typeof state.templates
-      return route.fulfill({ json: state })
-    }
-    return route.fulfill({ json: state })
-  })
+  await page.route('**/api/bianca/email-templates', (route) => route.fulfill({ json: state }))
 
   await page.goto('/admin/bianca-config?tab=email-templates')
   await expect(page.getByRole('heading', { name: 'Sign-off Approval Request' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('V1 is read-only')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save Configuration' })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Start draft version' }).click()
+  await expect(page.getByRole('button', { name: 'Save Configuration' })).toBeVisible()
   await expect(page.getByText('[Action Required] BIA Sign-off Approval — BIA-2026-0022 (Enterprise Risk)')).toBeVisible()
   await expect(page.getByText(/Includes Direct Email Decision Controls/)).toBeVisible()
 
@@ -702,6 +750,8 @@ test('administrators configure BIA email templates, toggle summary fields, previ
   await page.getByLabel('Notification Message').click()
   await page.getByRole('button', { name: 'Directorate', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Show Directorate' }).click()
+  const tableRows = page.locator('[draggable="true"]')
+  await tableRows.filter({ hasText: 'Directorate' }).dragTo(tableRows.filter({ hasText: 'Group' }))
 
   await expect(page.getByText('[Revision Required] Amendment Needed — BIA-2026-0022')).toBeVisible()
 
@@ -713,7 +763,10 @@ test('administrators configure BIA email templates, toggle summary fields, previ
   expect(sentTemplates.returned?.subject).toBe('[Revision Required] Amendment Needed — [BIA Reference No.]')
   expect(sentTemplates.returned?.heading).toBe('[BIA Reference No.] — [Group]')
   expect(sentTemplates.returned?.body).toContain('[Directorate]')
-  expect(sentTemplates.returned?.fields).toEqual(['org_group', 'ref_no', 'directorate'])
+  expect(sentTemplates.returned?.fields).toEqual(['directorate', 'org_group', 'ref_no'])
+
+  await page.getByRole('tab', { name: 'Changes' }).click()
+  await expect(page.getByText(/Email templates \/ Returned for Amendment \/ Subject line/)).toBeVisible()
 })
 
 test('New BIA stays locked while the Group has a BIA this period, until its draft is deleted', async ({ page }) => {
@@ -770,4 +823,60 @@ test('New BIA stays locked while the Group has a BIA this period, until its draf
   await expect(page.getByRole('combobox', { name: 'Main location type' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Create draft' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Upload Excel' })).toBeVisible()
+})
+
+test('BCM Admin without config.view can open BIA & BCP Reminders and Email templates without 403', async ({ page }) => {
+  await signIn(page, {
+    permissions: ['bianca.access', 'bianca.approval.manage', 'bcp.access', 'bcp.reminders.manage', 'bcp.approval.manage'],
+  })
+
+  let fetchedVersions = false
+  await page.route(/\/api\/admin\/(bianca|bcp)-config\/versions/, (route) => {
+    fetchedVersions = true
+    return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+  })
+  await page.route('**/api/bianca/settings*', (route) => route.fulfill({ json: {} }))
+  await page.route('**/api/bcp/settings*', (route) => route.fulfill({ json: {} }))
+  const mockTemplates = {
+    templates: {
+      approval_turn: { subject: 'Pending Approval', heading: 'Review Needed', body: 'Please review.', fields: ['org_group'] },
+    },
+    catalog: [
+      {
+        key: 'approval_turn',
+        category: 'Approval & Sign-off',
+        label: 'Sign-off Approval Request',
+        description: 'Sent when step becomes active',
+        default_subject: 'Pending Approval',
+        default_heading: 'Review Needed',
+        default_body: 'Please review.',
+        default_fields: ['org_group'],
+        has_email_actions: true,
+        variables: [],
+      },
+    ],
+    fields: [{ key: 'org_group', label: 'Group', sample: 'Enterprise Risk' }],
+  }
+  await page.route('**/api/bianca/email-templates/preview', (route) => route.fulfill({
+    json: { subject: 'Pending Approval', heading: 'Review Needed', has_email_actions: true, html: '<p>Please review.</p>' },
+  }))
+  await page.route('**/api/bcp/email-templates/preview', (route) => route.fulfill({
+    json: { subject: 'Pending Approval', heading: 'Review Needed', has_email_actions: false, html: '<p>Please review.</p>' },
+  }))
+  await page.route('**/api/bianca/email-templates', (route) => route.fulfill({ json: mockTemplates }))
+  await page.route('**/api/bcp/email-templates', (route) => route.fulfill({ json: mockTemplates }))
+
+  await page.goto('/admin/bia-reminders')
+  await expect(page).toHaveURL(/\/admin\/bianca-config\?tab=reminders/, { timeout: 30000 })
+  await expect(page.getByRole('tab', { name: 'Reminders and escalation' })).toHaveAttribute('aria-selected', 'true', { timeout: 30000 })
+  await expect(page.getByRole('tab', { name: 'Versions' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Email templates' })).toHaveCount(0)
+
+  await page.goto('/admin/bcp-config?tab=reminders')
+  await expect(page.getByRole('tab', { name: 'Reminders and escalation' })).toHaveAttribute('aria-selected', 'true', { timeout: 30000 })
+  await expect(page.getByRole('tab', { name: 'Versions' })).toHaveCount(0)
+
+  await page.getByRole('tab', { name: 'Email templates' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign-off Approval Request' })).toBeVisible({ timeout: 30000 })
+  expect(fetchedVersions).toBe(false)
 })

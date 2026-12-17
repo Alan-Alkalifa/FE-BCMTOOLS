@@ -27,8 +27,14 @@ const props = withDefaults(defineProps<{
   moduleFullName: string
   readOnlyDescription: string
   actionControlsText?: string
+  templatesOverride?: Record<string, BiancaEmailTemplateEntry> | null
+  savedNotice?: string
+  showReadOnlyAlert?: boolean
 }>(), {
   actionControlsText: 'Includes Direct Email Decision Controls',
+  templatesOverride: null,
+  savedNotice: undefined,
+  showReadOnlyAlert: true,
 })
 
 const toast = useToast()
@@ -43,6 +49,8 @@ const selectedCategory = ref<string>('Approval & Sign-off')
 const selectedKey = ref<string>('approval_turn')
 const activeField = ref<'subject' | 'heading' | 'body'>('body')
 const showActionButtons = ref(true)
+const showSidePreview = ref(true)
+const previewDrawerOpen = ref(false)
 const busy = ref(false)
 const saveError = ref<string | null>(null)
 const previewSubject = ref('')
@@ -54,9 +62,14 @@ const subjectInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
 const headingInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
 const bodyTextareaRef = ref<{ textareaRef?: HTMLTextAreaElement | null } | null>(null)
 
-watch(data, (value) => {
+const baselineTemplates = computed(() => props.templatesOverride ?? data.value?.templates ?? {})
+
+watch([data, () => props.templatesOverride], ([value, override]) => {
+  const source = override ?? value?.templates
+  if (source) {
+    draft.value = structuredClone(toRaw(source))
+  }
   if (!value) return
-  draft.value = structuredClone(toRaw(value.templates))
   const found = value.catalog.find((spec) => spec.key === selectedKey.value) ?? value.catalog[0]
   if (found) {
     selectedKey.value = found.key
@@ -105,8 +118,8 @@ const activeEntry = computed({
 })
 
 const dirty = computed(() => {
-  if (!data.value) return false
-  return JSON.stringify(draft.value) !== JSON.stringify(data.value.templates)
+  if (!data.value && !props.templatesOverride) return false
+  return JSON.stringify(draft.value) !== JSON.stringify(baselineTemplates.value)
 })
 
 function isTemplateCustom(spec: BiancaEmailTemplateSpec): boolean {
@@ -116,10 +129,6 @@ function isTemplateCustom(spec: BiancaEmailTemplateSpec): boolean {
     || (entry.heading || spec.default_heading) !== spec.default_heading
     || entry.body !== spec.default_body
     || JSON.stringify(entry.fields) !== JSON.stringify(spec.default_fields)
-}
-
-function isFieldEnabled(key: string): boolean {
-  return Boolean(activeEntry.value?.fields.includes(key))
 }
 
 function toggleField(key: string, checked?: boolean) {
@@ -132,15 +141,56 @@ function toggleField(key: string, checked?: boolean) {
   activeEntry.value = { ...activeEntry.value, fields }
 }
 
-function moveField(key: string, delta: -1 | 1) {
+function reorderField(key: string, targetIdx: number) {
   if (!props.editable || !activeEntry.value) return
   const fields = [...activeEntry.value.fields]
-  const idx = fields.indexOf(key)
-  const next = idx + delta
-  if (idx < 0 || next < 0 || next >= fields.length) return
-  const [item] = fields.splice(idx, 1)
-  if (item) fields.splice(next, 0, item)
+  const fromIdx = fields.indexOf(key)
+  if (fromIdx < 0 || targetIdx < 0 || targetIdx >= fields.length || fromIdx === targetIdx) return
+  const [item] = fields.splice(fromIdx, 1)
+  if (!item) return
+  fields.splice(targetIdx, 0, item)
   activeEntry.value = { ...activeEntry.value, fields }
+}
+
+function moveField(key: string, delta: -1 | 1) {
+  const idx = activeEntry.value?.fields.indexOf(key) ?? -1
+  if (idx >= 0) reorderField(key, idx + delta)
+}
+
+const draggingFieldKey = ref<string | null>(null)
+const dragOverFieldKey = ref<string | null>(null)
+
+function onFieldDragStart(key: string, event: DragEvent) {
+  if (!props.editable || busy.value || selectedFieldObjects.value.length < 2) {
+    event.preventDefault()
+    return
+  }
+  draggingFieldKey.value = key
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', key)
+  }
+}
+
+function onFieldDragOver(targetKey: string, event: DragEvent) {
+  if (!props.editable || busy.value || !draggingFieldKey.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dragOverFieldKey.value = targetKey
+}
+
+function onFieldDrop(targetKey: string) {
+  const sourceKey = draggingFieldKey.value
+  draggingFieldKey.value = null
+  dragOverFieldKey.value = null
+  if (!sourceKey || sourceKey === targetKey || !activeEntry.value) return
+  const targetIdx = activeEntry.value.fields.indexOf(targetKey)
+  if (targetIdx >= 0) reorderField(sourceKey, targetIdx)
+}
+
+function onFieldDragEnd() {
+  draggingFieldKey.value = null
+  dragOverFieldKey.value = null
 }
 
 const selectedFieldObjects = computed(() => {
@@ -148,6 +198,11 @@ const selectedFieldObjects = computed(() => {
   return activeEntry.value.fields
     .map((key) => fieldByKey.value[key])
     .filter((item): item is BiancaEmailFieldOption => Boolean(item))
+})
+
+const unselectedFieldObjects = computed(() => {
+  const selected = new Set(activeEntry.value?.fields ?? [])
+  return fieldCatalog.value.filter((item) => !selected.has(item.key))
 })
 
 function activeFieldLabel(): string {
@@ -206,8 +261,8 @@ function applyFieldsToAll() {
   }
   draft.value = next
   toast.add({
-    title: 'Summary attributes applied across all templates',
-    description: `${fields.length} attribute${fields.length === 1 ? '' : 's'} synchronized across all ${catalog.value.length} ${props.moduleName} notification templates. Click Save Configuration to confirm.`,
+    title: 'Summary table rows applied across all templates',
+    description: `${fields.length} table row${fields.length === 1 ? '' : 's'} copied across all ${catalog.value.length} ${props.moduleName} email templates. Click Save Configuration to confirm.`,
     color: 'neutral',
     icon: 'i-lucide-copy-check',
   })
@@ -268,7 +323,7 @@ async function save() {
     draft.value = structuredClone(toRaw(saved.templates))
     toast.add({
       title: 'Email configuration saved',
-      description: `Updated ${props.moduleName} notification wording and summary attributes are now active.`,
+      description: props.savedNotice || `Updated ${props.moduleName} notification wording and summary attributes are now active.`,
       color: 'success',
       icon: 'i-lucide-circle-check',
     })
@@ -311,7 +366,7 @@ async function save() {
       class="space-y-5"
     >
       <UAlert
-        v-if="!editable"
+        v-if="!editable && showReadOnlyAlert"
         color="neutral"
         variant="subtle"
         icon="i-lucide-lock"
@@ -354,12 +409,32 @@ async function save() {
 
           <div class="flex flex-wrap items-center gap-2">
             <span
-              v-if="data?.updated_at"
+              v-if="!templatesOverride && data?.updated_at"
               class="text-xs text-muted"
             >
               Last updated {{ formatDateTime(data.updated_at) }}
               <template v-if="data.updated_by">by {{ data.updated_by }}</template>
             </span>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :icon="showSidePreview ? 'i-lucide-panel-right-close' : 'i-lucide-panel-right-open'"
+              :label="showSidePreview ? 'Hide side preview' : 'Show side preview'"
+              class="hidden xl:inline-flex"
+              @click="showSidePreview = !showSidePreview"
+            />
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-eye"
+              label="Preview Email"
+              :class="showSidePreview ? 'xl:hidden' : ''"
+              @click="previewDrawerOpen = true"
+            />
             <UButton
               v-if="editable"
               type="button"
@@ -416,21 +491,30 @@ async function save() {
         </div>
       </UCard>
 
-      <!-- Side-by-Side Editor (Left) & Live Email Preview (Right) -->
+      <!-- Side-by-Side Editor (Left) & Live Email Preview (Right, collapsible on xl) -->
       <div
         v-if="activeSpec && activeEntry"
-        class="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)]"
+        class="grid min-w-0 items-start gap-6"
+        :class="showSidePreview ? 'xl:grid-cols-[minmax(0,1fr)_minmax(24rem,32rem)]' : ''"
       >
         <div class="min-w-0 space-y-5">
-          <!-- Card 1: Wording -->
+          <!-- Card 1: Email Text & Placeholders -->
           <UCard>
             <template #header>
               <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 class="text-base font-semibold text-highlighted">
-                    {{ activeSpec.label }}
-                  </h2>
-                  <p class="mt-0.5 text-xs text-muted">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UBadge
+                      label="1 · Email Text"
+                      color="primary"
+                      variant="subtle"
+                      size="xs"
+                    />
+                    <h2 class="text-base font-semibold text-highlighted">
+                      {{ activeSpec.label }}
+                    </h2>
+                  </div>
+                  <p class="mt-1 text-xs text-muted">
                     {{ activeSpec.description }}
                   </p>
                 </div>
@@ -448,10 +532,10 @@ async function save() {
               </div>
             </template>
 
-            <div class="space-y-4">
+            <div class="@container space-y-4">
               <UFormField
                 label="Subject Line"
-                hint="Displayed as the email subject in the recipient's inbox."
+                hint="Shown as the email subject in the recipient's inbox."
                 required
               >
                 <UInput
@@ -466,7 +550,7 @@ async function save() {
 
               <UFormField
                 label="Email Header Title"
-                hint="Primary heading displayed at the top of the notification body."
+                hint="Main title banner shown at the top of the email."
                 required
               >
                 <UInput
@@ -481,7 +565,7 @@ async function save() {
 
               <UFormField
                 label="Notification Message"
-                hint="Compose the formal notification body. Each line break renders as a separate paragraph."
+                hint="Body paragraph above the info table. Press Enter to start a new paragraph."
                 required
               >
                 <UTextarea
@@ -496,41 +580,58 @@ async function save() {
               </UFormField>
 
               <div class="rounded-lg border border-default bg-elevated/30 p-3">
-                <p class="text-xs font-medium text-default">
-                  Insert dynamic data into <span class="font-semibold text-highlighted">{{ activeFieldLabel() }}</span>:
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-xs font-medium text-highlighted">
+                    Insert <code class="rounded bg-elevated px-1 py-0.5 font-mono text-[11px] text-primary">[Tag]</code> into {{ activeFieldLabel() }}
+                  </p>
+                  <span class="text-[11px] text-muted">
+                    Auto-fills inside your sentence
+                  </span>
+                </div>
+                <p class="mt-0.5 text-[11px] text-muted">
+                  {{ editable ? 'Click inside any field above, then click a tag to type it at your cursor (e.g. [Group] becomes Enterprise Risk).' : 'Read-only preview. Start a draft version to insert tags into the text above.' }}
                 </p>
-                <div class="mt-2 flex flex-wrap gap-1.5">
+                <div class="mt-2.5 flex flex-wrap gap-1.5">
                   <UTooltip
                     v-for="v in activeSpec.variables"
                     :key="v.key"
-                    :text="`Example: ${v.sample}`"
+                    :text="`Inserts ${v.token} → e.g. &quot;${v.sample}&quot;`"
                   >
                     <UButton
                       type="button"
                       color="neutral"
                       variant="outline"
                       size="xs"
-                      icon="i-lucide-plus"
-                      :label="v.label"
+                      :aria-label="v.label"
                       :disabled="!editable || busy"
                       @click="insertTag(v.token)"
-                    />
+                    >
+                      <span class="font-mono text-[11px]">[{{ v.label }}]</span>
+                    </UButton>
                   </UTooltip>
                 </div>
               </div>
             </div>
           </UCard>
 
-          <!-- Card 2: Compact Checklist for Summary Information Table -->
+          <!-- Card 2: Structured Info Table Below Message -->
           <UCard>
             <template #header>
-              <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 class="text-sm font-semibold text-highlighted">
-                    Summary Attributes
-                  </h3>
-                  <p class="mt-0.5 text-xs text-muted">
-                    Select the {{ moduleFullName }} attributes to include in the structured summary table and configure their display sequence.
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UBadge
+                      label="2 · Info Table"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    />
+                    <h3 class="text-sm font-semibold text-highlighted">
+                      Summary Table Rows
+                    </h3>
+                  </div>
+                  <p class="mt-1 text-xs text-muted">
+                    Choose which rows appear in the white info box below your message. Separate from the text above — you don't need to repeat items already written in your paragraph.
                   </p>
                 </div>
                 <UButton
@@ -540,80 +641,133 @@ async function save() {
                   variant="outline"
                   size="xs"
                   icon="i-lucide-copy-check"
-                  label="Apply Selection to All Templates"
+                  label="Apply Rows to All Templates"
                   :disabled="busy"
                   @click="applyFieldsToAll"
                 />
               </div>
             </template>
 
-            <div class="space-y-4">
-              <div class="grid gap-2 sm:grid-cols-2">
-                <label
-                  v-for="field in fieldCatalog"
-                  :key="field.key"
-                  class="flex cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs transition"
-                  :class="isFieldEnabled(field.key)
-                    ? 'border-primary/40 bg-primary/5 font-medium text-highlighted'
-                    : 'border-default bg-default text-muted hover:bg-elevated/40'"
-                >
-                  <span class="flex min-w-0 items-center gap-2">
-                    <UCheckbox
-                      :model-value="isFieldEnabled(field.key)"
-                      :disabled="!editable || busy"
-                      :aria-label="`Show ${field.label}`"
-                      @update:model-value="toggleField(field.key, Boolean($event))"
-                    />
-                    <span class="truncate">{{ field.label }}</span>
+            <div class="@container space-y-4">
+              <div>
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <p class="text-xs font-semibold text-highlighted">
+                    Shown in email table ({{ selectedFieldObjects.length }})
+                  </p>
+                  <span
+                    v-if="selectedFieldObjects.length > 1"
+                    class="text-[11px] text-muted"
+                  >
+                    {{ editable ? 'Drag rows or use arrows to reorder' : 'Top to bottom order' }}
                   </span>
-                  <span class="shrink-0 truncate text-[11px] font-normal text-muted">
-                    {{ field.sample }}
-                  </span>
-                </label>
-              </div>
+                </div>
 
-              <div
-                v-if="selectedFieldObjects.length > 1"
-                class="rounded-lg border border-default bg-elevated/30 p-3"
-              >
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                  Attribute Display Sequence ({{ selectedFieldObjects.length }} selected)
-                </p>
-                <div class="mt-2 flex flex-wrap gap-1.5">
+                <div
+                  v-if="selectedFieldObjects.length === 0"
+                  class="rounded-lg border border-dashed border-default bg-elevated/20 px-3 py-4 text-center text-xs text-muted"
+                >
+                  No summary table will be shown below the message. Check a row below if you want to include one.
+                </div>
+
+                <div
+                  v-else
+                  class="divide-y divide-default overflow-hidden rounded-lg border border-default bg-default"
+                >
                   <div
                     v-for="(item, idx) in selectedFieldObjects"
                     :key="item.key"
-                    class="inline-flex items-center gap-1 rounded-md border border-default bg-default px-2 py-1 text-xs text-default"
+                    class="flex items-center justify-between gap-2.5 px-3 py-2 text-xs transition"
+                    :class="[
+                      editable && selectedFieldObjects.length > 1 ? 'cursor-grab select-none active:cursor-grabbing' : '',
+                      draggingFieldKey === item.key ? 'bg-elevated/50 opacity-45' : '',
+                      dragOverFieldKey === item.key && draggingFieldKey !== item.key ? 'bg-primary/5 ring-1 ring-inset ring-primary/50' : '',
+                    ]"
+                    :draggable="editable && !busy && selectedFieldObjects.length > 1"
+                    @dragstart="onFieldDragStart(item.key, $event)"
+                    @dragover="onFieldDragOver(item.key, $event)"
+                    @drop.prevent="onFieldDrop(item.key)"
+                    @dragend="onFieldDragEnd"
                   >
-                    <span class="text-[11px] font-semibold text-muted">{{ idx + 1 }}.</span>
-                    <span class="font-medium">{{ item.label }}</span>
-                    <template v-if="editable">
+                    <UIcon
+                      v-if="editable && selectedFieldObjects.length > 1"
+                      name="i-lucide-grip-vertical"
+                      class="size-3.5 shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
+                    <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                      <UCheckbox
+                        :model-value="true"
+                        :disabled="!editable || busy"
+                        :aria-label="`Show ${item.label}`"
+                        @update:model-value="toggleField(item.key, Boolean($event))"
+                      />
+                      <span class="w-4 shrink-0 text-right font-mono text-[11px] text-muted">
+                        {{ idx + 1 }}.
+                      </span>
+                      <span class="min-w-0 flex-1 truncate font-medium text-highlighted">
+                        {{ item.label }}
+                      </span>
+                      <span class="hidden max-w-[14rem] shrink-0 truncate text-[11px] text-muted sm:inline">
+                        {{ item.sample }}
+                      </span>
+                    </label>
+
+                    <div
+                      v-if="editable && selectedFieldObjects.length > 1"
+                      class="flex shrink-0 items-center gap-0.5"
+                    >
                       <button
                         type="button"
-                        class="ms-0.5 rounded p-0.5 text-muted hover:bg-elevated hover:text-highlighted disabled:opacity-30"
-                        :aria-label="`Move ${item.label} earlier`"
+                        class="rounded p-1 text-muted hover:bg-elevated hover:text-highlighted disabled:opacity-30"
+                        :aria-label="`Move ${item.label} up`"
                         :disabled="busy || idx === 0"
                         @click="moveField(item.key, -1)"
                       >
                         <UIcon
-                          name="i-lucide-chevron-left"
-                          class="size-3"
+                          name="i-lucide-chevron-up"
+                          class="size-3.5"
                         />
                       </button>
                       <button
                         type="button"
-                        class="rounded p-0.5 text-muted hover:bg-elevated hover:text-highlighted disabled:opacity-30"
-                        :aria-label="`Move ${item.label} later`"
+                        class="rounded p-1 text-muted hover:bg-elevated hover:text-highlighted disabled:opacity-30"
+                        :aria-label="`Move ${item.label} down`"
                         :disabled="busy || idx === selectedFieldObjects.length - 1"
                         @click="moveField(item.key, 1)"
                       >
                         <UIcon
-                          name="i-lucide-chevron-right"
-                          class="size-3"
+                          name="i-lucide-chevron-down"
+                          class="size-3.5"
                         />
                       </button>
-                    </template>
+                    </div>
                   </div>
+                </div>
+              </div>
+
+              <div v-if="unselectedFieldObjects.length > 0">
+                <p class="mb-2 text-xs font-medium text-muted">
+                  Not shown ({{ unselectedFieldObjects.length }} optional {{ unselectedFieldObjects.length === 1 ? 'row' : 'rows' }})
+                </p>
+                <div class="grid gap-2 @md:grid-cols-2">
+                  <label
+                    v-for="field in unselectedFieldObjects"
+                    :key="field.key"
+                    class="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-default bg-elevated/20 px-3 py-2 text-xs text-muted transition hover:bg-elevated/40"
+                  >
+                    <span class="flex min-w-0 items-center gap-2">
+                      <UCheckbox
+                        :model-value="false"
+                        :disabled="!editable || busy"
+                        :aria-label="`Show ${field.label}`"
+                        @update:model-value="toggleField(field.key, Boolean($event))"
+                      />
+                      <span class="truncate">{{ field.label }}</span>
+                    </span>
+                    <span class="shrink-0 truncate text-[11px]">
+                      {{ field.sample }}
+                    </span>
+                  </label>
                 </div>
               </div>
             </div>
@@ -622,6 +776,7 @@ async function save() {
 
         <!-- Sticky Right Column: Live Email Preview -->
         <UCard
+          v-if="showSidePreview"
           class="xl:sticky xl:top-4"
           :ui="{ body: 'p-0 sm:p-0' }"
         >
@@ -637,13 +792,25 @@ async function save() {
                     Notification Preview
                   </h3>
                 </div>
-                <UBadge
-                  v-if="previewBusy"
-                  label="Refreshing..."
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                />
+                <div class="flex items-center gap-1.5">
+                  <UBadge
+                    v-if="previewBusy"
+                    label="Refreshing..."
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                  />
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-maximize-2"
+                    label="Full view"
+                    aria-label="Open full-width email preview"
+                    @click="previewDrawerOpen = true"
+                  />
+                </div>
               </div>
 
               <div class="rounded-md border border-default bg-elevated/40 px-3 py-2 text-xs">
@@ -689,6 +856,61 @@ async function save() {
           />
         </UCard>
       </div>
+
+      <!-- Full-width Slideover Preview (ideal on laptop screens or when side preview is hidden) -->
+      <USlideover
+        v-model:open="previewDrawerOpen"
+        title="Email Preview"
+        :description="activeSpec ? activeSpec.label : undefined"
+        :ui="{ content: 'sm:max-w-2xl', body: 'p-0 flex flex-col' }"
+      >
+        <template #body>
+          <div
+            v-if="previewDrawerOpen && activeSpec"
+            class="flex min-h-0 flex-1 flex-col"
+          >
+            <div class="space-y-2 border-b border-default px-4 py-3">
+              <div class="rounded-md border border-default bg-elevated/40 px-3 py-2 text-xs">
+                <span class="text-muted">Subject: </span>
+                <span class="font-semibold text-highlighted">{{ previewSubject || '—' }}</span>
+              </div>
+              <div
+                v-if="activeSpec.has_email_actions"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/30 bg-success/5 px-3 py-2 text-xs"
+              >
+                <span class="flex items-center gap-1.5 font-medium text-success">
+                  <UIcon
+                    name="i-lucide-mouse-pointer-click"
+                    class="size-3.5 shrink-0"
+                  />
+                  {{ actionControlsText }}
+                </span>
+                <USwitch
+                  v-model="showActionButtons"
+                  size="xs"
+                  aria-label="Preview direct email decision controls"
+                />
+              </div>
+            </div>
+            <UAlert
+              v-if="previewError"
+              color="error"
+              variant="subtle"
+              icon="i-lucide-circle-alert"
+              class="m-4"
+              title="Preview failed"
+              :description="previewError"
+            />
+            <iframe
+              v-else
+              :srcdoc="previewHtml"
+              title="Full-width email template preview"
+              sandbox=""
+              class="min-h-[36rem] w-full flex-1 border-0 bg-[#f3f4f6]"
+            />
+          </div>
+        </template>
+      </USlideover>
     </div>
   </div>
 </template>
