@@ -1172,26 +1172,6 @@ const highestCategoryTooltip = computed(() => {
           :label="detail.can_decide ? 'Decide in Approval' : 'Open in Approval'"
         />
         <UButton
-          v-if="detail.can_start_update"
-          size="xs"
-          color="warning"
-          variant="soft"
-          icon="i-lucide-refresh-cw"
-          label="Update BIA"
-          :loading="startingUpdate"
-          :disabled="startingUpdate"
-          @click="startUpdate"
-        />
-        <UButton
-          v-else-if="detail.update_draft"
-          :to="detail.update_draft.status === 'draft' ? biaPath('manage', detail.update_draft.id) : { path: `/bianca/monitoring/${detail.update_draft.id}`, query: origin ? { from: origin } : undefined }"
-          size="xs"
-          color="warning"
-          variant="subtle"
-          icon="i-lucide-arrow-up-right"
-          :label="`Update: ${detail.update_draft.ref_no}`"
-        />
-        <UButton
           v-if="detail.can_manage_need_update && !detail.needs_update"
           size="xs"
           color="neutral"

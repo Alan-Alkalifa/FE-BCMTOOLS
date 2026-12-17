@@ -205,6 +205,44 @@ function statusLabel(step: BiaSharedSignoffStep) {
         :description="data.decision_note || 'Waiting for BCM admin to assign a different Target Shared BIA or close without sharing.'"
       />
 
+      <!-- Visual coverage summary -->
+      <UCard :ui="{ body: 'p-4 sm:p-4' }">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <p class="text-xs font-medium uppercase tracking-wide text-muted">
+              Cancelled group
+            </p>
+            <p class="font-semibold text-highlighted">
+              {{ data.source?.ref_no ?? `BIA #${data.source_assessment_id}` }} · {{ data.source_org_group || '—' }}
+            </p>
+            <p
+              v-if="data.cancel_reason"
+              class="mt-0.5 text-xs text-muted line-clamp-2"
+            >
+              Reason: {{ data.cancel_reason }}
+            </p>
+          </div>
+          <UIcon
+            name="i-lucide-arrow-right"
+            class="hidden size-5 shrink-0 text-primary sm:block"
+          />
+          <div class="min-w-0 sm:text-right">
+            <p class="text-xs font-medium uppercase tracking-wide text-muted">
+              Covered by (Target BIA)
+            </p>
+            <p class="font-semibold text-highlighted">
+              {{ data.target?.ref_no ?? 'Not assigned' }} · {{ data.target?.org_group || '—' }}
+            </p>
+            <p
+              v-if="data.target?.directorate"
+              class="mt-0.5 text-xs text-muted"
+            >
+              {{ data.target.directorate }}
+            </p>
+          </div>
+        </div>
+      </UCard>
+
       <!-- Side-by-side Origin vs Target -->
       <div class="grid gap-4 lg:grid-cols-2">
         <UCard>
@@ -369,7 +407,7 @@ function statusLabel(step: BiaSharedSignoffStep) {
               variant="subtle"
               size="xs"
             >
-              {{ row.original.side === 'origin' ? 'Origin BIA' : row.original.side === 'target' ? 'Target BIA' : 'Shared' }}
+              {{ row.original.side === 'origin' ? 'Cancelled group' : row.original.side === 'target' ? 'Target BIA' : 'Shared' }}
             </UBadge>
           </template>
           <template #name-cell="{ row }">
