@@ -13,7 +13,7 @@ import type { RaAssessmentSummary, RaLocation, RaLocationDetail, RaUserRef } fro
  *
  * The six tabs of an RA (Details first); Hazards and Result and sign-off open once it exists.
  * New building (not opened from a building page): no building is picked. The new building is
- * typed in the Details card and the tabs (Building location with the editable map and address
+ * typed in the Details card and the tabs (Location and contacts with the editable map and address
  * search, Occupants, Recovery) and saved with the RA in one go, or nothing is. Create assessment
  * checks every tab, shows what is missing on each, and asks first.
  */
@@ -400,7 +400,7 @@ const tab = computed<RaTab>(() => {
 function selectTab(value: string | number) {
   void router.replace({ query: { ...route.query, tab: String(value) } })
 }
-// Nearby places are suggested once Building location has been opened: nothing the user hasn't
+// Nearby places are suggested once Location and contacts has been opened: nothing the user hasn't
 // seen is saved with the building.
 const contactsSeen = ref(false)
 watch(tab, (value) => {
@@ -412,7 +412,7 @@ watch(tab, (value) => {
 const missing = reactive<Record<RaTab, number>>({ details: 0, location: 0, occupants: 0, recovery: 0, hazards: 0, result: 0 })
 const TAB_ITEMS: { label: string, value: RaTab, icon: string, slot: RaTab }[] = [
   { label: 'Details', value: 'details', icon: 'i-lucide-file-text', slot: 'details' },
-  { label: 'Building location', value: 'location', icon: 'i-lucide-map-pin', slot: 'location' },
+  { label: 'Location and contacts', value: 'location', icon: 'i-lucide-map-pin', slot: 'location' },
   { label: 'Occupants', value: 'occupants', icon: 'i-lucide-users', slot: 'occupants' },
   { label: 'Recovery', value: 'recovery', icon: 'i-lucide-life-buoy', slot: 'recovery' },
   { label: 'Hazards', value: 'hazards', icon: 'i-lucide-list-checks', slot: 'hazards' },

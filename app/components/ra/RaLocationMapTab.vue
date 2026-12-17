@@ -9,14 +9,16 @@ import type { RaLocationDetail, RaContactPin, RaPin } from '~/composables/useRa'
  * The map shows the area of the building's zip code (its villages' boundaries, from the region
  * list), so the pin is easy to place; a new zip code moves the view.
  */
-/** `draft`: not saved here; the page collects the pin (`collect`) and saves it with the rest. */
-const props = defineProps<{ location: RaLocationDetail, draft?: boolean, places?: RaContactPin[] }>()
+/** `draft`: not saved here; the page collects the pin (`collect`) and saves it with the rest.
+ *  `embedded`: saved by the parent's own button, which also owns the unsaved-changes state. */
+const props = defineProps<{ location: RaLocationDetail, draft?: boolean, embedded?: boolean, places?: RaContactPin[] }>()
 const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
 
 const ra = useRaModule()
 const { can } = useAuth()
 const toast = useToast()
-const dirty = useRaDirty()
+const sharedDirty = useRaDirty()
+const dirty = props.embedded ? undefined : sharedDirty
 const formError = ref<string | null>(null)
 
 const pin = ref<RaPin | null>(raPin(props.location))
@@ -78,7 +80,7 @@ function collect(): { latitude: number | null, longitude: number | null } | null
   return { latitude: pin.value?.lat ?? null, longitude: pin.value?.lng ?? null }
 }
 // `pin`: the new building page suggests emergency places around it before it is saved.
-defineExpose({ collect, pin })
+defineExpose({ collect, pin, changed })
 
 async function save(next: RaPin | null) {
   formError.value = null
@@ -320,7 +322,7 @@ function googleMapsUrl(point: RaPin) {
     </div>
 
     <template
-      v-if="!draft"
+      v-if="!draft && !embedded"
       #footer
     >
       <div class="flex flex-wrap items-center justify-end gap-2">

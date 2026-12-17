@@ -38,11 +38,14 @@ const props = defineProps<{
   save?: (rows: Values[]) => Promise<RaLocationDetail>
   /** Not saved here: the page collects the rows (`collect`) and saves them with the rest. */
   draft?: boolean
+  /** Saved by the page's own button, which also owns the unsaved-changes state. */
+  embedded?: boolean
 }>()
 const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
 
 const toast = useToast()
-const dirty = useRaDirty()
+const sharedDirty = useRaDirty()
+const dirty = props.embedded ? undefined : sharedDirty
 const formError = ref<string | null>(null)
 const errors = ref<Record<number, string>>({})
 const snapshot = ref('')
@@ -188,8 +191,6 @@ function collect(): Values[] | null {
     })),
   )
 }
-defineExpose({ collect })
-
 async function onSave() {
   const payload = collect()
   if (!payload || !props.save) return
@@ -201,6 +202,13 @@ async function onSave() {
     formError.value = apiErrorMessage(error)
   }
 }
+const changed = computed(() => content() !== snapshot.value)
+/** True when nothing stops the rows: they were saved, or there is nothing to save. */
+async function submit() {
+  await onSave()
+  return !formError.value
+}
+defineExpose({ collect, changed, submit })
 </script>
 
 <template>
@@ -398,7 +406,7 @@ async function onSave() {
     </UCard>
 
     <div
-      v-if="!draft"
+      v-if="!draft && !embedded"
       class="flex justify-end"
     >
       <UButton

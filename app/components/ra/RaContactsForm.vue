@@ -22,6 +22,8 @@ import type { RaEmergencyPlace, RaNearbyKind, RaNearbyPlace } from '~/composable
 const props = withDefaults(defineProps<{
   location: RaLocationDetail
   draft?: boolean
+  /** Saved by the parent's own button, which also owns the unsaved-changes state. */
+  embedded?: boolean
   /** The pin to look around, when it isn't the saved one (a building not saved yet). */
   pin?: RaPin | null
   /** Look up nearby places: the contacts are on screen and the user may edit them. */
@@ -32,6 +34,7 @@ const props = withDefaults(defineProps<{
   readonly?: boolean
 }>(), {
   draft: false,
+  embedded: false,
   pin: undefined,
   suggest: false,
   city: undefined,
@@ -40,7 +43,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ saved: [location: RaLocationDetail], places: [places: RaContactPin[]] }>()
 
 const toast = useToast()
-const dirty = useRaDirty()
+const sharedDirty = useRaDirty()
+const dirty = props.embedded ? undefined : sharedDirty
 const formError = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 const snapshot = ref('')
@@ -269,9 +273,10 @@ function needed(kind: RaContactKind): ('name' | 'phone' | 'group_name' | 'floor'
 }
 
 /** Rows with nothing filled in are dropped; a row with anything in it needs every field. */
-function validate() {
+function validate(left: Row[] = []) {
   const errors: Record<string, string> = {}
   for (const row of rows.value) {
+    if (left.includes(row)) continue
     const fields = needed(row.kind)
     if (!fields.some((field) => row[field].trim())) continue
     for (const field of fields) {
@@ -286,22 +291,40 @@ function filled(row: Row) {
   return needed(row.kind).some((field) => row[field].trim())
 }
 
-/** The contacts to save, or null when a row is incomplete (the messages show). */
-function collect(): RaContact[] | null {
+/** Kinds whose incomplete draft the last `collect` left out: it is offered again. */
+let skipped = new Set<RaContactKind>()
+
+/**
+ * The contacts to save, or null when a row is incomplete (the messages show). `skipDrafts`:
+ * leave out a suggested contact the user hasn't touched and that lacks a detail, so it doesn't
+ * stop the pin from being saved with it.
+ */
+function collect({ skipDrafts = false } = {}): RaContact[] | null {
   formError.value = null
-  if (!validate()) {
+  const left = skipDrafts
+    ? rows.value.filter((row) => untouched(row) && needed(row.kind).some((field) => !row[field].trim()))
+    : []
+  skipped = new Set(left.map((row) => row.kind))
+  if (!validate(left)) {
     formError.value = 'Every contact needs all of its details. Fill in the fields marked below, or remove the row.'
     return null
   }
   return rows.value
-    .filter(filled)
+    .filter((row) => filled(row) && !left.includes(row))
     // Only a contact still linked to its nearby place sends its reference.
     .map((row) => {
       const { osm_ref: ref, ...contact } = values(row)
       return blankToNull(ref && linked(row) ? { ...contact, osm_ref: ref } : contact) as RaContact
     })
 }
-defineExpose({ collect })
+/** Saved by the parent: no new draft for a kind that was saved. */
+function markSaved() {
+  for (const kind of RA_NEARBY_KINDS) {
+    if (!skipped.has(kind)) settled.add(kind)
+  }
+}
+const changed = computed(() => content() !== snapshot.value)
+defineExpose({ collect, markSaved, changed })
 
 async function save() {
   const contacts = collect()
@@ -565,7 +588,7 @@ async function save() {
     />
 
     <div
-      v-if="!draft"
+      v-if="!draft && !embedded"
       class="flex justify-end"
     >
       <UButton

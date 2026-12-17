@@ -1155,7 +1155,7 @@ test('the Details tab shows the building with one name, and edits it with the RA
   await expect(page.getByRole('heading', { name: 'Organization', exact: true })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Head office code' })).toBeVisible()
   const tabs = page.getByRole('main').getByRole('tablist')
-  for (const label of ['Details', 'Building location', 'Occupants', 'Recovery', 'Hazards', 'Result and sign-off']) {
+  for (const label of ['Details', 'Location and contacts', 'Occupants', 'Recovery', 'Hazards', 'Result and sign-off']) {
     await expect(tabs.getByRole('tab', { name: new RegExp(`^${label}`) })).toBeVisible()
   }
   // Saved with the RA from the top bar.
@@ -1517,7 +1517,7 @@ test('a new building is entered in full with its RA, and saved with it in one go
   await page.getByLabel('Reason for assessment').click({ timeout: 60_000 })
   await page.getByRole('option', { name: /New building/ }).click()
   const tabs = page.getByRole('main').getByRole('tablist')
-  for (const name of ['Details', 'Building location', 'Occupants', 'Recovery']) {
+  for (const name of ['Details', 'Location and contacts', 'Occupants', 'Recovery']) {
     await expect(tabs.getByRole('tab', { name })).toBeEnabled()
   }
   // Hazards and Result and sign-off are not shown until the assessment exists.
@@ -1527,7 +1527,7 @@ test('a new building is entered in full with its RA, and saved with it in one go
   await expect(page.getByRole('button', { name: 'Add head office' })).toHaveCount(0)
 
   // Nothing is sent while the building's details are missing: the tab with the problem opens.
-  await page.getByRole('tab', { name: 'Building location' }).click()
+  await page.getByRole('tab', { name: 'Location and contacts' }).click()
   await page.getByRole('button', { name: 'Create assessment' }).click()
   await expect(tabs.getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('Enter the building name.')).toBeVisible()
@@ -1539,7 +1539,7 @@ test('a new building is entered in full with its RA, and saved with it in one go
     await page.getByRole('button', { name: label, exact: true }).click()
     await page.getByRole('option', { name: option, exact: true }).click()
   }
-  await page.getByRole('tab', { name: 'Building location' }).click()
+  await page.getByRole('tab', { name: 'Location and contacts' }).click()
   await page.getByPlaceholder('-6.271633, 106.719358').fill('-6.2, 106.8')
   await page.getByRole('button', { name: 'Show on map' }).click()
   await page.getByRole('button', { name: 'Add police station' }).click()
@@ -1551,7 +1551,7 @@ test('a new building is entered in full with its RA, and saved with it in one go
   await page.getByRole('textbox', { name: 'LICOM mobile number' }).fill('081234567890')
   // An incomplete contact stops it too, on its own tab.
   await page.getByRole('button', { name: 'Create assessment' }).click()
-  await expect(tabs.getByRole('tab', { name: 'Building location' })).toHaveAttribute('aria-selected', 'true')
+  await expect(tabs.getByRole('tab', { name: 'Location and contacts' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByText('Required.').first()).toBeVisible()
   await page.getByRole('textbox', { name: /^Phone/ }).fill('110')
   await page.getByRole('textbox', { name: /^Address/ }).last().fill('Jl. Menteng')
@@ -1946,4 +1946,30 @@ test('every column of the RA tables sorts on the server, as SCCA\'s', async ({ p
   const waiting = page.waitForRequest((r) => r.url().includes('/api/ra/approvals/inbox') && r.url().includes('sort=working_days_waiting'))
   await inbox.getByRole('button', { name: 'Assess days', exact: true }).click()
   expect(new URL((await waiting).url()).searchParams.get('dir')).toBe('desc')
+})
+
+test('the building tabs of an RA save with the button in the top bar', async ({ page }) => {
+  const log = await mockRa(page)
+  await page.goto('/ra/manage/1?tab=location')
+  const saveLocation = page.getByRole('button', { name: 'Save location and contacts' })
+  // Greyed out until something changes, as the other tabs' Save.
+  await expect(saveLocation).toBeDisabled({ timeout: 60_000 })
+  await page.getByRole('button', { name: 'Add police station' }).click()
+  await page.getByPlaceholder('Name').last().fill('Polsek Menteng')
+  await page.getByRole('textbox', { name: /^Phone/ }).last().fill('110')
+  await page.getByRole('textbox', { name: /^Address/ }).last().fill('Jl. Menteng')
+  await saveLocation.click()
+  await expect.poll(() => log.lists.contacts?.length ?? 0).toBe(1)
+  await expect(page.getByRole('button', { name: /^Save (pin|contacts)$/ })).toHaveCount(0)
+
+  await page.getByRole('tab', { name: 'Occupants' }).click()
+  const save = page.getByRole('button', { name: 'Save divisions' })
+  await expect(save).toBeDisabled()
+  await page.getByRole('button', { name: /^Remove / }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove division' }).click()
+  // Kept here until saved.
+  expect(log.lists.occupants).toBeUndefined()
+  await save.click()
+  await expect(page.getByText('Divisions saved').first()).toBeVisible()
+  expect(log.lists.occupants).toHaveLength(1)
 })

@@ -131,7 +131,7 @@ const windowNote = computed(() => {
 })
 
 /** Manage: the open tab's Save is in the top bar. It submits that tab's form by id. The building
- *  tabs (Building location, Occupants, Recovery) save in their own cards. */
+ *  tabs (Location and contacts, Occupants, Recovery) give their own save (`buildingSave`). */
 const SAVE_LABELS: Partial<Record<Tab, string>> = {
   details: 'Save assessment',
   hazards: 'Save ratings',
@@ -141,6 +141,16 @@ const FORM_IDS: Partial<Record<Tab, string>> = { details: 'ra-form-details', haz
 const saveLabel = computed(() =>
   props.section === 'manage' && assessment.value?.can_edit ? SAVE_LABELS[tab.value] : undefined,
 )
+/** What a building tab (RaBuildingTab) gives the top bar. */
+type BuildingTab = { saveLabel?: string, canSave: boolean, save: () => Promise<void> }
+const locationTab = useTemplateRef<BuildingTab>('locationTab')
+const occupantsTab = useTemplateRef<BuildingTab>('occupantsTab')
+const recoveryTab = useTemplateRef<BuildingTab>('recoveryTab')
+/** The open building tab, when it has something this user can save. */
+const buildingSave = computed(() => {
+  const open = { location: locationTab, occupants: occupantsTab, recovery: recoveryTab }[tab.value as string]?.value
+  return open?.saveLabel ? open : undefined
+})
 /** Manage, a draft the user may edit: Upload Excel replaces its ratings from the workbook. */
 const canUpload = computed(() => props.section === 'manage' && !!assessment.value?.can_edit)
 const uploading = ref(false)
@@ -167,7 +177,7 @@ const missing = computed(() =>
 )
 const TAB_ITEMS = [
   { label: 'Details', value: 'details', icon: 'i-lucide-file-text', slot: 'details' },
-  { label: 'Building location', value: 'location', icon: 'i-lucide-map-pin', slot: 'location' },
+  { label: 'Location and contacts', value: 'location', icon: 'i-lucide-map-pin', slot: 'location' },
   { label: 'Occupants', value: 'occupants', icon: 'i-lucide-users', slot: 'occupants' },
   { label: 'Recovery', value: 'recovery', icon: 'i-lucide-life-buoy', slot: 'recovery' },
   { label: 'Hazards', value: 'hazards', icon: 'i-lucide-list-checks', slot: 'hazards' },
@@ -334,7 +344,7 @@ async function moveVersion() {
       />
       <!-- Manage: one Save in the top bar for the open tab. -->
       <UBadge
-        v-if="saveLabel && dirty"
+        v-if="(saveLabel || buildingSave) && dirty"
         color="warning"
         variant="subtle"
         icon="i-lucide-circle-dot"
@@ -348,6 +358,14 @@ async function moveVersion() {
         :label="saveLabel"
         :disabled="!dirty"
         :loading="saving"
+      />
+      <UButton
+        v-else-if="buildingSave"
+        icon="i-lucide-save"
+        :label="buildingSave.saveLabel"
+        :disabled="!buildingSave.canSave"
+        :loading="saving"
+        @click="buildingSave.save()"
       />
     </template>
 
@@ -527,6 +545,7 @@ async function moveVersion() {
         </template>
         <template #location>
           <RaBuildingTab
+            ref="locationTab"
             part="location"
             :location-id="assessment.location.id"
             :editable="!!view?.can_edit"
@@ -535,6 +554,7 @@ async function moveVersion() {
         </template>
         <template #occupants>
           <RaBuildingTab
+            ref="occupantsTab"
             part="occupants"
             :location-id="assessment.location.id"
             :editable="!!view?.can_edit"
@@ -543,6 +563,7 @@ async function moveVersion() {
         </template>
         <template #recovery>
           <RaBuildingTab
+            ref="recoveryTab"
             part="recovery"
             :location-id="assessment.location.id"
             :editable="!!view?.can_edit"

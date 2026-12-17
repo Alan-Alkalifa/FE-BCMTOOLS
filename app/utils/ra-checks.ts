@@ -13,7 +13,7 @@ export const RA_TABS = ['details', 'location', 'occupants', 'recovery', 'hazards
 export type RaTab = (typeof RA_TABS)[number]
 
 /** Links and emails from before the six tabs: the old tab names open the tab that holds them now
- *  (the map and contacts are on Building location, the team and call tree on Recovery, the risk
+ *  (the map and contacts are on Location and contacts, the team and call tree on Recovery, the risk
  *  summary and sign-off on Result and sign-off). */
 const LEGACY_TABS: Record<string, RaTab> = {
   map: 'location',
