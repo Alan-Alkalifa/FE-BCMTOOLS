@@ -209,7 +209,7 @@ async function confirmAs(page: Page, action: string) {
 
 test('the nearby emergency places are switched on, with their radius and places per kind', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=emergency-places')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=places')
   const card = page.getByTestId('nearby-emergency-source')
   await expect(card.getByRole('heading', { name: 'Nearby emergency places' })).toBeVisible({ timeout: 60_000 })
   await expect(card.getByRole('definition').filter({ hasText: /^Geoapify$/ })).toBeVisible()
@@ -249,7 +249,7 @@ test('the night read of every city\'s places has its settings, status and Read n
     if (request.method() === 'PUT') puts.push(request.postDataJSON())
     return route.fulfill({ json: status })
   })
-  await page.goto('/admin/ra-config?tab=emergency-places')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=places')
   const card = page.getByTestId('nearby-emergency-source')
   await expect(card.getByTestId('emergency-places-status')).toContainText('12 of 514 cities read, 340 places kept. 120 of 2.700 Geoapify credits used today.', { timeout: 60_000 })
   await expect(card.getByTestId('emergency-places-status')).toContainText('Sites corrections not read yet.')
@@ -271,7 +271,7 @@ test('without a Geoapify key the nearby places say they use the public server', 
   await page.route(/\/api\/admin\/ra-config\/nearby-emergency/, (route) => route.fulfill({ json: {
     enabled: true, radius_km: 5, per_kind: 3, daily_limit: 1000, calls_today: 0, source: 'OpenStreetMap Overpass (no Geoapify key)', key_set: false,
   } }))
-  await page.goto('/admin/ra-config?tab=emergency-places')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=places')
   const card = page.getByTestId('nearby-emergency-source')
   await expect(card.getByText('OpenStreetMap Overpass (no Geoapify key)')).toBeVisible({ timeout: 60_000 })
   await expect(card.getByText('No API key (using the public OpenStreetMap server)')).toBeVisible()
@@ -281,7 +281,7 @@ test('without a Geoapify key the nearby places say they use the public server', 
 
 test('without ra.config.manage the nearby places are read-only', async ({ page }) => {
   await mockLiveSources(page, ['ra.config.view'])
-  await page.goto('/admin/ra-config?tab=emergency-places')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=places')
   const card = page.getByTestId('nearby-emergency-source')
   await expect(card.getByRole('switch', { name: 'Suggest nearby places' })).toBeDisabled({ timeout: 60_000 })
   await expect(card.getByRole('button', { name: 'Save nearby places' })).toHaveCount(0)
@@ -318,20 +318,21 @@ test('past disasters from BNPB\'s DIBI say when they were read, and link to Mast
 
 test('WHO\'s outbreak news and OpenAQ\'s air quality are set beside past disasters', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=who')
   const who = page.getByTestId('who-source')
   await expect(who.getByRole('heading', { name: 'Disease outbreaks from WHO' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('who-status')).toContainText('154 news items from 14 Jun 1996 to 11 Jan 2024.')
-  await who.getByRole('button', { name: 'Hazard WHO\'s news counts for' }).click()
-  await page.getByRole('option', { name: 'H12 · Kontaminasi Air' }).click()
+  await expect(who).toContainText('Set which hazard these count as in Master hazard.')
+  await expect(who.getByRole('button', { name: /counts for/ })).toHaveCount(0)
   await who.getByRole('button', { name: 'Save WHO settings' }).click()
   await confirmAs(page, 'Save settings')
   await expect(page.getByText('WHO outbreak news settings saved').first()).toBeVisible()
-  expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/outbreaks'))!.body).toEqual({ enabled: true, hazard_code: 'H12' })
+  expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/outbreaks'))!.body).toEqual({ enabled: true })
   await who.getByRole('button', { name: 'Read WHO now' }).click()
   await confirmAs(page, 'Read now')
   await expect(who.getByText('HTTP 503 from WHO.')).toBeVisible()
 
+  await page.getByRole('navigation', { name: 'API settings' }).getByRole('button', { name: 'OpenAQ air quality' }).click()
   const openaq = page.getByTestId('openaq-source')
   await expect(openaq.getByText('No OpenAQ API key on the server')).toBeVisible()
   await expect(page.getByTestId('openaq-status')).toContainText('12 of 40 buildings with coordinates read, 9 with a station within 25 km.')
@@ -340,7 +341,7 @@ test('WHO\'s outbreak news and OpenAQ\'s air quality are set beside past disaste
   await confirmAs(page, 'Save settings')
   await expect(page.getByText('OpenAQ settings saved').first()).toBeVisible()
   expect(calls.find((call) => call.method === 'PUT' && call.path.endsWith('/air-quality'))!.body).toEqual({
-    enabled: true, hazard_code: 'H10', threshold: 35.5, every_days: 7,
+    enabled: true, threshold: 35.5, every_days: 7,
   })
   await openaq.getByRole('button', { name: 'Read every building again' }).click()
   await confirmAs(page, 'Read now')
@@ -349,7 +350,7 @@ test('WHO\'s outbreak news and OpenAQ\'s air quality are set beside past disaste
 
 test('BMKG\'s weather warnings are set beside past disasters', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=weather')
   const card = page.getByTestId('weather-source')
   await expect(card.getByRole('heading', { name: 'Weather warnings from BMKG' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('weather-status')).toContainText('31 active, 840 kept, 12 over a building or branch.')
@@ -366,7 +367,7 @@ test('BMKG\'s weather warnings are set beside past disasters', async ({ page }) 
 
 test('WAQI\'s station area and the AQI from which a building is affected are set beside past disasters', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=waqi')
   const card = page.getByTestId('waqi-source')
   await expect(card.getByRole('heading', { name: 'Air quality stations from WAQI' })).toBeVisible({ timeout: 60_000 })
   await expect(card.getByText('No WAQI token on the server')).toBeVisible()
@@ -383,7 +384,7 @@ test('WAQI\'s station area and the AQI from which a building is affected are set
 
 test('GDELT\'s incident news: radius, interval, and themes and keywords per hazard', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=gdelt')
   const card = page.getByTestId('gdelt-source')
   await expect(card.getByRole('heading', { name: 'Incident news from GDELT' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('gdelt-status')).toContainText('420 news places shown. Titles: 380 articles kept, 95 left out (the hazard or the place only in the body), 12 waiting to be checked.')
@@ -424,7 +425,7 @@ test('GDELT\'s incident news: radius, interval, and themes and keywords per haza
 
 test('NASA FIRMS says it needs a MAP_KEY, and its radius, satellites and confidence are saved', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=firms')
   const card = page.getByTestId('firms-source')
   await expect(card.getByRole('heading', { name: 'Fire hotspots from NASA FIRMS' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('firms-no-key')).toContainText('FIRMS stays off until the administrator sets FIRMS_MAP_KEY.')
@@ -450,7 +451,7 @@ test('NASA FIRMS says it needs a MAP_KEY, and its radius, satellites and confide
 
 test('GDACS: radius and the disasters shown', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=gdacs')
   const card = page.getByTestId('gdacs-source')
   await expect(card.getByRole('heading', { name: 'Disaster alerts from GDACS' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('gdacs-status')).toContainText('312 alerts kept. The past year is being read, back to 1 Mar 2026 so far.')
@@ -474,7 +475,7 @@ test('GDACS: radius and the disasters shown', async ({ page }) => {
 
 test('Media Cloud: the strict query, the interval and the collections picked by name', async ({ page }) => {
   const calls = await mockLiveSources(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=mediacloud')
   const card = page.getByTestId('mediacloud-source')
   await expect(card.getByRole('heading', { name: 'Incident news history from Media Cloud' })).toBeVisible({ timeout: 60_000 })
   await expect(card).toContainText('from 1 Jan 2016')
@@ -523,31 +524,48 @@ test('Media Cloud: the strict query, the interval and the collections picked by 
   await expect(page.getByTestId('mediacloud-status')).toContainText('2 due')
 })
 
-test('Past disasters and Emergency places are live tabs of RA configuration, after Access scope', async ({ page }) => {
+test('API settings, with the emergency places, is a live tab of RA configuration after Access scope', async ({ page }) => {
   await mockLiveSources(page)
   await page.goto('/admin/ra-config?tab=past-disasters')
   await expect(page.getByRole('heading', { name: 'Past disasters from BNPB (DIBI)' })).toBeVisible({ timeout: 60_000 })
   // The page's own tabs (the open-pages bar above has tabs too).
   await expect(page.getByRole('main').getByRole('tab')).toHaveText([
     'Versions', 'Hazards and guides', 'Sign-off steps', 'Statements and notes', 'Divisions', 'Reminders and escalation',
-    'Assessment windows', 'Team diagrams', 'Access scope', 'Past disasters', 'Emergency places', 'Changes',
+    'Assessment windows', 'Team diagrams', 'Access scope', 'API settings', 'Changes',
   ])
-  await expect(page.getByRole('tab', { name: 'Past disasters' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'API settings' })).toHaveAttribute('aria-selected', 'true')
   // Live: the module picker and version bar are shown as on every tab, with the live note.
+  // The former Emergency places tab's link opens API settings.
   for (const tab of ['past-disasters', 'emergency-places']) {
     await page.goto(`/admin/ra-config?tab=${tab}`)
     await expect(page.getByTestId('live-note')).toContainText('These settings are live: they apply at once and are not part of a version.', { timeout: 60_000 })
+    if (tab === 'emergency-places') await expect(page.getByTestId('nearby-emergency-source')).toBeVisible()
     await expect(page.getByRole('combobox', { name: 'Version' })).toBeVisible()
     await expect(page.getByRole('combobox', { name: 'Module' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Start draft' })).toBeVisible()
   }
 })
 
+test('API settings lists every source and shows the one picked, kept in the address', async ({ page }) => {
+  await mockLiveSources(page)
+  await page.goto('/admin/ra-config?tab=past-disasters')
+  const list = page.getByRole('navigation', { name: 'API settings' })
+  await expect(list.getByRole('button')).toHaveText([
+    'BNPB past disasters', 'WHO outbreak news', 'OpenAQ air quality', 'BMKG weather warnings', 'WAQI stations', 'GDELT incident news',
+    'Media Cloud history', 'NASA FIRMS hotspots', 'GDACS alerts', 'Sites events', 'Emergency places',
+  ], { timeout: 60_000 })
+  await expect(page.getByTestId('who-source')).toBeHidden()
+  await list.getByRole('button', { name: 'WHO outbreak news' }).click()
+  await expect(page).toHaveURL(/api=who/)
+  await expect(page.getByTestId('who-source')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Past disasters from BNPB (DIBI)' })).toBeHidden()
+})
+
 test('old Sites configuration links to the moved tabs open them in RA configuration, keeping the query', async ({ page }) => {
   await mockLiveSources(page)
   await page.goto('/admin/sites-config?tab=past-disasters&note=1')
   await expect(page).toHaveURL(/\/admin\/ra-config\?tab=past-disasters&note=1$/, { timeout: 60_000 })
-  await expect(page.getByRole('tab', { name: 'Past disasters' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'API settings' })).toHaveAttribute('aria-selected', 'true')
   await page.goto('/admin/sites-config?tab=emergency-places')
   await expect(page).toHaveURL(/\/admin\/ra-config\?tab=emergency-places$/, { timeout: 60_000 })
   await expect(page.getByTestId('nearby-emergency-source')).toBeVisible()
@@ -577,7 +595,7 @@ test('Media Cloud: the reason of the last HTTP error is shown as Media Cloud gav
     history: { cities: 514, hazards: 1, complete: 0, read_until: null, due: 1, failing: 1, stories: 0, tagged: 0, held_from: null, ran_at: '2026-11-24T03:30:00Z', error: reason },
     source: 'Media Cloud', source_url: 'https://www.mediacloud.org/',
   } }))
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=mediacloud')
   const card = page.getByTestId('mediacloud-source')
   await expect(card.getByText('The last read had a problem')).toBeVisible({ timeout: 60_000 })
   await expect(card).toContainText(reason)

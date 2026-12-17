@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. GDELT's news. On the building map, incident news only
+ * RA configuration > API settings. GDELT's news. On the building map, incident news only
  * (the hazards set as Incident, shown in the Type column; BMKG, GDACS and NASA FIRMS cover the
  * disasters): the places news of the last 7 days mentions for each incident hazard's GDELT
  * themes (read every hour) whose headline names the hazard and the place, with the buildings

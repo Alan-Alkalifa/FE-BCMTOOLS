@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Emergency places. The nearby hospitals, police and fire stations a
+ * RA configuration > API settings. The nearby hospitals, police and fire stations a
  * building's emergency contacts start with (OpenStreetMap data): on or off, how far from the
  * building's pin and how many of each. Shows who gives them (Geoapify, or the public
  * OpenStreetMap server without a key) and today's calls against the server's daily limit.

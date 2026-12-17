@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. The disasters and incidents declared in the Sites app,
+ * RA configuration > API settings. The disasters and incidents declared in the Sites app,
  * read by the backend's reminders run (every 30 minutes by default; everything once a day),
  * shown on the RA hazard page for each building they affected. BCM switches the read on or
  * off, sets how often and can read everything at the next run. Live: saved at once.

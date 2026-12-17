@@ -687,7 +687,7 @@ const SITES_CONFIG_EVENTS: Record<string, SitesConfigTab> = {
 }
 
 /** RA activity events about the live settings that moved to RA configuration, with their tab. */
-const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places'> = {
+const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters'> = {
   dibi_settings_updated: 'past-disasters',
   dibi_imported: 'past-disasters',
   outbreak_settings_updated: 'past-disasters',
@@ -699,7 +699,7 @@ const RA_CONFIG_LIVE_EVENTS: Record<string, 'past-disasters' | 'emergency-places
   firms_settings_updated: 'past-disasters',
   gdacs_settings_updated: 'past-disasters',
   sites_events_settings_updated: 'past-disasters',
-  nearby_emergency_settings_updated: 'emergency-places',
+  nearby_emergency_settings_updated: 'past-disasters',
 }
 
 /** One line on what an RA action did, e.g. "Changed address, postal code" or "4 → 5 rows". */

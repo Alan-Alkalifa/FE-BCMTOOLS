@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. WAQI's air quality stations on the building map, read
+ * RA configuration > API settings. WAQI's air quality stations on the building map, read
  * live and never kept: the area around a station and the AQI from which a building inside it is
  * affected. Says when the server has no WAQI token.
  */

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. Media Cloud's news archive as the hazard page's history of
+ * RA configuration > API settings. Media Cloud's news archive as the hazard page's history of
  * each incident hazard, since 2016, with a strict rule: each hazard is searched across all of
  * Indonesia (one of its keywords, set on the GDELT card, in the headline, Indonesian), and a story
  * counts for a city only when its headline also names that city (Indonesia's 514 regencies and

@@ -239,7 +239,7 @@ const trendSummary = computed(() => {
           variant="subtle"
           icon="i-lucide-power-off"
           title="Air quality from OpenAQ is switched off"
-          description="BCM switches it on in Administration › RA configuration › Past disasters."
+          description="BCM switches it on in Administration › RA configuration › API settings."
         />
         <UAlert
           v-else-if="report && !report.configured"

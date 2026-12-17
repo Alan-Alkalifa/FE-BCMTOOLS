@@ -213,7 +213,7 @@ test('the live tabs save at once whichever version is picked, with the version b
   }
   // RA Branch has no draft: the live tabs offer Start draft too.
   await pick(page, 'Module', 'RA Branch')
-  for (const tab of ['Reminders and escalation', 'Access scope', 'Past disasters', 'Emergency places']) {
+  for (const tab of ['Reminders and escalation', 'Access scope', 'API settings']) {
     await page.getByRole('tab', { name: tab }).click()
     await expect(note).toBeVisible()
     await expect(page.getByRole('combobox', { name: 'Version', exact: true })).toBeVisible()

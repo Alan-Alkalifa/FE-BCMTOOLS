@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. WHO's Disease Outbreak News about the country, read daily
+ * RA configuration > API settings. WHO's Disease Outbreak News about the country, read daily
  * by the backend, is shown on one hazard (H11 by default) over its review years. BCM
- * switches it on or off, picks the hazard and can read it now.
+ * switches it on or off and can read it now; the hazard is set in Master data › Master hazard.
  */
 import type { RaOutbreakInput } from '~/composables/useRaConfigAdmin'
 
@@ -10,12 +10,10 @@ const toast = useToast()
 const { can } = useAuth()
 const editable = computed(() => can('ra.config.manage'))
 const { data, error, refresh } = useAsyncData('ra-config-outbreaks', () => raLiveSourcesApi.outbreaks())
-const { data: hazardTypes } = useRaHazardTypes()
-const hazardItems = computed(() => (hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })))
 
-const form = reactive<RaOutbreakInput>({ enabled: true, hazard_code: 'H11' })
+const form = reactive<RaOutbreakInput>({ enabled: true })
 watch(data, (value) => {
-  if (value) Object.assign(form, { enabled: value.enabled, hazard_code: value.hazard_code })
+  if (value) Object.assign(form, { enabled: value.enabled })
 }, { immediate: true })
 
 const busy = ref(false)
@@ -110,20 +108,7 @@ async function readNow() {
         icon="i-lucide-circle-alert"
         :title="errors.form"
       />
-      <UFormField
-        label="Counts for"
-        name="hazard_code"
-        :error="errors.hazard_code"
-      >
-        <USelectMenu
-          v-model="form.hazard_code"
-          value-key="value"
-          :items="hazardItems"
-          :disabled="!editable"
-          class="w-full"
-          aria-label="Hazard WHO's news counts for"
-        />
-      </UFormField>
+      <AdminRaConfigHazardLinkNote />
       <p
         class="text-sm text-muted"
         data-testid="who-status"

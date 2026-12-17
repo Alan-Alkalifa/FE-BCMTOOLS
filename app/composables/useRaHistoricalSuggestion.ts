@@ -6,7 +6,7 @@ import type { RaRatingValue } from '~/utils/ra'
  * BNPB's DIBI speaks first: the rating of its records in the building's regency over the review
  * years. BCM Sites (the events that affected the building) speaks only when DIBI has none.
  * `suggest` is called with the rating; the form uses it to fill an empty rating, and a rating
- * already set is never changed. RA configuration > Past disasters switches the sources on.
+ * already set is never changed. RA configuration > API settings switches the sources on.
  */
 export function useRaHistoricalSuggestion(
   locationId: MaybeRefOrGetter<number>,

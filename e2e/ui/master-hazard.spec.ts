@@ -3,10 +3,10 @@ import { ALL_PERMISSIONS, signIn } from '../fixtures/auth'
 
 test.setTimeout(90_000)
 
-type Source = 'bnpb' | 'gdacs' | 'bmkg' | 'firms'
+type Source = 'bnpb' | 'gdacs' | 'bmkg' | 'firms' | 'who' | 'openaq'
 
 function row(code: string, name: string, type: 'disaster' | 'incident', links: Partial<Record<Source, string[]>> = {}) {
-  return { code, name, group: type === 'disaster' ? 'Natural disasters' : 'Social', type, bnpb: [], gdacs: [], bmkg: [], firms: [], ...links }
+  return { code, name, group: type === 'disaster' ? 'Natural disasters' : 'Social', type, bnpb: [], gdacs: [], bmkg: [], firms: [], who: [], openaq: [], ...links }
 }
 
 async function mockHazardLinks(page: Page, permissions = ALL_PERMISSIONS) {
@@ -17,6 +17,7 @@ async function mockHazardLinks(page: Page, permissions = ALL_PERMISSIONS) {
       row('H02', 'Flash flood', 'disaster'),
       row('H03', 'Earthquake', 'disaster', { bmkg: ['quake'], gdacs: ['EQ'] }),
       row('H06', 'Extreme weather', 'disaster', { bmkg: ['weather'] }),
+      row('H11', 'Epidemic', 'disaster', { who: ['news'] }),
       row('H16', 'Robbery', 'incident'),
     ],
     options: {
@@ -24,6 +25,8 @@ async function mockHazardLinks(page: Page, permissions = ALL_PERMISSIONS) {
       gdacs: [{ value: 'EQ', label: 'Earthquakes' }, { value: 'FL', label: 'Floods' }],
       bmkg: [{ value: 'weather', label: 'Weather warnings' }, { value: 'quake', label: 'Earthquakes' }],
       firms: [{ value: 'fires', label: 'Fires' }],
+      who: [{ value: 'news', label: 'Outbreak news' }],
+      openaq: [{ value: 'air', label: 'Air quality' }],
     },
   }
   const calls: { path: string, body: unknown }[] = []
@@ -34,7 +37,7 @@ async function mockHazardLinks(page: Page, permissions = ALL_PERMISSIONS) {
       const body = request.postDataJSON() as Record<Source, string[]>
       calls.push({ path: code, body })
       for (const hazard of links.hazards) {
-        for (const source of ['bnpb', 'gdacs', 'bmkg', 'firms'] as const) {
+        for (const source of ['bnpb', 'gdacs', 'bmkg', 'firms', 'who', 'openaq'] as const) {
           hazard[source] = hazard.code === code ? body[source] : hazard[source].filter((value) => !body[source].includes(value))
         }
       }
@@ -52,11 +55,12 @@ test('Master hazard is in the menu and lists each hazard by type with what count
   await page.goto('/masterdata/hazards')
   await expect(page.getByRole('heading', { name: 'Master hazard' }).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'Master hazard' }).first()).toHaveAttribute('href', '/masterdata/hazards')
-  await expect(table(page)).toContainText('Disaster · 4')
+  await expect(table(page)).toContainText('Disaster · 5')
   await expect(table(page)).toContainText('Incident · 1')
   await expect(hazardRow(page, 'Flood')).toContainText('Banjir, Banjir bandang')
   await expect(hazardRow(page, 'Flood')).toContainText('Floods')
   await expect(hazardRow(page, 'Extreme weather')).toContainText('Weather warnings')
+  await expect(hazardRow(page, 'Epidemic')).toContainText('Outbreak news')
   await expect(page.getByRole('link', { name: 'Edit hazards in RA configuration' })).toHaveAttribute('href', '/admin/ra-config?tab=hazards')
 
   await page.getByRole('textbox', { name: 'Search hazards' }).fill('rob')
@@ -68,11 +72,11 @@ test('Master hazard is in the menu and lists each hazard by type with what count
   await expect(table(page)).not.toContainText('Flood')
 })
 
-test('the type of event is plain text, also for someone who can change the links', async ({ page }) => {
+test('the type of event is the group heading, not a column', async ({ page }) => {
   await mockHazardLinks(page)
   await page.goto('/masterdata/hazards')
-  await expect(hazardRow(page, 'Flood').getByRole('cell').first()).toHaveText('Disaster', { timeout: 60_000 })
-  await expect(hazardRow(page, 'Robbery').getByRole('cell').first()).toHaveText('Incident')
+  await expect(table(page)).toContainText('Disaster · 5', { timeout: 60_000 })
+  await expect(table(page).getByRole('columnheader', { name: 'Type' })).toHaveCount(0)
   await expect(table(page).getByRole('combobox')).toHaveCount(0)
 })
 
@@ -98,7 +102,7 @@ test('editing a hazard says what moves, confirms, and saves every source at once
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await confirm.getByRole('button', { name: 'Save links' }).click()
   await expect(page.getByText('Links for Flash flood saved').first()).toBeVisible()
-  expect(calls).toEqual([{ path: 'H02', body: { bnpb: ['banjir bandang'], gdacs: [], bmkg: ['quake'], firms: [] } }])
+  expect(calls).toEqual([{ path: 'H02', body: { bnpb: ['banjir bandang'], gdacs: [], bmkg: ['quake'], firms: [], who: [], openaq: [] } }])
   await expect(hazardRow(page, 'Flash flood')).toContainText('Banjir bandang')
 
   // The hazard that has a BMKG feed can't give it up: it is moved from the other hazard.
@@ -109,6 +113,6 @@ test('editing a hazard says what moves, confirms, and saves every source at once
 test('without ra.config.manage Master hazard is read-only', async ({ page }) => {
   await mockHazardLinks(page, ['ra.config.view'])
   await page.goto('/masterdata/hazards')
-  await expect(hazardRow(page, 'Flood')).toContainText('Disaster', { timeout: 60_000 })
+  await expect(hazardRow(page, 'Flood')).toContainText('Banjir', { timeout: 60_000 })
   await expect(page.getByRole('button', { name: /^Edit / })).toHaveCount(0)
 })

@@ -301,10 +301,10 @@ export const raAccessApi = {
   check: (userId: number) => $fetch<RaAccessCheck>(`${ACCESS}/check`, { query: { user_id: userId } }),
 }
 
-// --- RA configuration > Past disasters and Emergency places (live settings), moved here from
+// --- RA configuration > API settings (live settings), moved here from
 // Sites configuration --------------------------------------------------------------------------
 
-/** RA configuration > Past disasters: BNPB's DIBI, read on schedule by the backend. */
+/** RA configuration > API settings: BNPB's DIBI, read on schedule by the backend. */
 export interface RaDibiStatus {
   enabled: boolean
   every_days: number
@@ -343,7 +343,7 @@ export async function downloadErrorText(error: unknown) {
   return adminErrorText(error)
 }
 
-/** RA configuration > Past disasters: WHO's Disease Outbreak News, read daily by the backend. */
+/** RA configuration > API settings: WHO's Disease Outbreak News, read daily by the backend. */
 export interface RaOutbreakStatus {
   enabled: boolean
   hazard_code: string
@@ -359,10 +359,9 @@ export interface RaOutbreakStatus {
 
 export interface RaOutbreakInput {
   enabled: boolean
-  hazard_code: string
 }
 
-/** RA configuration > Past disasters: OpenAQ's PM2.5 near each building. */
+/** RA configuration > API settings: OpenAQ's PM2.5 near each building. */
 export interface RaAirQualityStatus {
   enabled: boolean
   /** An OpenAQ API key is set on the server. */
@@ -384,12 +383,11 @@ export interface RaAirQualityStatus {
 
 export interface RaAirQualityInput {
   enabled: boolean
-  hazard_code: string
   threshold: number
   every_days: number
 }
 
-/** RA configuration > Past disasters: BMKG's weather early warnings, read with the earthquakes. */
+/** RA configuration > API settings: BMKG's weather early warnings, read with the earthquakes. */
 export interface RaWeatherStatus {
   enabled: boolean
   hazard_code: string
@@ -407,7 +405,7 @@ export interface RaWeatherInput {
   enabled: boolean
 }
 
-/** RA configuration > Past disasters: GDELT's disaster news, the map's places every hour and
+/** RA configuration > API settings: GDELT's disaster news, the map's places every hour and
  *  each city's history (Indonesian news) every few days. */
 export interface RaGdeltStatus {
   enabled: boolean
@@ -452,7 +450,7 @@ export interface RaGdeltInput {
   keywords: Record<string, string[]>
 }
 
-/** RA configuration > Past disasters: Media Cloud's news archive, the history of each
+/** RA configuration > API settings: Media Cloud's news archive, the history of each
  *  incident hazard since 2016 (the hazard and the city in the headline, Indonesian). */
 export interface RaMediacloudStatus {
   /** Switched on and the server has a key. */
@@ -507,7 +505,7 @@ export interface RaMediacloudInput {
   collections: RaMediacloudCollection[]
 }
 
-/** RA configuration > Past disasters: NASA FIRMS's fire hotspots, the map every hour (the last
+/** RA configuration > API settings: NASA FIRMS's fire hotspots, the map every hour (the last
  *  7 days) and each building's history (the past year, then every few days). */
 export interface RaFirmsStatus {
   /** Switched on and the server has a MAP_KEY. */
@@ -547,7 +545,7 @@ export interface RaFirmsInput {
   every_days: number
 }
 
-/** RA configuration > Past disasters: GDACS's disaster alerts, the last week every hour, kept
+/** RA configuration > API settings: GDACS's disaster alerts, the last week every hour, kept
  *  for good (the past year read once). */
 export interface RaGdacsStatus {
   enabled: boolean
@@ -574,7 +572,7 @@ export interface RaGdacsInput {
   types: string[]
 }
 
-/** RA configuration > Past disasters: the disasters and incidents read from the Sites app. */
+/** RA configuration > API settings: the disasters and incidents read from the Sites app. */
 export interface RaSitesEventsStatus {
   enabled: boolean
   every_minutes: number
@@ -595,7 +593,7 @@ export interface RaSitesEventsInput {
   every_minutes: number
 }
 
-/** RA configuration > Past disasters: WAQI's air quality stations, read live. */
+/** RA configuration > API settings: WAQI's air quality stations, read live. */
 export interface RaWaqiSettings {
   /** The server has a WAQI token. */
   configured: boolean
@@ -610,7 +608,7 @@ export interface RaWaqiSettingsInput {
   threshold: number
 }
 
-/** RA configuration > Emergency places: the nearby hospitals, police and fire stations, who
+/** RA configuration > API settings: the nearby hospitals, police and fire stations, who
  *  gives them, and today's calls against the server's daily limit. */
 export interface RaNearbyEmergencySettings {
   enabled: boolean

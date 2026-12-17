@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. NASA FIRMS's fire hotspots: on the building map, those of
+ * RA configuration > API settings. NASA FIRMS's fire hotspots: on the building map, those of
  * the last 7 days over Indonesia (read every hour), with the buildings within the radius; on the
  * hazard page (one hazard, H09 by default), each building's hotspots per day, the past year read
  * once and then every N days. BCM switches it on or off, sets the radius, the hazard, the map's

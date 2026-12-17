@@ -4,7 +4,7 @@ import type { HazardLinkRow, HazardLinks, HazardLinkSource } from '~/composables
 
 /**
  * Administration › Master data › Master hazard: what each hazard is (disaster or incident) and
- * which records of each outside source count as it. The type is only shown here: it is changed,
+ * which records of each outside source count as it. The type groups the rows: it is changed,
  * like adding, renaming and removing hazards, in RA configuration.
  */
 definePageMeta({ permission: ['ra.config.view'] })
@@ -37,6 +37,8 @@ const COLUMNS: { key: HazardLinkSource, label: string }[] = [
   { key: 'gdacs', label: 'GDACS' },
   { key: 'bmkg', label: 'BMKG' },
   { key: 'firms', label: 'NASA FIRMS' },
+  { key: 'who', label: 'WHO' },
+  { key: 'openaq', label: 'OpenAQ' },
 ]
 function listed(row: HazardLinkRow, source: HazardLinkSource) {
   const names = row[source].map((value) => data.value?.options[source].find((item) => item.value === value)?.label ?? value)
@@ -136,14 +138,11 @@ function saved(links: HazardLinks) {
         class="overflow-x-auto"
       >
         <table
-          class="w-full min-w-[60rem] text-sm"
+          class="w-full min-w-[72rem] text-sm"
           aria-label="Hazards and their sources"
         >
           <thead>
             <tr class="border-b border-default text-left text-xs text-muted uppercase">
-              <th class="px-4 py-2 font-medium">
-                Type
-              </th>
               <th class="px-4 py-2 font-medium">
                 Hazard
               </th>
@@ -168,7 +167,7 @@ function saved(links: HazardLinks) {
           >
             <tr class="border-b border-default bg-elevated/50">
               <th
-                :colspan="editable ? 8 : 7"
+                :colspan="editable ? 9 : 8"
                 scope="colgroup"
                 class="px-4 py-2 text-left font-semibold"
               >
@@ -180,9 +179,6 @@ function saved(links: HazardLinks) {
               :key="row.code"
               class="border-b border-default align-top last:border-b-0"
             >
-              <td class="px-4 py-2">
-                {{ RA_CRISIS_TYPES[row.type].label }}
-              </td>
               <th
                 scope="row"
                 class="px-4 py-2 text-left font-medium text-highlighted"

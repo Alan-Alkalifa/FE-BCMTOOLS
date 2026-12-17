@@ -7,11 +7,12 @@ import type { RaConfigVersion } from '~/composables/useRaConfigAdmin'
  * assessment windows: one active, at most one draft (a copy of the active one), the rest
  * retired. Only the draft is edited; publishing takes two people (one requests, another
  * approves). Assessments keep their version.
- * The reminder rules, the access scope, the past disasters and the emergency places are live,
- * not part of a version (the last two are the same for RA and RA Branch). Every tab shows the
+ * The reminder rules, the access scope and the API settings (every outside source, the nearby
+ * emergency places included) are live, not part of a version (the last is the same for RA and
+ * RA Branch). Every tab shows the
  * module and the version bar, so a draft can be started or published from any of them. Disaster
  * or incident per hazard and the earthquakes are in Sites configuration; old Sites
- * configuration links to the past disasters and emergency places open the tabs here.
+ * configuration links to the past disasters and emergency places open API settings here.
  */
 definePageMeta({ permission: 'ra.config.view' })
 
@@ -21,13 +22,14 @@ const toast = useToast()
 const confirm = useConfirm()
 const { can } = useAuth()
 
-const TABS = ['versions', 'hazards', 'steps', 'texts', 'divisions', 'reminders', 'windows', 'diagrams', 'access', 'past-disasters', 'emergency-places', 'changes'] as const
+const TABS = ['versions', 'hazards', 'steps', 'texts', 'divisions', 'reminders', 'windows', 'diagrams', 'access', 'past-disasters', 'changes'] as const
 type Tab = (typeof TABS)[number]
 /** Tabs that edit live settings rather than a version: the version picked doesn't change what
  *  they edit, and they save at once. */
-const LIVE: Tab[] = ['reminders', 'access', 'past-disasters', 'emergency-places']
-/** Older names of tabs, still in links: Sign-off steps, and the former Assessment period. */
-const RENAMED: Record<string, Tab> = { 'roles': 'steps', 'assessment-period': 'windows' }
+const LIVE: Tab[] = ['reminders', 'access', 'past-disasters']
+/** Older names of tabs, still in links: Sign-off steps, the former Assessment period, and
+ *  Emergency places, now part of API settings. */
+const RENAMED: Record<string, Tab> = { 'roles': 'steps', 'assessment-period': 'windows', 'emergency-places': 'past-disasters' }
 const tab = computed<Tab>({
   get: () => RENAMED[route.query.tab as string] ?? (TABS.includes(route.query.tab as Tab) ? route.query.tab as Tab : 'versions'),
   set: (value) => router.replace({ query: { ...route.query, tab: value === 'versions' ? undefined : value } }),
@@ -42,8 +44,7 @@ const tabItems = [
   { label: 'Assessment windows', value: 'windows', icon: 'i-lucide-calendar-range', slot: 'windows' },
   { label: 'Team diagrams', value: 'diagrams', icon: 'i-lucide-network', slot: 'diagrams' },
   { label: 'Access scope', value: 'access', icon: 'i-lucide-shield-check', slot: 'access' },
-  { label: 'Past disasters', value: 'past-disasters', icon: 'i-lucide-history', slot: 'past-disasters' },
-  { label: 'Emergency places', value: 'emergency-places', icon: 'i-lucide-hospital', slot: 'emergency-places' },
+  { label: 'API settings', value: 'past-disasters', icon: 'i-lucide-plug', slot: 'past-disasters' },
   { label: 'Changes', value: 'changes', icon: 'i-lucide-git-compare', slot: 'changes' },
 ]
 
@@ -183,7 +184,7 @@ async function discard() {
   <AppPage
     title="RA configuration"
     icon="i-lucide-file-cog"
-    description="The RA and RA Branch hazards and guides, sign-off steps, statements and notes, divisions, team diagrams and assessment windows by version. Also the default and fixed signers, the reminder rules, the access scope, the past disasters and the emergency places."
+    description="The RA and RA Branch hazards and guides, sign-off steps, statements and notes, divisions, team diagrams and assessment windows by version. Also the default and fixed signers, the reminder rules, the access scope and the API settings."
     :crumbs="[{ label: 'Administration' }, { label: 'RA configuration' }]"
   >
     <template #actions>
@@ -381,23 +382,7 @@ async function discard() {
           <AdminRaConfigAccess class="mt-4" />
         </template>
         <template #past-disasters>
-          <AdminRaConfigPastDisasters class="mt-4" />
-          <div class="mt-6 grid items-start gap-6 lg:grid-cols-2">
-            <AdminRaConfigOutbreakNews />
-            <AdminRaConfigAirQuality />
-            <AdminRaConfigWeather />
-            <AdminRaConfigWaqi />
-          </div>
-          <AdminRaConfigGdelt class="mt-6" />
-          <div class="mt-6 grid items-start gap-6 lg:grid-cols-2">
-            <AdminRaConfigMediacloud />
-            <AdminRaConfigFirms />
-            <AdminRaConfigGdacs />
-            <AdminRaConfigSitesEvents />
-          </div>
-        </template>
-        <template #emergency-places>
-          <AdminRaConfigNearbyEmergency class="mt-4 max-w-2xl" />
+          <AdminRaConfigApiSettings class="mt-4" />
         </template>
         <template #changes>
           <AdminRaConfigChanges

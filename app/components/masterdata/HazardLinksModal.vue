@@ -4,7 +4,8 @@ import type { HazardLinkRow, HazardLinks, HazardLinkSource, HazardLinkValues } f
 /**
  * Master hazard > Edit: what counts as one hazard, per source. A value belongs to one hazard at
  * most, so picking one that another hazard has moves it, and the dialog says so. BMKG's two
- * feeds and NASA FIRMS always count as one hazard: they can be moved here, not taken away.
+ * feeds, NASA FIRMS, WHO and OpenAQ always count as one hazard: they can be moved here, not
+ * taken away.
  */
 const props = defineProps<{ row: HazardLinkRow, links: HazardLinks }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -13,7 +14,7 @@ const emit = defineEmits<{ saved: [links: HazardLinks] }>()
 const confirm = useConfirm()
 const toast = useToast()
 
-const form = reactive<HazardLinkValues>({ bnpb: [], gdacs: [], bmkg: [], firms: [] })
+const form = reactive<HazardLinkValues>({ bnpb: [], gdacs: [], bmkg: [], firms: [], who: [], openaq: [] })
 const failure = ref<string | null>(null)
 const saving = ref(false)
 watch(open, (value) => {
@@ -22,10 +23,12 @@ watch(open, (value) => {
   for (const source of HAZARD_LINK_SOURCES) form[source] = [...props.row[source]]
 }, { immediate: true })
 
-const SINGLE: HazardLinkSource[] = ['bmkg', 'firms']
+const SINGLE = ['bmkg', 'firms', 'who', 'openaq'] as const
+type Single = (typeof SINGLE)[number]
+const SINGLE_LABELS: Record<Single, string> = { bmkg: 'BMKG', firms: 'NASA FIRMS', who: 'WHO', openaq: 'OpenAQ' }
 /** A feed that always has a hazard stays ticked on the one that has it. */
-const locked = (source: HazardLinkSource, value: string) => SINGLE.includes(source) && props.row[source].includes(value)
-function toggle(source: 'bmkg' | 'firms', value: string, on: boolean | 'indeterminate') {
+const locked = (source: HazardLinkSource, value: string) => (SINGLE as readonly HazardLinkSource[]).includes(source) && props.row[source].includes(value)
+function toggle(source: Single, value: string, on: boolean | 'indeterminate') {
   form[source] = on === true ? [...form[source], value] : form[source].filter((item) => item !== value)
 }
 
@@ -50,7 +53,7 @@ async function save() {
   saving.value = true
   try {
     const saved = await hazardLinksApi.save(props.row.code, {
-      bnpb: [...form.bnpb], gdacs: [...form.gdacs], bmkg: [...form.bmkg], firms: [...form.firms],
+      bnpb: [...form.bnpb], gdacs: [...form.gdacs], bmkg: [...form.bmkg], firms: [...form.firms], who: [...form.who], openaq: [...form.openaq],
     })
     emit('saved', saved)
     open.value = false
@@ -107,12 +110,12 @@ async function save() {
           />
         </UFormField>
         <fieldset
-          v-for="source in (['bmkg', 'firms'] as const)"
+          v-for="source in SINGLE"
           :key="source"
           class="space-y-1"
         >
           <legend class="text-sm font-medium text-default">
-            {{ source === 'bmkg' ? 'BMKG' : 'NASA FIRMS' }}
+            {{ SINGLE_LABELS[source] }}
           </legend>
           <div class="flex flex-wrap gap-x-5 gap-y-2">
             <UCheckbox

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. GDACS's disaster alerts: on the building map, the alerts
+ * RA configuration > API settings. GDACS's disaster alerts: on the building map, the alerts
  * over Indonesia of the last 7 days (read every hour) with the buildings within the radius; on
  * the hazard page, every alert kept (the past year read once). BCM switches it on or off, sets
  * the radius, picks the disasters shown (every type is still read and kept) and can read again.

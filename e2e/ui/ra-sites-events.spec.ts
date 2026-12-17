@@ -255,7 +255,7 @@ async function mockSettings(page: Page, permissions?: string[], status = STATUS)
 
 test('the Sites section shows the last read and saves its settings at once', async ({ page }) => {
   const calls = await mockSettings(page)
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=sites')
   const card = page.getByTestId('sites-events-source')
   await expect(card.getByRole('heading', { name: 'Disasters and incidents from Sites' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('sites-events-status')).toContainText('Last read 4 Dec 2026, 09:30 WIB (in full 4 Dec 2026, 07:00 WIB).')
@@ -274,7 +274,7 @@ test('the Sites section shows the last read and saves its settings at once', asy
 
 test('Read at the next run asks for a full read, and the last error shows', async ({ page }) => {
   const calls = await mockSettings(page, undefined, { ...STATUS, error: 'The Sites app refused the key (HTTP 401).', configured: false })
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=sites')
   await expect(page.getByTestId('sites-events-error')).toContainText('The Sites app refused the key (HTTP 401).', { timeout: 60_000 })
   await expect(page.getByTestId('sites-events-not-configured')).toContainText('Set SITES_URL and the shared key')
   await page.getByTestId('sites-events-source').getByRole('button', { name: 'Read at the next run' }).click()
@@ -285,7 +285,7 @@ test('Read at the next run asks for a full read, and the last error shows', asyn
 
 test('without ra.config.manage the Sites section is read-only', async ({ page }) => {
   await mockSettings(page, ['ra.config.view'])
-  await page.goto('/admin/ra-config?tab=past-disasters')
+  await page.goto('/admin/ra-config?tab=past-disasters&api=sites')
   const card = page.getByTestId('sites-events-source')
   await expect(card.getByRole('switch', { name: 'Read Sites' })).toBeDisabled({ timeout: 60_000 })
   await expect(card.getByRole('spinbutton', { name: 'Read every' })).toBeDisabled()

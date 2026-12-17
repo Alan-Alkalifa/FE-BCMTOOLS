@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. OpenAQ's PM2.5 at the station nearest to each building
+ * RA configuration > API settings. OpenAQ's PM2.5 at the station nearest to each building
  * is shown on one hazard (H10 by default) over its review years. Each day whose average
  * is above the threshold counts once. The backend reads a few buildings every run and needs an
  * OpenAQ API key (OPENAQ_API_KEY).
@@ -11,13 +11,11 @@ const toast = useToast()
 const { can } = useAuth()
 const editable = computed(() => can('ra.config.manage'))
 const { data, error, refresh } = useAsyncData('ra-config-air-quality', () => raLiveSourcesApi.airQuality())
-const { data: hazardTypes } = useRaHazardTypes()
-const hazardItems = computed(() => (hazardTypes.value?.items ?? []).map((item) => ({ label: `${item.code} · ${item.short_name}`, value: item.code })))
 
-const form = reactive<RaAirQualityInput>({ enabled: true, hazard_code: 'H10', threshold: 55.4, every_days: 7 })
+const form = reactive<RaAirQualityInput>({ enabled: true, threshold: 55.4, every_days: 7 })
 watch(data, (value) => {
   if (!value) return
-  Object.assign(form, { enabled: value.enabled, hazard_code: value.hazard_code, threshold: value.threshold, every_days: value.every_days })
+  Object.assign(form, { enabled: value.enabled, threshold: value.threshold, every_days: value.every_days })
 }, { immediate: true })
 
 const busy = ref(false)
@@ -119,20 +117,7 @@ async function readAgain() {
         icon="i-lucide-circle-alert"
         :title="errors.form"
       />
-      <UFormField
-        label="Counts for"
-        name="hazard_code"
-        :error="errors.hazard_code"
-      >
-        <USelectMenu
-          v-model="form.hazard_code"
-          value-key="value"
-          :items="hazardItems"
-          :disabled="!editable"
-          class="w-full"
-          aria-label="Hazard OpenAQ's days count for"
-        />
-      </UFormField>
+      <AdminRaConfigHazardLinkNote />
       <div class="grid gap-4 sm:grid-cols-2">
         <UFormField
           label="Daily PM2.5 above"

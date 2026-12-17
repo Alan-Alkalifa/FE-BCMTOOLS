@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. BMKG's weather early warnings, read by the backend every
+ * RA configuration > API settings. BMKG's weather early warnings, read by the backend every
  * 10 minutes with the earthquakes, show on the building map and, as history, on one hazard
  * (H06 by default). BCM switches them on or off, picks the hazard and can read them at the next
  * poll.

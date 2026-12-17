@@ -1,7 +1,7 @@
 import type { RaCrisisType } from '~/composables/useRa'
 
 /** Master data > Master hazard: which records of each outside source count as each RA hazard. */
-export const HAZARD_LINK_SOURCES = ['bnpb', 'gdacs', 'bmkg', 'firms'] as const
+export const HAZARD_LINK_SOURCES = ['bnpb', 'gdacs', 'bmkg', 'firms', 'who', 'openaq'] as const
 export type HazardLinkSource = (typeof HAZARD_LINK_SOURCES)[number]
 
 export type HazardLinkValues = Record<HazardLinkSource, string[]>

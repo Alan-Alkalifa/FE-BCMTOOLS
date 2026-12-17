@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RA configuration > Past disasters. BNPB's DIBI (Data Informasi Bencana Indonesia), read by the
+ * RA configuration > API settings. BNPB's DIBI (Data Informasi Bencana Indonesia), read by the
  * backend on schedule, shows each hazard the disasters recorded in the building's regency over
  * its review years. BCM switches the read on or off, sets how often and how many years (also the
  * review years when none are picked). Which hazard each category counts for is set in Master
