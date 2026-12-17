@@ -3,8 +3,8 @@
  * RA configuration > API settings. BNPB's DIBI (Data Informasi Bencana Indonesia), read by the
  * backend on schedule, shows each hazard the disasters recorded in the building's regency over
  * its review years. BCM switches the read on or off, sets how often and how many years (also the
- * review years when none are picked). Which hazard each category counts for is set in Master
- * data › Master hazard. The records themselves are in Master data › Historical data ("View the records").
+ * review years when none are picked). Which hazard each category counts for is set in Hazards
+ * and guides › Data sources. The records themselves are in RA HO › Historical data ("View the records").
  */
 import type { RaDibiInput } from '~/composables/useRaConfigAdmin'
 
@@ -275,7 +275,7 @@ async function readNow() {
               Source: BNPB, Data Informasi Bencana Indonesia ({{ data.source }}).
             </p>
             <UButton
-              to="/masterdata/historical-data?tab=bnpb"
+              :to="`${can('ra.access') || !can('ra_branch.access') ? '/ra' : '/ra-branch'}/historical-data?tab=bnpb`"
               color="neutral"
               variant="outline"
               size="sm"

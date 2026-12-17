@@ -78,10 +78,12 @@ const MENUS = [
   { code: 'ra.monitoring', label: 'Monitoring', icon: 'i-lucide-chart-column', route: '/ra/monitoring', parent: 'ra', permission: 'ra.access' },
   { code: 'ra.manage', label: 'Manage', icon: 'i-lucide-list-checks', route: '/ra/manage', parent: 'ra', permission: 'ra.access' },
   { code: 'ra.approval', label: 'Approval', icon: 'i-lucide-badge-check', route: '/ra/approval', parent: 'ra', permission: 'ra.access' },
+  { code: 'ra.historical_data', label: 'Historical data', icon: 'i-lucide-history', route: '/ra/historical-data', parent: 'ra', permission: 'ra.access' },
   { code: 'ra_branch', label: 'RA Branch', icon: 'i-lucide-landmark', route: null, parent: null, permission: null },
   { code: 'ra_branch.monitoring', label: 'Monitoring', icon: 'i-lucide-chart-column', route: '/ra-branch/monitoring', parent: 'ra_branch', permission: 'ra_branch.access' },
   { code: 'ra_branch.manage', label: 'Manage', icon: 'i-lucide-list-checks', route: '/ra-branch/manage', parent: 'ra_branch', permission: 'ra_branch.access' },
   { code: 'ra_branch.approval', label: 'Approval', icon: 'i-lucide-badge-check', route: '/ra-branch/approval', parent: 'ra_branch', permission: 'ra_branch.access' },
+  { code: 'ra_branch.historical_data', label: 'Historical data', icon: 'i-lucide-history', route: '/ra-branch/historical-data', parent: 'ra_branch', permission: 'ra_branch.access' },
   { code: 'locations', label: 'Sites', icon: 'i-lucide-map-pinned', route: null, parent: null, permission: null },
   { code: 'locations.map', label: 'Building map', icon: 'i-lucide-map', route: '/sites/map', parent: 'locations', permission: 'sites.access' },
   { code: 'disaster', label: 'Disaster', icon: 'i-lucide-siren', route: null, parent: 'locations', permission: null },
@@ -133,8 +135,6 @@ const MENUS = [
   { code: 'ra.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/ra/control-center', parent: 'ra', permission: 'ra.control_center.view' },
   { code: 'ra_branch.control_center', label: 'BCM Control Center', icon: 'i-lucide-layout-dashboard', route: '/ra-branch/control-center', parent: 'ra_branch', permission: 'ra_branch.control_center.view' },
   // Master data › Historical data (2026-12-15); last, so the ids of the items above stay.
-  { code: 'masterdata.hazards', label: 'Master hazard', icon: 'i-lucide-triangle-alert', route: '/masterdata/hazards', parent: 'admin.masterdata', permission: 'ra.config.view' },
-  { code: 'masterdata.historical_data', label: 'Historical data', icon: 'i-lucide-history', route: '/masterdata/historical-data', parent: 'admin.masterdata', permission: 'ra.config.view' },
 ] as const
 
 /** GET /api/me/menu for these permissions, built the way the backend builds it. */

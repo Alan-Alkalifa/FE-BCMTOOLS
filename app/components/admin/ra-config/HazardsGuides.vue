@@ -6,6 +6,9 @@ import type { RaConfigVersion, RaHazardsInput } from '~/composables/useRaConfigA
  * RA configuration > Hazards and guides, laid out like SCCA configuration's lists: the hazards
  * and each rating guide on the left, the one picked on the right.
  *
+ * Data sources (?item=sources) is which records of each outside source count as which hazard
+ * (live, DataSources.vue).
+ *
  * Hazards are one table grouped by type of event (disaster or incident). The type is live (the
  * Sites setting): it saves at once, also on the active version. Group, short name and full name
  * follow the draft rules. A group has one name: the former English label is no longer edited.
@@ -18,13 +21,13 @@ const router = useRouter()
 const confirm = useConfirm()
 const toast = useToast()
 
-type Item = 'hazards' | RaGuideScale | 'examples'
+type Item = 'hazards' | 'sources' | RaGuideScale | 'examples'
 const SCALES: { key: RaGuideScale, label: string }[] = [
   { key: 'historical', label: 'Historical of occurrence' },
   { key: 'probability', label: 'Probability of occurrence' },
   ...RA_IMPACTS.map((impact) => ({ key: impact.key as RaGuideScale, label: `${impact.label} impact` })),
 ]
-const ITEMS: Item[] = ['hazards', ...SCALES.map((scale) => scale.key), 'examples']
+const ITEMS: Item[] = ['hazards', 'sources', ...SCALES.map((scale) => scale.key), 'examples']
 
 const item = computed<Item>({
   get: () => (ITEMS.includes(route.query.item as Item) ? route.query.item as Item : 'hazards'),
@@ -255,6 +258,8 @@ async function undo() {
 
 const listItems = computed(() => [
   { value: 'hazards' as Item, label: 'Hazards', count: hazardCount.value, dirty: hazards.dirty.value },
+  // Saved on its own view, live; leaving it with changes asks first.
+  { value: 'sources' as Item, label: 'Data sources', count: HAZARD_LINK_SOURCES.length, dirty: false },
 ])
 const guideItems = computed(() => [
   ...SCALES.map((row) => ({ value: row.key as Item, label: row.label, count: guideDraft.value[row.key]?.length ?? 0, dirty: guides.dirty.value })),
@@ -324,9 +329,11 @@ const guideItems = computed(() => [
       </nav>
     </UCard>
 
+    <AdminRaConfigDataSources v-if="item === 'sources'" />
+
     <!-- Hazards -->
     <UCard
-      v-if="item === 'hazards'"
+      v-else-if="item === 'hazards'"
       :ui="{ body: 'p-0 sm:p-0' }"
     >
       <template #header>

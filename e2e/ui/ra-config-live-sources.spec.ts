@@ -287,7 +287,7 @@ test('without ra.config.manage the nearby places are read-only', async ({ page }
   await expect(card.getByRole('button', { name: 'Save nearby places' })).toHaveCount(0)
 })
 
-test('past disasters from BNPB\'s DIBI say when they were read, and link to Master hazard', async ({ page }) => {
+test('past disasters from BNPB\'s DIBI say when they were read, and link to Data sources', async ({ page }) => {
   const calls = await mockLiveSources(page)
   await page.goto('/admin/ra-config?tab=past-disasters')
   await expect(page.getByRole('heading', { name: 'Past disasters from BNPB (DIBI)' })).toBeVisible({ timeout: 60_000 })
@@ -295,8 +295,8 @@ test('past disasters from BNPB\'s DIBI say when they were read, and link to Mast
   await expect(page.getByText('2016: HTTP 504 on /api/v1/chart/data.')).toBeVisible()
   // The records themselves are in Master data › Historical data.
   await expect(page.getByTestId('dibi-records')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'View the records' })).toHaveAttribute('href', '/masterdata/historical-data?tab=bnpb')
-  await expect(page.getByRole('link', { name: 'Master hazard', exact: true }).first()).toHaveAttribute('href', '/masterdata/hazards')
+  await expect(page.getByRole('link', { name: 'View the records' })).toHaveAttribute('href', '/ra/historical-data?tab=bnpb')
+  await expect(page.getByRole('link', { name: 'Hazards and guides', exact: true }).first()).toHaveAttribute('href', '/admin/ra-config?tab=hazards&item=sources')
   await expect(page.getByRole('button', { name: /^RA hazard for/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save past disaster settings' }).click()
   await confirmAs(page, 'Save settings')
@@ -322,7 +322,7 @@ test('WHO\'s outbreak news and OpenAQ\'s air quality are set beside past disaste
   const who = page.getByTestId('who-source')
   await expect(who.getByRole('heading', { name: 'Disease outbreaks from WHO' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('who-status')).toContainText('154 news items from 14 Jun 1996 to 11 Jan 2024.')
-  await expect(who).toContainText('Set which hazard these count as in Master hazard.')
+  await expect(who).toContainText('Set which hazard these count as in Hazards and guides.')
   await expect(who.getByRole('button', { name: /counts for/ })).toHaveCount(0)
   await who.getByRole('button', { name: 'Save WHO settings' }).click()
   await confirmAs(page, 'Save settings')
@@ -354,7 +354,7 @@ test('BMKG\'s weather warnings are set beside past disasters', async ({ page }) 
   const card = page.getByTestId('weather-source')
   await expect(card.getByRole('heading', { name: 'Weather warnings from BMKG' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('weather-status')).toContainText('31 active, 840 kept, 12 over a building or branch.')
-  await expect(card).toContainText('Set which hazard these count as in Master hazard.')
+  await expect(card).toContainText('Set which hazard these count as in Hazards and guides.')
   await expect(card.getByRole('button', { name: /count for/ })).toHaveCount(0)
   await card.getByRole('button', { name: 'Save weather settings' }).click()
   await confirmAs(page, 'Save settings')
@@ -433,7 +433,7 @@ test('NASA FIRMS says it needs a MAP_KEY, and its radius, satellites and confide
   await expect(page.getByTestId('firms-status')).toContainText('Map not read yet. History: 0 of 40 buildings read, 40 due.')
   await expect(card.getByRole('button', { name: 'Read again' })).toBeDisabled()
 
-  await expect(card).toContainText('Set which hazard these count as in Master hazard.')
+  await expect(card).toContainText('Set which hazard these count as in Hazards and guides.')
   await card.getByRole('spinbutton', { name: 'Radius around a building (km)' }).fill('10')
   await card.getByRole('spinbutton', { name: 'Radius around a building (km)' }).blur()
   await card.getByRole('button', { name: 'Satellites read for the map' }).click()
@@ -455,7 +455,7 @@ test('GDACS: radius and the disasters shown', async ({ page }) => {
   const card = page.getByTestId('gdacs-source')
   await expect(card.getByRole('heading', { name: 'Disaster alerts from GDACS' })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByTestId('gdacs-status')).toContainText('312 alerts kept. The past year is being read, back to 1 Mar 2026 so far.')
-  await expect(card).toContainText('Set which hazard these count as in Master hazard.')
+  await expect(card).toContainText('Set which hazard these count as in Hazards and guides.')
   await expect(card.getByRole('button', { name: 'Use the defaults' })).toHaveCount(0)
 
   // Droughts and forest fires are not shown.

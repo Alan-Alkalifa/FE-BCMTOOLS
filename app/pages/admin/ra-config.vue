@@ -304,7 +304,7 @@ async function discard() {
           :description="version.problems.map((line) => `• ${line}`).join('\n')"
         />
         <UAlert
-          v-else-if="version.status !== 'draft'"
+          v-else-if="version.status !== 'draft' && !(tab === 'hazards' && route.query.item === 'sources')"
           class="mb-6"
           color="neutral"
           variant="subtle"

@@ -92,20 +92,34 @@ async function mockHistorical(page: Page, { fail = false, empty = false, permiss
 
 const lastPage = (calls: Call[], tab: string) => calls.filter((call) => call.path === `/${tab}`).at(-1)!
 
-test('Historical data is in Master data after Master building, and needs RA configuration\'s view', async ({ page }) => {
-  await mockHistorical(page)
-  await page.goto('/masterdata')
-  const cards = page.getByRole('main').getByRole('link').filter({ hasText: /Master building|Historical data/ })
-  await expect(cards).toHaveText([/Master building/, /Historical data/], { timeout: 60_000 })
+test('Historical data is in RA HO and RA Branch after Approval, for every RA user', async ({ page }) => {
+  const calls = await mockHistorical(page, { permissions: ['ra.access', 'ra_branch.access'] })
+  await page.goto('/ra/historical-data')
+  await expect(page.getByTestId('historical-total')).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('a[href="/ra/historical-data"]').first()).toBeVisible()
+  await expect(page.locator('a[href="/ra-branch/historical-data"]').first()).toBeVisible()
+  expect(lastPage(calls, 'bnpb').query.get('kind')).toBe('ho')
+  await page.goto('/ra-branch/historical-data')
+  await expect(page.getByRole('main')).toContainText('RA Branch', { timeout: 60_000 })
+  await expect.poll(() => lastPage(calls, 'bnpb').query.get('kind')).toBe('branch')
+  expect(calls.filter((call) => call.path === '/filters').at(-1)!.query.get('kind')).toBe('branch')
+})
 
-  await mockHistorical(page, { permissions: ALL_PERMISSIONS.filter((code) => code !== 'ra.config.view') })
-  await page.goto('/masterdata/historical-data')
+test('the former Master data address opens the module the user has, keeping the filters', async ({ page }) => {
+  await mockHistorical(page)
+  await page.goto('/masterdata/historical-data?tab=gdacs')
+  await expect(page).toHaveURL(/\/ra\/historical-data\?tab=gdacs$/, { timeout: 60_000 })
+
+  await mockHistorical(page, { permissions: ['ra_branch.access'] })
+  await page.goto('/masterdata/historical-data?tab=gdacs')
+  await expect(page).toHaveURL(/\/ra-branch\/historical-data\?tab=gdacs$/, { timeout: 60_000 })
+  await page.goto('/ra/historical-data')
   await expect(page.getByRole('heading', { name: 'You don\'t have access to this page' })).toBeVisible({ timeout: 30_000 })
 })
 
 test('BNPB records: every record its own row under group headers, "—" when empty, newest first', async ({ page }) => {
   const calls = await mockHistorical(page)
-  await page.goto('/masterdata/historical-data')
+  await page.goto('/ra/historical-data')
   await expect(page.getByTestId('historical-total')).toHaveText('1.234 in all', { timeout: 60_000 })
   await expect(page.getByRole('tab', { name: 'BNPB disaster records' })).toHaveAttribute('aria-selected', 'true')
   expect(lastPage(calls, 'bnpb').query.get('page_size')).toBe('25')
@@ -139,7 +153,7 @@ test('BNPB records: every record its own row under group headers, "—" when emp
 
 test('buildings nearby open in a modal with Building, City and Distance', async ({ page }) => {
   await mockHistorical(page)
-  await page.goto('/masterdata/historical-data?tab=bnpb')
+  await page.goto('/ra/historical-data?tab=bnpb')
   await page.getByRole('button', { name: '2 buildings' }).click({ timeout: 60_000 })
   const dialog = page.getByRole('dialog', { name: 'Buildings near this disaster record' })
   await expect(dialog).toContainText('2 buildings')
@@ -153,7 +167,7 @@ test('buildings nearby open in a modal with Building, City and Distance', async 
 
 test('the Columns menu hides a group or a column, remembered in this browser', async ({ page }) => {
   await mockHistorical(page)
-  await page.goto('/masterdata/historical-data?tab=bnpb')
+  await page.goto('/ra/historical-data?tab=bnpb')
   const table = page.getByRole('table', { name: 'BNPB disaster records' })
   await expect(table.getByRole('columnheader', { name: 'People', exact: true })).toBeVisible({ timeout: 60_000 })
   await page.getByRole('button', { name: 'Columns' }).click()
@@ -171,7 +185,7 @@ test('the Columns menu hides a group or a column, remembered in this browser', a
 
 test('each tab is in the URL; the shared filters stay when switching, BNPB\'s own go', async ({ page }) => {
   const calls = await mockHistorical(page)
-  await page.goto('/masterdata/historical-data?tab=bnpb&province=Jawa%20Barat&year_from=2020&year_to=2026&hazard_type=Longsor')
+  await page.goto('/ra/historical-data?tab=bnpb&province=Jawa%20Barat&year_from=2020&year_to=2026&hazard_type=Longsor')
   await expect(page.getByRole('button', { name: 'Remove the filter Province: Jawa Barat' })).toBeVisible({ timeout: 60_000 })
   expect(lastPage(calls, 'bnpb').query.get('hazard_type')).toBe('Longsor')
   await page.getByRole('tab', { name: 'GDACS disaster alerts' }).click()
@@ -188,7 +202,7 @@ test('each tab is in the URL; the shared filters stay when switching, BNPB\'s ow
 
 test('a long text shows View more, which opens it', async ({ page }) => {
   await mockHistorical(page)
-  await page.goto('/masterdata/historical-data?tab=earthquakes')
+  await page.goto('/ra/historical-data?tab=earthquakes')
   await expect(page.getByText('24 km BaratDaya Kab. Bogor')).toBeVisible({ timeout: 60_000 })
   await page.getByRole('button', { name: 'View more of the felt in' }).click()
   const dialog = page.getByRole('dialog', { name: 'Felt in' })
@@ -201,7 +215,7 @@ test('a long text shows View more, which opens it', async ({ page }) => {
 
 test('the records download with the filters as Excel', async ({ page }) => {
   const calls = await mockHistorical(page)
-  await page.goto('/masterdata/historical-data?tab=bnpb&city=Bogor')
+  await page.goto('/ra/historical-data?tab=bnpb&city=Bogor')
   await expect(page.getByTestId('historical-total')).toBeVisible({ timeout: 60_000 })
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download records' }).click()
@@ -211,28 +225,30 @@ test('the records download with the filters as Excel', async ({ page }) => {
 
 test('no records says so in plain words', async ({ page }) => {
   await mockHistorical(page, { empty: true })
-  await page.goto('/masterdata/historical-data?tab=gdacs&province=Jawa%20Barat&year_from=2020&year_to=2026')
+  await page.goto('/ra/historical-data?tab=gdacs&province=Jawa%20Barat&year_from=2020&year_to=2026')
   await expect(page.getByTestId('historical-empty')).toHaveText('No GDACS alerts in Jawa Barat from 2020 to 2026.', { timeout: 60_000 })
   await expect(page.getByRole('button', { name: 'Download records' })).toBeDisabled()
 })
 
 test('records that can\'t load say what to do', async ({ page }) => {
   await mockHistorical(page, { fail: true })
-  await page.goto('/masterdata/historical-data?tab=sites')
+  await page.goto('/ra/historical-data?tab=sites')
   await expect(page.getByTestId('historical-error')).toContainText('The records couldn\'t load. Try again in a minute.', { timeout: 60_000 })
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
-test('without Master building\'s permission the buildings nearby are a plain count', async ({ page }) => {
-  await mockHistorical(page, { permissions: ALL_PERMISSIONS.filter((code) => code !== 'sites.master') })
-  await page.goto('/masterdata/historical-data?tab=bnpb')
-  await expect(page.getByText('2 buildings')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('button', { name: '2 buildings' })).toHaveCount(0)
+test('a user without Master building\'s permission sees the buildings nearby, without links', async ({ page }) => {
+  await mockHistorical(page, { permissions: ['ra.access'] })
+  await page.goto('/ra/historical-data?tab=bnpb')
+  await page.getByRole('button', { name: '2 buildings' }).click({ timeout: 60_000 })
+  const dialog = page.getByRole('dialog', { name: 'Buildings near this disaster record' })
+  await expect(dialog.getByRole('row').filter({ hasText: 'Griya' })).toBeVisible()
+  await expect(dialog.getByRole('link')).toHaveCount(0)
 })
 
 test('the places a weather warning covers are bullet points, its other lines plain text', async ({ page }) => {
   await mockHistorical(page)
-  await page.goto('/masterdata/historical-data?tab=weather')
+  await page.goto('/ra/historical-data?tab=weather')
   await page.getByRole('button', { name: 'View more of the places covered' }).click({ timeout: 60_000 })
   const dialog = page.getByRole('dialog', { name: 'Places covered' })
   await expect(dialog.getByRole('listitem')).toHaveText(['ADONARA', 'ADONARA BARAT', 'ALOR BARAT LAUT', 'KUPANG TENGAH'])

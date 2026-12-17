@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import type { HistoricalColumn, HistoricalItem, HistoricalTab } from '~/composables/useHistoricalData'
+import type { HistoricalColumn, HistoricalItem, HistoricalModule, HistoricalTab } from '~/composables/useHistoricalData'
 import HistoricalBuildings from '~/components/historical/HistoricalBuildings.vue'
 import HistoricalText from '~/components/historical/HistoricalText.vue'
 
 /**
- * Master data › Historical data: one tab's records as a table. YEAR and MONTH come first and
+ * Historical data: one tab's records as a table. YEAR and MONTH come first and
  * stay in view when the table scrolls sideways; then the tab's columns (under group headers when
  * the tab has groups, as BNPB's), BUILDINGS NEARBY and SOURCE. Number columns are right-aligned
  * and sortable; an empty value shows "—"; a long text shows "View more", which opens it.
  */
 const props = defineProps<{
   tab: HistoricalTab
+  module: HistoricalModule
   columns: HistoricalColumn[]
   items: HistoricalItem[]
   sort: string | null
@@ -19,8 +20,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ sort: [key: string] }>()
 
-const { can } = useAuth()
-// The list of buildings opens for who may open the buildings (sites.master), as before.
+// The list holds only buildings the user may see; its links to a building need sites.master.
 const buildingsDialog = useOverlay().create(HistoricalBuildings)
 const textDialog = useOverlay().create(HistoricalText)
 
@@ -90,7 +90,7 @@ function openText(column: HistoricalColumn, value: unknown) {
   textDialog.open({ title: column.label, text: String(value) })
 }
 function openBuildings(item: HistoricalItem) {
-  buildingsDialog.open({ tab: props.tab, recordId: item.id, count: item.nearby ?? 0 })
+  buildingsDialog.open({ module: props.module, tab: props.tab, recordId: item.id, count: item.nearby ?? 0 })
 }
 const STICKY = 'sticky z-10 bg-default'
 /** Only a web address from a source's feed is a link (never javascript: or the like). */
@@ -270,7 +270,7 @@ function webAddress(value: string | null) {
             class="px-3 py-2 text-right whitespace-nowrap"
           >
             <UButton
-              v-if="item.nearby && can('sites.master')"
+              v-if="item.nearby"
               color="primary"
               variant="link"
               class="p-0 tabular-nums"
@@ -278,10 +278,6 @@ function webAddress(value: string | null) {
               :label="`${formatNumber(item.nearby, 0)} ${item.nearby === 1 ? 'building' : 'buildings'}`"
               @click="openBuildings(item)"
             />
-            <span
-              v-else-if="item.nearby"
-              class="tabular-nums"
-            >{{ formatNumber(item.nearby, 0) }} {{ item.nearby === 1 ? 'building' : 'buildings' }}</span>
             <span
               v-else
               class="text-muted"

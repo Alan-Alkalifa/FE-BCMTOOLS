@@ -4,7 +4,7 @@
  * over Indonesia of the last 7 days (read every hour) with the buildings within the radius; on
  * the hazard page, every alert kept (the past year read once). BCM switches it on or off, sets
  * the radius, picks the disasters shown (every type is still read and kept) and can read again.
- * Which hazard each event type counts for is set in Master data › Master hazard.
+ * Which hazard each event type counts for is set in Hazards and guides › Data sources.
  */
 import type { RaGdacsInput } from '~/composables/useRaConfigAdmin'
 

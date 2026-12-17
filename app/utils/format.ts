@@ -74,3 +74,9 @@ export function formatSentence(text: string) {
 export function capitalize(text: string) {
   return text ? text[0]!.toUpperCase() + text.slice(1) : text
 }
+
+/** "2026-03-01" as "Mar 2026". */
+export function monthYear(value: string | null | undefined) {
+  if (!value) return '—'
+  return new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value.slice(0, 10)}T00:00:00Z`))
+}

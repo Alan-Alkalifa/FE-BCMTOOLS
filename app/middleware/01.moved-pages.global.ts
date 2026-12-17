@@ -9,6 +9,7 @@
  *   Branch's (`/ra/approval?tab=board`, `/ra-branch/approval?tab=board`) open their module's
  *   BCM Control Center (11 Dec 2026), and BIA > Approval's (`/bianca/approval?tab=board`)
  *   BIA's (14 Dec 2026).
+ * - Master data > Master hazard is Data sources of RA configuration > Hazards and guides.
  * It runs before the sign-in and permission check (auth.global.ts), so someone who holds only
  * the RA configuration permission isn't sent to Forbidden by the old page's permission. The
  * targets are fixed here: nothing in the link decides where it goes.
@@ -16,6 +17,9 @@
 export default defineNuxtRouteMiddleware((to) => {
   const tab = typeof to.query.tab === 'string' ? to.query.tab : ''
   const path = to.path.replace(/\/+$/, '')
+  if (path === '/masterdata/hazards') {
+    return navigateTo({ path: RA_CONFIG_PATH, query: { tab: 'hazards', item: 'sources' } }, { replace: true })
+  }
   if (path === SITES_CONFIG_PATH && (SITES_CONFIG_MOVED_TABS as readonly string[]).includes(tab)) {
     return navigateTo({ path: RA_CONFIG_PATH, query: to.query, hash: to.hash }, { replace: true })
   }

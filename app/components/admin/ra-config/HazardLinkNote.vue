@@ -2,8 +2,8 @@
   <p class="text-sm text-muted">
     Set which hazard these count as in
     <ULink
-      to="/masterdata/hazards"
+      to="/admin/ra-config?tab=hazards&item=sources"
       class="text-primary underline"
-    >Master hazard</ULink>.
+    >Hazards and guides</ULink>.
   </p>
 </template>

@@ -94,6 +94,9 @@ export interface HistoricalBuilding {
   distance_km: number | null
 }
 
+/** The module asking: its buildings are the ones shown. */
+export type HistoricalModule = 'ho' | 'branch'
+
 /** The filters every tab shares, then BNPB's own, the order and the page. */
 export interface HistoricalQuery {
   q?: string
@@ -118,19 +121,20 @@ export const HISTORICAL_PAGE_SIZE = 25
 
 const BASE = '/api/ra/historical-data'
 
-function search(query: HistoricalQuery) {
+function search(query: HistoricalQuery, module: HistoricalModule) {
   return new URLSearchParams(
-    Object.entries(query)
+    Object.entries({ ...query, kind: module })
       .filter(([, value]) => value !== undefined && value !== null && value !== '')
       .map(([key, value]) => [key, String(value)]),
   )
 }
 
 export const historicalApi = {
-  filters: () => $fetch<HistoricalOptions>(`${BASE}/filters`),
-  page: (tab: HistoricalTab, query: HistoricalQuery) => $fetch<HistoricalPage>(`${BASE}/${tab}?${search(query)}`),
-  buildings: (tab: HistoricalTab, id: string | number) =>
-    $fetch<{ items: HistoricalBuilding[] }>(`${BASE}/${tab}/${encodeURIComponent(String(id))}/buildings`),
-  download: (tab: HistoricalTab, query: HistoricalQuery) =>
-    downloadNamed(`${BASE}/${tab}/export?${search(query)}`, `${HISTORICAL_TAB_LABELS[tab]}.xlsx`),
+  filters: (module: HistoricalModule) => $fetch<HistoricalOptions>(`${BASE}/filters?kind=${module}`),
+  page: (tab: HistoricalTab, query: HistoricalQuery, module: HistoricalModule) =>
+    $fetch<HistoricalPage>(`${BASE}/${tab}?${search(query, module)}`),
+  buildings: (tab: HistoricalTab, id: string | number, module: HistoricalModule) =>
+    $fetch<{ items: HistoricalBuilding[] }>(`${BASE}/${tab}/${encodeURIComponent(String(id))}/buildings?kind=${module}`),
+  download: (tab: HistoricalTab, query: HistoricalQuery, module: HistoricalModule) =>
+    downloadNamed(`${BASE}/${tab}/export?${search(query, module)}`, `${HISTORICAL_TAB_LABELS[tab]}.xlsx`),
 }

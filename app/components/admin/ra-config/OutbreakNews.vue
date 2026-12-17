@@ -2,7 +2,7 @@
 /**
  * RA configuration > API settings. WHO's Disease Outbreak News about the country, read daily
  * by the backend, is shown on one hazard (H11 by default) over its review years. BCM
- * switches it on or off and can read it now; the hazard is set in Master data › Master hazard.
+ * switches it on or off and can read it now; the hazard is set in Hazards and guides › Data sources.
  */
 import type { RaOutbreakInput } from '~/composables/useRaConfigAdmin'
 

@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { HistoricalBuilding, HistoricalTab } from '~/composables/useHistoricalData'
+import type { HistoricalBuilding, HistoricalModule, HistoricalTab } from '~/composables/useHistoricalData'
 
 /**
- * Master data › Historical data: the buildings near one record (Building, City, Distance),
+ * Historical data: the buildings of the module, among those the user may see, near one record (Building, City, Distance),
  * nearest first, read when the dialog opens. A building links to Master building for who may
  * open it (sites.master).
  */
-const props = defineProps<{ tab: HistoricalTab, recordId: string | number, count: number }>()
+const props = defineProps<{ module: HistoricalModule, tab: HistoricalTab, recordId: string | number, count: number }>()
 const emit = defineEmits<{ close: [] }>()
 const { can } = useAuth()
 
 const { data, status, error, refresh } = useAsyncData(
-  `historical-buildings-${props.tab}-${props.recordId}`,
-  () => historicalApi.buildings(props.tab, props.recordId),
+  `historical-buildings-${props.module}-${props.tab}-${props.recordId}`,
+  () => historicalApi.buildings(props.tab, props.recordId, props.module),
 )
 const columns: TableColumn<HistoricalBuilding>[] = [
   { accessorKey: 'name', header: 'Building' },

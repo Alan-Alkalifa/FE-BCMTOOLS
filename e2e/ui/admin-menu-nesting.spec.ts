@@ -51,7 +51,7 @@ test('a group is added inside a group that is already inside a group', async ({ 
   await page.getByRole('dialog').getByRole('button', { name: 'Add item' }).click()
   await expect(page.getByText('Menu item added').first()).toBeVisible()
   // Disaster is the group under Sites: the new group has it as its parent and no page of its own.
-  expect(posts[0]).toMatchObject({ label: 'Sub group', route: null, parent_id: 23 })
+  expect(posts[0]).toMatchObject({ label: 'Sub group', route: null, parent_id: 25 })
 })
 
 test('an error the server returns for a field the form has not is shown, not lost', async ({ page }) => {
@@ -63,17 +63,17 @@ test('an error the server returns for a field the form has not is shown, not los
 
 test('an item is moved into the group above it and back out, without opening the form', async ({ page }) => {
   const { orders } = await openMenus(page, (body) => ({ status: 201, json: body }))
-  // RA Branch (17) goes to the end of RA HO (13), which holds 14, 15, 16 and its BCM Control
-  // Center (66, added last to the menu list so the other ids stay).
+  // RA Branch (18) goes to the end of RA HO (13), which holds 14, 15, 16, 17 and its BCM Control
+  // Center (68, added last to the menu list so the other ids stay).
   await page.getByRole('button', { name: 'Move RA Branch into the group above' }).click()
   await expect.poll(() => orders.length).toBe(1)
-  expect(orders[0]).toEqual([14, 15, 16, 66, 17].map((id, i) => ({ id, parent_id: 13, sort_order: (i + 1) * 10 })))
+  expect(orders[0]).toEqual([14, 15, 16, 17, 68, 18].map((id, i) => ({ id, parent_id: 13, sort_order: (i + 1) * 10 })))
 
-  // Disaster (23) leaves Sites (21) and lands right after it, at the top level.
+  // Disaster (25) leaves Sites (23) and lands right after it, at the top level.
   await page.getByRole('button', { name: 'Move Disaster out of its group' }).click()
   await expect.poll(() => orders.length).toBe(2)
   const top = [...orders[1]!].sort((a, b) => a.sort_order - b.sort_order).map((item) => item.id)
-  expect(top.indexOf(23)).toBe(top.indexOf(21) + 1)
+  expect(top.indexOf(25)).toBe(top.indexOf(23) + 1)
   expect(orders[1]!.every((item) => item.parent_id === null)).toBe(true)
   await expect(page.getByRole('button', { name: 'Home is built in' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Move Home out of its group' })).toBeDisabled()
@@ -88,5 +88,5 @@ test('the + of a group adds an item inside it, as a page or as another group', a
   await dialog.getByRole('switch', { name: 'This is a group' }).click()
   await dialog.getByRole('button', { name: 'Add item' }).click()
   await expect.poll(() => posts.length).toBe(1)
-  expect(posts[0]).toMatchObject({ label: 'Reports', route: null, parent_id: 21 })
+  expect(posts[0]).toMatchObject({ label: 'Reports', route: null, parent_id: 23 })
 })

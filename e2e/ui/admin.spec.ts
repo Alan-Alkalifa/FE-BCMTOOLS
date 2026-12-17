@@ -433,9 +433,9 @@ test('a menu item is hidden and moved', async ({ page }) => {
   await page.getByRole('button', { name: 'Move Menus up' }).click()
   await expect.poll(() => calls.some((call) => call.url === '/api/admin/menus/order')).toBe(true)
   const order = calls.find((call) => call.url === '/api/admin/menus/order')!.body as { items: { id: number }[] }
-  // Administration's own items: Building (34) now sits inside Master data (38), not directly under it;
-  // BIA configuration (40) and BCP configuration (50) are groups of their own at the end.
-  expect(order.items.map((item) => item.id)).toEqual([7, 9, 8, 10, 11, 12, 32, 36, 37, 38, 40, 50])
+  // Administration's own items: Building (36) now sits inside Master data (40), not directly under it;
+  // BIA configuration (42) and BCP configuration (52) are groups of their own at the end.
+  expect(order.items.map((item) => item.id)).toEqual([7, 9, 8, 10, 11, 12, 34, 38, 39, 40, 42, 52])
   await expect(page.getByRole('button', { name: 'Home is built in' })).toBeDisabled()
 })
 

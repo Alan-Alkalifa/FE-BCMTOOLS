@@ -579,6 +579,7 @@ export const RA_ACTIVITY: Record<string, { label: string, icon: string, tone: Ac
   mediacloud_settings_updated: { label: 'Media Cloud settings saved', icon: 'i-lucide-archive', tone: 'neutral' },
   firms_settings_updated: { label: 'NASA FIRMS settings saved', icon: 'i-lucide-flame', tone: 'neutral' },
   gdacs_settings_updated: { label: 'GDACS settings saved', icon: 'i-lucide-triangle-alert', tone: 'neutral' },
+  hazard_links_updated: { label: 'Data sources saved', icon: 'i-lucide-link', tone: 'neutral' },
   sites_events_settings_updated: { label: 'Sites disasters and incidents settings saved', icon: 'i-lucide-siren', tone: 'neutral' },
   nearby_emergency_settings_updated: { label: 'Nearby emergency places settings saved', icon: 'i-lucide-hospital', tone: 'neutral' },
   assessment_period_updated: { label: 'Assessment period saved', icon: 'i-lucide-calendar-range', tone: 'neutral' },
@@ -676,6 +677,7 @@ export function raActivityRecord(row: AuditEvent): { label: string, ref: string 
   if (action === 'assessment_period_updated') {
     return { label: 'RA configuration', ref: null, to: `${RA_CONFIG_PATH}?tab=windows${detail.kind === 'branch' ? '&kind=branch' : ''}` }
   }
+  if (action === 'hazard_links_updated') return { label: 'RA configuration', ref: null, to: `${RA_CONFIG_PATH}?tab=hazards&item=sources` }
   const raTab = RA_CONFIG_LIVE_EVENTS[action]
   return { label: 'RA configuration', ref: null, to: raTab ? `${RA_CONFIG_PATH}?tab=${raTab}` : null }
 }
