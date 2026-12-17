@@ -124,14 +124,18 @@ export async function mockRaLookups(page: Page, options: LookupOptions = {}) {
   /** The paths asked for, in order. */
   const log = { wilayah: [] as string[], nearby: [] as string[], places: [] as string[][], edits: [] as { id: number, body: Record<string, unknown> }[] }
 
+  // As the API: every Directorate; the Sub Directorates (under the Directorate when given);
+  // with a Sub Directorate, its Groups (and, without a Directorate, the ones it is in).
   await page.route(/\/api\/ra\/org-options/, (route) => {
-    const picked = new URL(route.request().url()).searchParams.get('sub_directorate')
+    const query = new URL(route.request().url()).searchParams
+    const directorate = query.get('directorate')
+    const picked = query.get('sub_directorate')
     const found = picked ? STRUCTURE[picked] : undefined
-    return route.fulfill({ json: {
-      sub_directorates: options.noStructure ? [] : Object.keys(STRUCTURE),
-      directorates: found?.directorates ?? [],
-      groups: found?.groups ?? [],
-    } })
+    const all = [...new Set(Object.values(STRUCTURE).flatMap((row) => row.directorates))]
+    const subs = Object.keys(STRUCTURE).filter((name) => !directorate || STRUCTURE[name]!.directorates.includes(directorate))
+    return route.fulfill({ json: options.noStructure
+      ? { directorates: [], sub_directorates: [], groups: [] }
+      : { directorates: picked && !directorate ? found?.directorates ?? [] : all, sub_directorates: subs, groups: found?.groups ?? [] } })
   })
 
   await page.route(/\/api\/wilayah\//, (route: Route) => {

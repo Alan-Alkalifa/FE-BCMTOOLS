@@ -85,7 +85,7 @@ test('the branch sign-off has the three branch roles, in order', async ({ page }
   // The BOSM prepares and the NRSOH reviews: only the branch manager is sent.
   const roles = (log.signoff[0]![1] as { signoffs: { role: string }[] }).signoffs.map((row) => row.role)
   expect(roles).toEqual(['approved_by'])
-  await expect(page.getByRole('textbox', { name: 'Signer: Prepared by' })).toHaveValue('Legiran')
+  await expect(page.getByLabel('Signer: Prepared by')).toContainText('Legiran')
 })
 
 test('a branch assessment labels its location team BOSM and NRSOH', async ({ page }) => {
@@ -105,9 +105,9 @@ test('a branch has occupants, a recovery team and a call tree; without the regio
   // No region directory loaded (it comes from LDAP in production): no Region field; the
   // branch's Sub Directorate (its region) and Group (its area) are picked in Organization.
   await expect(page.getByRole('textbox', { name: 'Region', exact: true })).toHaveCount(0)
-  await expect(page.getByLabel('Area')).toHaveCount(0)
+  await expect(page.getByLabel('Area', { exact: true })).toHaveCount(0)
   await expect(page.getByText('The branch\'s region.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Group', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Group (area)', exact: true })).toBeEnabled()
   for (const name of ['Emergency contacts', 'Occupants', 'Recovery team', 'Call tree']) {
     await expect(page.getByRole('tab', { name })).toBeVisible()
   }
@@ -168,7 +168,7 @@ test('adding a branch needs every field and sends the branch kind', async ({ pag
   // region) and Group (its area) are picked in Organization.
   await expect(page.getByRole('textbox', { name: 'Region', exact: true })).toHaveCount(0)
   await expect(page.getByText('The region list comes from LDAP.')).toHaveCount(0)
-  await page.getByLabel('Group', { exact: true }).click()
+  await page.getByLabel('Group (area)', { exact: true }).click()
   await page.getByRole('option', { name: 'Building Management' }).click()
   await page.getByRole('button', { name: 'Add branch' }).click()
   await expect(page).toHaveURL(/\/masterdata\/masterbuilding\/3\?tab=contacts$/)
@@ -215,7 +215,7 @@ test('a branch\'s region and area are picked from the region directory', async (
 test('a branch assessment opened under RA moves to RA Branch', async ({ page }) => {
   await mockRa(page)
   await page.goto(`/ra/${BRANCH_ASSESSMENT_ID}?tab=summary`)
-  await expect(page).toHaveURL(new RegExp(`/ra-branch/manage/${BRANCH_ASSESSMENT_ID}\\?tab=summary$`), { timeout: 60_000 })
+  await expect(page).toHaveURL(new RegExp(`/ra-branch/manage/${BRANCH_ASSESSMENT_ID}\\?tab=result$`), { timeout: 60_000 })
   await expect(page.getByRole('link', { name: 'RA Branch' })).toBeVisible()
 })
 

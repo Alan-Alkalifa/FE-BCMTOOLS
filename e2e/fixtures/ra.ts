@@ -47,6 +47,16 @@ export const PINNED_BRANCHES = [
 export { ASSESSMENT, BRANCH_ASSESSMENT, BRANCH_FORMULA, BRANCH_LOCATION, FORMULA, LOCATION }
 
 /** The texts RA configuration adds to a version (the backend's defaults). */
+/** The default "How RA works" text of the Details tab's side card, one step per line. */
+export const HOW_RA_WORKS = (branch: boolean) => [
+  `Details: pick the reason first, then the ${branch ? 'branch' : 'head office'}, the assessment date and the ${branch ? 'NRSOH' : 'LICOM'}.`,
+  `Building location: check the pin and the emergency contacts near the ${branch ? 'branch' : 'head office'}.`,
+  `Occupants: add the divisions that work in the ${branch ? 'branch' : 'head office'} and how each continues work.`,
+  'Recovery: the recovery team and the call tree.',
+  'Hazards: rate every hazard. Those with a historical of occurrence must be rated.',
+  'Result and sign-off: check the risk summary, pick the signers and submit.',
+  'The assessor reviews the RA every year.',
+].join('\n')
 export const HAZARD_INTRO = 'Identify all threats relevant to the location. Threats that are not relevant to the workplace do not need to be filled in and may be marked as Not Applicable (NA). Threats classified as "Historical of Occurrence" must be assessed.'
 export const STATEMENT_EN = 'I declare that the Risk Assessment carried out on the business functions is ACCURATE and CORRECT.'
 export const CIM_NOTE_EN = 'All threats with a Residual Risk above "Medium" must be followed up through Control Issue Management (CIM) by the unit concerned.'
@@ -95,6 +105,7 @@ export function withTexts<T extends { kind: string }>(formula: T) {
     signoff_statement_en: STATEMENT_EN,
     risk_summary_note_en: CIM_NOTE_EN,
     mitigation_note_en: MITIGATION_NOTE,
+    how_ra_works_en: HOW_RA_WORKS(formula.kind === 'branch'),
     building_pending_note_en: `This ${formula.kind === 'branch' ? 'branch' : 'building'} is waiting for approval, so this assessment must be signed by the Building approver first, before the other signers. Their signature also approves the ${formula.kind === 'branch' ? 'branch' : 'building'}, which then becomes active.`,
     type_description: formula.kind === 'branch' ? 'The branch that is assessed each RA cycle.' : 'The building or work location that is assessed each RA cycle.',
     signoff_steps: SIGNOFF_STEPS[formula.kind as keyof typeof SIGNOFF_STEPS],

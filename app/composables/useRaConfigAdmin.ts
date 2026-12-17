@@ -31,6 +31,7 @@ export type RaConfigTextField
     | 'risk_summary_note_en'
     | 'building_pending_note_en'
     | 'mitigation_note_en'
+    | 'how_ra_works_en'
 
 export interface RaConfigVersion extends Omit<RaFormula, 'status'>, RaConfigVersionMeta {
   stored_texts: Record<RaConfigTextField, string | null>

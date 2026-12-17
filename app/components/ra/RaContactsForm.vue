@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RaContact, RaLocationDetail, RaPin } from '~/composables/useRa'
+import type { RaContact, RaLocationDetail, RaContactPin, RaPin } from '~/composables/useRa'
 import type { RaEmergencyPlace, RaNearbyKind, RaNearbyPlace } from '~/composables/useRaLookups'
 
 /**
@@ -37,7 +37,7 @@ const props = withDefaults(defineProps<{
   city: undefined,
   readonly: false,
 })
-const emit = defineEmits<{ saved: [location: RaLocationDetail] }>()
+const emit = defineEmits<{ saved: [location: RaLocationDetail], places: [places: RaContactPin[]] }>()
 
 const toast = useToast()
 const dirty = useRaDirty()
@@ -223,6 +223,25 @@ function updateFromPlace(row: Row, place: RaEmergencyPlace) {
   for (const field of newerFromPlace(row, place)) row[field] = place[field].trim()
 }
 
+// The map's pins: the contacts still linked to a nearby place (a typed-in contact has none), as
+// they are added, removed or unlinked on this form.
+const PIN_KIND: Partial<Record<RaContactKind, RaContactPin['kind']>> = { police: 'police', hospital: 'hospital', fire_brigade: 'fire_station' }
+const mapPlaces = computed<RaContactPin[]>(() => rows.value.flatMap((row) => {
+  const kind = PIN_KIND[row.kind]
+  const place = kind && linked(row) ? contactPlaces.places.value.get(placeRef(row.osm_ref)) : undefined
+  if (!kind || !place || place.latitude == null || place.longitude == null) return []
+  const at = { lat: place.latitude, lng: place.longitude }
+  return [{
+    id: `${row.key}`,
+    kind,
+    label: row.name.trim() || place.name,
+    phone: row.phone.trim() || place.phone,
+    distanceKm: pin.value ? raDistanceKm(pin.value, at) : null,
+    ...at,
+  }]
+}))
+watch(mapPlaces, (places) => emit('places', places), { immediate: true, deep: true })
+
 // Places shown or kept are credited to whoever gave them.
 const credited = computed(() => nearby.state.value === 'ready' || rows.value.some((row) => row.suggestion || linked(row)))
 const creditSource = computed(() => nearby.places.value?.source
@@ -331,7 +350,7 @@ async function save() {
           class="size-4 shrink-0"
         />
         <template v-if="!locatable">
-          Pin the building on the Map tab to see nearby hospitals, police and fire stations.
+          Pin the building on the map to see nearby hospitals, police and fire stations.
         </template>
         <template v-else-if="nearby.state.value === 'off'">
           Nearby places are switched off in RA configuration.

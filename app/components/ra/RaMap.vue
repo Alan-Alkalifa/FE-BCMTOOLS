@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Map as LeafletMap, Marker, LeafletMouseEvent } from 'leaflet'
-import type { RaMapAlert, RaMapArea, RaMapCircle, RaMapFocus, RaMapHotspot, RaMapMarker, RaMapNews, RaMapStation, RaPin } from '~/composables/useRa'
+import type { RaMapAlert, RaMapArea, RaMapCircle, RaMapFocus, RaMapHotspot, RaMapMarker, RaMapNews, RaContactPin, RaMapStation, RaPin } from '~/composables/useRa'
 import 'leaflet/dist/leaflet.css'
 
 /**
@@ -40,6 +40,8 @@ const props = withDefaults(defineProps<{
   /** WAQI's air quality stations, each a dot with its AQI and its area. Not part of the fitted
    *  view. */
   stations?: RaMapStation[]
+  /** The building's emergency contacts that are linked to a nearby place. */
+  places?: RaContactPin[]
   /** Places GDELT's news mentions, each a square with its number of articles (violet for a
    *  disaster, amber for an incident); the selected one with its radius. Not part of the fitted
    *  view. */
@@ -65,6 +67,7 @@ const props = withDefaults(defineProps<{
   pinLabel: 'Disaster point',
   scrollZoom: false,
   stations: () => [],
+  places: () => [],
   news: () => [],
   hotspots: () => [],
   alerts: () => [],
@@ -181,6 +184,44 @@ function alertIcon(alert: RaMapAlert) {
   })
 }
 
+/** The emergency places' icons: a coloured disc with a white glyph (police, hospital, fire). */
+const PLACE_STYLE: Record<RaContactPin['kind'], { colour: string, glyph: string, label: string }> = {
+  police: { colour: '#1d4ed8', label: 'Police', glyph: '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/>' },
+  hospital: { colour: '#dc2626', label: 'Hospital', glyph: '<path d="M12 7v10M7 12h10"/>' },
+  fire_station: { colour: '#ea580c', label: 'Fire station', glyph: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .5 1.5 1.5 2 2 2 0-3-1-5 1-8Z"/>' },
+}
+
+function placeIcon(place: RaContactPin) {
+  const style = PLACE_STYLE[place.kind]
+  return L!.divIcon({
+    html: `<span class="ra-place" style="background-color:${style.colour}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${style.glyph}</svg></span>`,
+    className: 'ra-pin ra-pin-place',
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+    tooltipAnchor: [0, -13],
+  })
+}
+
+/** A place's popup: its name, phone and distance, built as DOM so names are never HTML. */
+function placePopup(place: RaContactPin) {
+  const element = document.createElement('div')
+  element.className = 'text-sm'
+  const name = document.createElement('strong')
+  name.textContent = place.label
+  element.append(name)
+  const lines = [
+    PLACE_STYLE[place.kind].label,
+    place.phone ? `Phone: ${place.phone}` : 'No phone number',
+    place.distanceKm === null ? '' : `${place.distanceKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km from the pin`,
+  ].filter(Boolean)
+  for (const line of lines) {
+    const row = document.createElement('div')
+    row.textContent = line
+    element.append(row)
+  }
+  return element
+}
+
 /** Tooltips take a DOM node, so names are never parsed as HTML. */
 function tooltip(text: string) {
   const element = document.createElement('span')
@@ -223,6 +264,18 @@ function drawMarkers(fit: boolean) {
     })
     marker.bindTooltip(tooltip(station.label), { direction: 'top' })
     marker.on('click', () => emit('station', station.id))
+    layer.addLayer(marker)
+  }
+  for (const place of props.places) {
+    const marker = L.marker([place.lat, place.lng], {
+      icon: placeIcon(place),
+      title: place.label,
+      alt: place.label,
+      keyboard: true,
+      riseOnHover: true,
+      zIndexOffset: -500,
+    })
+    marker.bindPopup(placePopup(place))
     layer.addLayer(marker)
   }
   for (const spot of props.hotspots) {
@@ -453,6 +506,7 @@ watch(() => props.focus, () => {
 })
 watch(() => props.selected, () => drawMarkers(false))
 watch(() => props.stations, () => drawMarkers(false), { deep: true })
+watch(() => props.places, () => drawMarkers(false), { deep: true })
 watch(() => props.news, () => drawMarkers(false), { deep: true })
 watch(() => [props.hotspots, props.alerts], () => drawMarkers(false), { deep: true })
 watch(pin, (value, previous) => {
@@ -590,6 +644,18 @@ defineExpose({
   stroke-width: 2.5;
   stroke-dasharray: 6 4;
   fill-opacity: 0.15;
+}
+
+/* An emergency contact's place: a coloured disc with its kind's glyph. */
+.ra-place {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
 }
 
 /* A WAQI station's dot, its AQI inside. */

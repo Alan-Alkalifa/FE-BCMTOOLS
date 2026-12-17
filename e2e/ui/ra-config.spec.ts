@@ -632,11 +632,11 @@ test('the statements are one table; each box holds the text used today, and an e
   const table = page.getByRole('table', { name: 'Statements and notes' })
   await expect(table.getByRole('rowheader', { name: 'Risk summary note' })).toBeVisible({ timeout: 60_000 })
   const rows = [
-    ['Manage › New assessment › Building details', 'Building type description'],
+    ['Master building › Type of building, under the field', 'Building type description'],
     ['Assessment › Hazards tab, at the top', 'Hazards introduction'],
-    ['Assessment › Risk summary tab, at the top, and the report', 'Risk summary note'],
-    ['Assessment › Sign-off tab, and the report', 'Sign-off statement'],
-    ['Assessment › Sign-off tab, when the building waits for approval', 'Building approver card'],
+    ['Assessment › Result and sign-off tab, at the top, and the report', 'Risk summary note'],
+    ['Assessment › Result and sign-off tab, and the report', 'Sign-off statement'],
+    ['Assessment › Result and sign-off tab, when the building waits for approval', 'Building approver card'],
     ['Assessment › Hazards tab, under Existing mitigation measures', 'Existing mitigation note'],
   ]
   for (const [where, title] of rows) {

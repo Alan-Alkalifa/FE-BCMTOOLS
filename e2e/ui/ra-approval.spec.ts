@@ -114,7 +114,7 @@ test('a final RA says when, leads its history with Final, and BCM reopens it fro
   await mockRa(page, { status: 'approved', history: true })
   // Opened in Manage, a final RA moves to Monitoring and keeps the tab.
   await open(page)
-  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=signoff$/)
+  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=result$/)
   await expect(card(page).getByText('Final', { exact: true })).toBeVisible()
   await expect(card(page).getByTestId('ra-approval-status')).toHaveText(/All sign-off steps approved on .*WIB\. The RA is final\./)
   const events = card(page).getByRole('list', { name: 'Sign-off history' }).getByRole('listitem')
@@ -200,7 +200,7 @@ test('an RA opened in the wrong section moves to the right one and keeps the tab
 test('a submitted RA opened in Manage by someone who doesn\'t sign it goes to Monitoring', async ({ page }) => {
   await mockRa(page, { status: 'in_signoff', record: { can_approve: false, can_act_for_signer: false } })
   await page.goto('/ra/manage/1?tab=summary')
-  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=summary$/, { timeout: 60_000 })
+  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=result$/, { timeout: 60_000 })
 })
 
 test('a final RA opened in Approval goes to Monitoring', async ({ page }) => {
@@ -213,7 +213,7 @@ test('an approver may stay in Monitoring', async ({ page }) => {
   await mockRa(page, { status: 'in_signoff' })
   await page.goto('/ra/monitoring/1?tab=signoff')
   await expect(card(page).getByTestId('ra-approval-status')).toContainText('Waiting for', { timeout: 60_000 })
-  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=signoff$/)
+  await expect(page).toHaveURL(/\/ra\/monitoring\/1\?tab=result$/)
   await expect(page.getByRole('link', { name: 'Open in Approval' })).toBeVisible()
 })
 

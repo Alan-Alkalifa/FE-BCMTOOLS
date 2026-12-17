@@ -99,6 +99,9 @@ export interface RaEmergencyPlace {
   address: string
   phone: string
   complete: boolean
+  /** Where the place is (WGS 84): what the building's map pins. */
+  latitude?: number | null
+  longitude?: number | null
   notes: string | null
   /** Hidden or closed places are left out of the pickers. */
   status: 'hidden' | 'closed' | null
@@ -140,9 +143,10 @@ const items = <T>(path: string) => region<{ items: T[] }>(path).then((answer) =>
 const code = (value: string) => encodeURIComponent(value)
 
 export const raLookupApi = {
-  headOfficeOrg: (subDirectorate?: string) =>
+  /** The organization structure narrowed by the fields picked before (blank ones are left out). */
+  headOfficeOrg: (picked: { directorate?: string, sub_directorate?: string } = {}) =>
     $fetch<RaHeadOfficeOrg>('/api/ra/org-options', {
-      query: subDirectorate ? { sub_directorate: subDirectorate } : {},
+      query: Object.fromEntries(Object.entries(picked).filter(([, value]) => value)),
     }),
   provinces: () => items<RaRegion>('provinces'),
   regencies: (province: string) => items<RaRegion>(`regencies/${code(province)}`),

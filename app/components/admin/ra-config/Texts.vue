@@ -12,11 +12,12 @@ const confirm = useConfirm()
 
 type TextRow = { key: RaConfigTextField, where: string, title: string, rows: number }
 const FIELDS: TextRow[] = [
-  { key: 'type_description', where: 'Manage › New assessment › Building details', title: 'Building type description', rows: 2 },
+  { key: 'type_description', where: 'Master building › Type of building, under the field', title: 'Building type description', rows: 2 },
+  { key: 'how_ra_works_en', where: 'Assessment and New assessment › Details tab, side card', title: 'How RA works', rows: 8 },
   { key: 'hazard_intro', where: 'Assessment › Hazards tab, at the top', title: 'Hazards introduction', rows: 3 },
-  { key: 'risk_summary_note_en', where: 'Assessment › Risk summary tab, at the top, and the report', title: 'Risk summary note', rows: 5 },
-  { key: 'signoff_statement_en', where: 'Assessment › Sign-off tab, and the report', title: 'Sign-off statement', rows: 5 },
-  { key: 'building_pending_note_en', where: 'Assessment › Sign-off tab, when the building waits for approval', title: 'Building approver card', rows: 3 },
+  { key: 'risk_summary_note_en', where: 'Assessment › Result and sign-off tab, at the top, and the report', title: 'Risk summary note', rows: 5 },
+  { key: 'signoff_statement_en', where: 'Assessment › Result and sign-off tab, and the report', title: 'Sign-off statement', rows: 5 },
+  { key: 'building_pending_note_en', where: 'Assessment › Result and sign-off tab, when the building waits for approval', title: 'Building approver card', rows: 3 },
   { key: 'mitigation_note_en', where: 'Assessment › Hazards tab, under Existing mitigation measures', title: 'Existing mitigation note', rows: 2 },
 ]
 

@@ -25,6 +25,8 @@ const ITEMS: Record<string, string> = {
   signoff_statement_en: 'Sign-off statement',
   risk_summary_note_en: 'Risk summary note',
   building_pending_note_en: 'Building approver card',
+  how_ra_works_en: 'How RA works',
+  mitigation_note_en: 'Existing mitigation note',
 }
 
 function item(change: RaConfigChange) {

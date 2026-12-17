@@ -7,8 +7,18 @@ const props = defineProps<{ assessment: RaAssessment, formula: RaFormula }>()
 const emit = defineEmits<{ saved: [assessment: RaAssessment] }>()
 
 const ra = useRaModule()
+const { can } = useAuth()
 /** In sign-off or approved: shown, not edited. */
 const locked = computed(() => !props.assessment.can_edit)
+/** The building's own fields (organization and building) need the building edit permission too. */
+const buildingLocked = computed(() => locked.value || !can(ra.value.perm.edit))
+/** The building on the RA: its details are edited in the card, saved with the RA's Save. */
+const { data: building } = useRaLocation(() => props.assessment.location.id)
+const buildingForm = useTemplateRef('buildingForm')
+/** Which building it is, as the lookup shows it. */
+/** Where the building form puts its Building group (above the previous final ratings). */
+const buildingSlot = `ra-building-slot-${useId()}`
+const buildingLabel = computed(() => props.assessment.location.name)
 const dateRange = raAssessmentDateRange()
 /** The assessor (who made the RA, its LIC) is never the LICOM: left out of the picker. */
 const assessorIds = computed(() => [props.assessment.lic_user?.id].filter((id): id is number => typeof id === 'number'))
@@ -29,6 +39,7 @@ const dateProblem = computed(() => state.assessment_date === (props.assessment.a
 const toast = useToast()
 const form = useTemplateRef('form')
 const dirty = useRaDirty()
+const howList = computed(() => (props.formula.how_ra_works_en ?? '').split('\n').map((line) => line.trim()).filter(Boolean))
 /** The record page's Save (top bar) submits this form and shows it saving. */
 const saving = useRaSaving()
 const formError = ref<string | null>(null)
@@ -79,15 +90,14 @@ const MEMBERS: Member[] = ['lic', 'licom']
  *  building is open, and a Structural change not when its renewal is overdue (the API's reasons,
  *  `problems`). The building can't change here, so a reason it doesn't fit is offered
  *  disabled, saying why. */
-const others = ref<RaAssessmentSummary[] | null>(null)
+const others = computed<RaAssessmentSummary[] | null>(() =>
+  building.value ? building.value.assessments.filter((row) => row.id !== props.assessment.id) : null)
+/** The building's last final RA before this one, for the Previous final ratings box. */
+const previousFinal = computed(() => (others.value ?? [])
+  .filter((row) => row.status === 'approved')
+  .toSorted((a, b) => (b.approved_at ?? '').localeCompare(a.approved_at ?? '') || b.id - a.id)[0] ?? null)
 const ruled = ref<Partial<Record<RaReason, string>>>({})
 watch(() => props.assessment.location.id, async (id) => {
-  try {
-    const location = await raApi.getLocation(id)
-    others.value = location.assessments.filter((row) => row.id !== props.assessment.id)
-  } catch {
-    others.value = null
-  }
   const found: Partial<Record<RaReason, string>> = {}
   await Promise.all((['annual_review', 'structural_change'] as const).map(async (reason) => {
     try {
@@ -149,11 +159,6 @@ const assessmentDate = computed({
   },
 })
 
-/** The period shown under the date: the saved one until the date is changed. */
-const periodShown = computed(() => state.assessment_date !== (props.assessment.assessment_date ?? '')
-  ? raPeriodOf(state.assessment_date) ?? state.period_year
-  : state.period_year)
-
 /** As SCCA: every other field waits for the reason. */
 const noReason = computed(() => !state.reason)
 
@@ -178,14 +183,20 @@ function reset(assessment: RaAssessment) {
 }
 
 watch(() => props.assessment, (assessment) => reset(assessment), { immediate: true })
-watch(state, () => {
-  if (dirty) dirty.value = JSON.stringify(state) !== snapshot.value
+// Unsaved changes: the RA's own fields, or the building's (its organization and details).
+watch([state, () => buildingForm.value?.changed], () => {
+  if (dirty) dirty.value = JSON.stringify(state) !== snapshot.value || Boolean(buildingForm.value?.changed)
 }, { deep: true })
 
 async function onSubmit() {
   formError.value = null
   if (saving) saving.value = true
   try {
+    // The building first, so nothing is half saved when one of its fields needs attention.
+    if ((await buildingForm.value?.save()) === false) {
+      formError.value = `Check the ${ra.value.location.lower} details marked below.`
+      return
+    }
     const { lic_user_id: _lic, licom_user_id, reason, due_date, period_year, ...fields } = state
     // The RA period is the year of the assessment date: it follows a changed date. An RA whose
     // date was not changed keeps its period.
@@ -211,34 +222,37 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <UForm
-      id="ra-form-details"
-      ref="form"
-      :schema="schema"
-      :state="state"
-      class="space-y-6"
-      @submit="onSubmit"
-    >
-      <UAlert
-        v-if="formError"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-circle-alert"
-        title="Couldn't save the assessment"
-        :description="formError"
-        :ui="{ description: 'whitespace-pre-line' }"
-      />
+  <UForm
+    id="ra-form-details"
+    ref="form"
+    :schema="schema"
+    :state="state"
+    class="space-y-6"
+    @submit="onSubmit"
+  >
+    <UAlert
+      v-if="formError"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      title="Couldn't save the details"
+      :description="formError"
+      :ui="{ description: 'whitespace-pre-line' }"
+    />
 
-      <div class="grid items-start gap-6 lg:grid-cols-2">
-        <UCard>
-          <template #header>
-            <h2 class="text-lg font-semibold">
-              Assessment details
-            </h2>
-          </template>
-          <!-- As SCCA: the reason first (the select half width, its help the full row); the
-             other fields stay disabled until a reason is chosen. -->
+    <!-- As SCCA's Application tab: the details card and, beside it, how it works. -->
+    <div
+      class="grid items-start gap-6"
+      :class="howList.length ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''"
+    >
+      <UCard>
+        <template #header>
+          <h2 class="text-lg font-semibold">
+            Building details
+          </h2>
+        </template>
+
+        <div class="grid items-start gap-4 sm:grid-cols-2">
           <UFormField
             label="Reason for assessment"
             name="reason"
@@ -250,103 +264,115 @@ async function onSubmit() {
               :items="reasonItems"
               :disabled="locked"
               placeholder="Select a reason"
-              class="w-full sm:w-[calc(50%-0.5rem)]"
+              class="w-full"
               aria-label="Reason for assessment"
             />
           </UFormField>
-          <UAlert
-            v-if="reasonNote"
-            class="mt-4"
-            :color="reasonNote.color"
-            variant="subtle"
-            :icon="reasonNote.icon"
-            :title="reasonNote.title"
-            :description="reasonNote.description"
-            data-testid="reason-window"
-          />
-          <fieldset
-            :disabled="noReason"
-            class="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2"
-            :class="noReason ? 'opacity-60' : ''"
+          <UFormField
+            label="RA ref. no."
+            name="ref_no"
           >
-            <UFormField
-              label="Assessment date"
-              name="assessment_date"
-              required
-              :help="`RA period ${periodShown}, the year of this date.`"
-              :error="dateProblem"
-            >
-              <DatePicker
-                v-model="assessmentDate"
-                :min="dateRange.min"
-                :max="dateRange.max"
-                :disabled="locked"
-              />
-            </UFormField>
-            <UFormField
-              v-if="customDue"
-              label="Renewal due date"
-              name="due_date"
-              required
-              :help="`Standard renewal is ${renewalPeriod} after the assessment. A structural change can be sooner.`"
-            >
-              <DatePicker
-                v-model="dueDate"
-                :min="assessmentDate"
-                :max="assessmentDate?.add({ months: renewalMonths })"
-                :disabled="locked"
-              />
-            </UFormField>
-            <UFormField
-              v-else-if="standardDue && standardRenewal"
-              label="Renewal due date"
-              name="due_date"
-              :help="`Renewal is due ${renewalPeriod} after the assessment date.`"
-            >
-              <template #label>
-                <span class="invisible">Renewal due date</span>
-              </template>
-              <div
-                class="h-9"
-                aria-hidden="true"
-              />
-            </UFormField>
-            <!-- As SCCA's Assessor: below the assessment date, read-only. -->
-            <UFormField
-              label="Assessor"
-              class="sm:col-start-1"
-              name="assessor"
-              help="Filled with the person who creates the assessment."
-            >
-              <UInput
-                :model-value="assessment.created_by ?? ''"
-                disabled
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField
-              label="RA ref. no."
-              name="ref_no"
-            >
-              <UInput
-                :model-value="assessment.ref_no ?? ''"
-                disabled
-                class="w-full"
-              />
-            </UFormField>
-          </fieldset>
-        </UCard>
+            <UInput
+              :model-value="assessment.ref_no ?? ''"
+              disabled
+              class="w-full"
+            />
+          </UFormField>
+        </div>
 
-        <UCard>
-          <template #header>
-            <h2 class="text-lg font-semibold">
-              Location incident team
-            </h2>
-            <p class="text-sm text-muted">
-              Both are required.
-            </p>
-          </template>
-          <div class="space-y-4">
+        <UAlert
+          v-if="reasonNote"
+          class="mt-4"
+          :color="reasonNote.color"
+          variant="subtle"
+          :icon="reasonNote.icon"
+          :title="reasonNote.title"
+          :description="reasonNote.description"
+          data-testid="reason-window"
+        />
+
+        <fieldset
+          :disabled="noReason"
+          class="mt-4 grid min-w-0 items-start gap-4 sm:grid-cols-2"
+          :class="noReason ? 'opacity-60' : ''"
+        >
+          <legend class="sr-only">
+            Building
+          </legend>
+          <!-- The building's name is on the Building group below: the code sits beside the lookup. -->
+          <div class="grid items-start gap-4 sm:col-span-2 sm:grid-cols-2">
+            <UFormField
+              :label="`${capitalize(ra.location.lower)} name`"
+              name="location_id"
+              required
+            >
+              <UInput
+                :model-value="buildingLabel"
+                disabled
+                :aria-label="`${capitalize(ra.location.lower)} name`"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="`${capitalize(ra.location.lower)} code`">
+              <UInput
+                :model-value="assessment.location.code ?? ''"
+                disabled
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+
+          <!-- The Building group (name, capacity, ...) of the form below lands here, above the
+               previous final ratings. -->
+          <fieldset
+            :disabled="buildingLocked"
+            class="min-w-0 sm:col-span-2"
+          >
+            <div :id="buildingSlot" />
+          </fieldset>
+
+          <RaPreviousFinal
+            v-if="previousFinal"
+            :final="previousFinal"
+          />
+
+          <UFormField
+            label="Assessment date"
+            name="assessment_date"
+            required
+            help="Can be earlier this year, not before 1 Jan and not in the future."
+            :error="dateProblem"
+          >
+            <DatePicker
+              v-model="assessmentDate"
+              :min="dateRange.min"
+              :max="dateRange.max"
+              :disabled="locked"
+            />
+          </UFormField>
+          <UFormField
+            v-if="customDue"
+            label="Renewal due date"
+            name="due_date"
+            required
+            :help="`Standard renewal is ${renewalPeriod} after the assessment. A structural change can be sooner.`"
+          >
+            <DatePicker
+              v-model="dueDate"
+              :min="assessmentDate"
+              :max="assessmentDate?.add({ months: renewalMonths })"
+              :disabled="locked"
+            />
+          </UFormField>
+          <p
+            v-else-if="standardDue && standardRenewal"
+            class="self-end text-sm text-muted"
+          >
+            Renewal due {{ formatDate(standardDue) }}, {{ renewalPeriod }} after this assessment.
+          </p>
+
+          <!-- As SCCA's Assessor | Contributor row. -->
+          <div class="space-y-4 sm:col-span-2">
             <RaTeamMember
               v-for="member in MEMBERS"
               :key="member"
@@ -356,9 +382,9 @@ async function onSubmit() {
               :member="member"
               :label="ra[member].label"
               :short-label="ra[member].short"
-              :hint="ra[member].hint"
+              :hint="member === 'lic' ? undefined : ra[member].hint"
               :legacy-name="assessment[`${member}_name`]"
-              :name-label="ra[member].label"
+              :name-label="member === 'lic' ? `Assessor (${ra.lic.short})` : ra.licom.short === 'LICOM' ? 'LICOM / alternate' : ra.licom.short"
               :phone-label="`${ra[member].short} mobile number`"
               :fixed="member === 'lic'"
               :disabled="locked"
@@ -367,16 +393,27 @@ async function onSubmit() {
               :error="member === 'licom' ? licomProblem : undefined"
             />
           </div>
-        </UCard>
-      </div>
-    </UForm>
 
-    <!-- Outside the form above: the building's tabs have forms of their own. -->
-    <RaBuildingSection
-      :location-id="assessment.location.id"
-      :assessment-id="assessment.id"
-      :version-code="assessment.formula_version"
-      :editable="!locked"
-    />
-  </div>
+          <!-- The building's organization, then its other details: saved with this page's Save. -->
+          <fieldset
+            v-if="building"
+            :disabled="buildingLocked"
+            class="min-w-0 sm:col-span-2"
+          >
+            <RaLocationForm
+              ref="buildingForm"
+              :location="building"
+              kind-locked
+              embedded
+              hide-name
+              :building-target="`#${buildingSlot}`"
+              @saved="(saved) => (building = saved)"
+            />
+          </fieldset>
+        </fieldset>
+      </UCard>
+
+      <RaHowItWorks :text="formula.how_ra_works_en" />
+    </div>
+  </UForm>
 </template>

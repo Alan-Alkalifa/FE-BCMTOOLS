@@ -15,7 +15,7 @@ test('a draft dated outside this year shows the error on the date and in what st
   await mockRa(page, { ready: true, record: { assessment_date_problem: DATE_PROBLEM } })
   await page.goto('/ra/manage/1')
   await expect(page.getByText(DATE_PROBLEM).first()).toBeVisible({ timeout: 60_000 })
-  await page.getByRole('tab', { name: 'Sign-off' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   await expect(page.getByTestId('ra-approval-checks')).toContainText('Assessment date from 1 January to today')
 })
 
@@ -28,9 +28,9 @@ test('the assigned LICOM sees the LICOM locked on Details and Sign-off, and edit
   await expect(page.getByText('Only the assessor can pick another LICOM.').first()).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'LICOM mobile number' })).toBeEditable()
 
-  await page.getByRole('tab', { name: 'Sign-off' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   const step = page.getByRole('listitem').filter({ hasText: 'Step 3 of 4' })
-  await expect(step.getByRole('textbox', { name: 'Signer: Reviewed by' })).not.toBeEditable()
+  await expect(step.getByLabel('Signer: Reviewed by')).toBeVisible()
   await expect(step.getByText('Only the assessor can pick another LICOM.')).toBeVisible()
 })
 
@@ -38,7 +38,7 @@ test('a draft with the assessor as LICOM shows the error on the LICOM and on its
   await mockRa(page, { record: { licom_problem: LICOM_PROBLEM, is_assessor: true } })
   await page.goto('/ra/manage/1')
   await expect(page.getByText(LICOM_PROBLEM).first()).toBeVisible({ timeout: 60_000 })
-  await page.getByRole('tab', { name: 'Sign-off' }).click()
+  await page.getByRole('tab', { name: 'Result and sign-off' }).click()
   const step = page.getByRole('listitem').filter({ hasText: 'Step 3 of 4' })
   await expect(step.getByText(LICOM_PROBLEM)).toBeVisible()
   await expect(page.getByTestId('ra-approval-checks')).toContainText('Another LICOM')

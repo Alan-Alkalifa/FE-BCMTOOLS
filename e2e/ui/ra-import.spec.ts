@@ -172,8 +172,8 @@ test('a new building is checked, then imported as a draft RA', async ({ page }) 
   await expect(dialog.getByText('Choose the Sub Directorate.')).toBeVisible()
   await expect(dialog.getByText('Choose the group.')).toBeVisible()
   expect(sent).toHaveLength(0)
-  await pick(page, dialog, 'Sub Directorate', 'Ops Support')
-  await pick(page, dialog, 'Group', 'Building Management')
+  await pick(page, dialog, 'Sub Directorate (region)', 'Ops Support')
+  await pick(page, dialog, 'Group (area)', 'Building Management')
   // The LICOM's number from the file is filled in.
   await expect(dialog.getByRole('textbox', { name: 'LICOM mobile number' })).toHaveValue('081802331872')
   await importButton(dialog).click()
@@ -193,7 +193,7 @@ test('a new building is checked, then imported as a draft RA', async ({ page }) 
   expect(options.assessment.period_year).toBe(Number(String(options.assessment.assessment_date).slice(0, 4)))
 })
 
-test('a new head office building takes its Region and Group from the organization structure', async ({ page }) => {
+test('a new head office building takes its organization from the organization structure', async ({ page }) => {
   const sent = await mockImport(page)
   await mockRaLookups(page)
   const dialog = await openImport(page)
@@ -203,24 +203,23 @@ test('a new head office building takes its Region and Group from the organizatio
   for (const [name, value] of [['Province', 'Banten'], ['City', 'Tangerang Selatan'], ['District', 'Pondok Aren']] as const) {
     await dialog.getByRole('textbox', { name }).fill(value)
   }
-  await expect(dialog.getByText('Choose the region first.')).toBeVisible()
+  // Picked in order: the Sub Directorate waits for the Directorate.
+  await expect(dialog.getByRole('button', { name: 'Sub Directorate (region)', exact: true })).toBeDisabled()
   await importButton(dialog).click()
   await expect(dialog.getByText('Choose the Sub Directorate.', { exact: true })).toBeVisible()
   expect(sent).toHaveLength(0)
 
-  // A region in two directorates asks which.
-  await pick(page, dialog, 'Region', 'Shared Services')
+  await pick(page, dialog, 'Directorate', 'Technology')
+  await pick(page, dialog, 'Sub Directorate (region)', 'Shared Services')
   await importButton(dialog).click()
   await expect(dialog.getByText('Choose the group.')).toBeVisible()
-  await expect(dialog.getByText('Choose the directorate.')).toBeVisible()
   expect(sent).toHaveLength(0)
-  // A region without groups needs none: the group's message goes.
-  await pick(page, dialog, 'Region', 'Digital')
-  await expect(dialog.getByText('This region has no groups.')).toBeVisible()
+  // A sub directorate without groups needs none: the group's message goes.
+  await pick(page, dialog, 'Sub Directorate (region)', 'Digital')
+  await expect(dialog.getByText('This sub directorate has no groups.')).toBeVisible()
   await expect(dialog.getByText('Choose the group.')).toHaveCount(0)
-  // Back: the directorate is kept, as both regions are in it.
-  await pick(page, dialog, 'Region', 'Shared Services')
-  await pick(page, dialog, 'Group of the region', 'Clearing')
+  await pick(page, dialog, 'Sub Directorate (region)', 'Shared Services')
+  await pick(page, dialog, 'Group (area)', 'Clearing')
   await importButton(dialog).click()
   await expect.poll(() => sent.length).toBe(1)
   expect(sent[0]!.options).toMatchObject({ location: { sub_directorate: 'Shared Services', org_group: 'Clearing', directorate: 'Technology' } })

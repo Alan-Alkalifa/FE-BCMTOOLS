@@ -86,7 +86,7 @@ const submitBlockers = computed(() => {
 
 const route = useRoute()
 function tabLink(tab: RaCheckTab) {
-  return { query: { ...route.query, tab } }
+  return { query: { ...route.query, tab: raTabOfCheck(tab) } }
 }
 
 // --- actions -----------------------------------------------------------------------------------
@@ -355,7 +355,7 @@ const history = computed<TimelineEvent[]>(() => {
         class="space-y-3"
       >
         <p class="text-sm text-muted">
-          By approving you agree to the sign-off statement on the Sign-off tab for this assessment.
+          By approving you agree to the sign-off statement on the Result and sign-off tab for this assessment.
         </p>
         <UFormField
           label="Note"
