@@ -431,6 +431,7 @@ async function onSubmit() {
               :state="state"
               :org="org"
               :branch="branchOrg"
+              :is-branch="isBranch"
             />
           </div>
         </component>
@@ -502,6 +503,7 @@ async function onSubmit() {
                     :state="state"
                     :org="org"
                     :branch="branchOrg"
+                    :is-branch="isBranch"
                   >
                     <UFormField
                       label="Region Description"

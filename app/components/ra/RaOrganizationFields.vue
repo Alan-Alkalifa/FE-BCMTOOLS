@@ -16,7 +16,9 @@ const props = withDefaults(defineProps<{
   branch?: RaOfficeOrgState | null
   disabled?: boolean
   names?: boolean
-}>(), { branch: null, disabled: false, names: true })
+  /** A branch without the region directory: its fields say what they are, and none is required. */
+  isBranch?: boolean
+}>(), { branch: null, disabled: false, names: true, isBranch: false })
 
 const { data: orgValues } = useRaOrgValues()
 const FIELDS = [
@@ -52,6 +54,7 @@ function waiting(key: Key) {
   return false
 }
 function required(key: Key) {
+  if (props.isBranch) return false
   return key !== 'org_group' || props.org.groupRequired.value
 }
 function loading(key: Key) {
@@ -60,6 +63,8 @@ function loading(key: Key) {
   return false
 }
 function help(key: Key) {
+  if (props.isBranch && key === 'sub_directorate') return 'The branch\'s region.'
+  if (props.isBranch && key === 'org_group') return 'The branch\'s area.'
   if (key === 'org_group') return props.org.groupHelp.value
   return undefined
 }

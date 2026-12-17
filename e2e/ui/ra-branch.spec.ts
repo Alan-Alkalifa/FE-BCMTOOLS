@@ -106,6 +106,7 @@ test('a branch has occupants, a recovery team and a call tree; without the regio
   // branch's Sub Directorate (its region) and Group (its area) are picked in Organization.
   await expect(page.getByRole('textbox', { name: 'Region', exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Area', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('The branch\'s region.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Group (area)', exact: true })).toBeEnabled()
   for (const name of ['Emergency contacts', 'Occupants', 'Recovery team', 'Call tree']) {
     await expect(page.getByRole('tab', { name })).toBeVisible()
