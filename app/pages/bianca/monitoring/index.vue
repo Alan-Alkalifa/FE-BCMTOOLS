@@ -2018,6 +2018,11 @@ function record(id: number) {
 
       <template #cancelled>
         <div class="mt-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-muted">
+              Track cancelled BIAs: assign a Final BIA within the same directorate to share coverage, or mark as Closed only when no replacement is needed.
+            </p>
+          </div>
           <div class="flex flex-wrap items-center gap-2">
             <UButton
               size="xs"
@@ -2030,13 +2035,15 @@ function record(id: number) {
               size="xs"
               :color="cancelledStatus === 'pending_decision' ? 'warning' : 'neutral'"
               :variant="cancelledStatus === 'pending_decision' ? 'solid' : 'outline'"
-              :label="`Needs Shared BIA (${cancelledShared.data.value?.counts?.pending_decision ?? 0})`"
+              title="Cancelled BIAs waiting for a Target Shared BIA or Closed only decision"
+              :label="`Needs action (${cancelledShared.data.value?.counts?.pending_decision ?? 0})`"
               @click="cancelledStatus = 'pending_decision'"
             />
             <UButton
               size="xs"
               :color="cancelledStatus === 'pending_approval' ? 'info' : 'neutral'"
               :variant="cancelledStatus === 'pending_approval' ? 'solid' : 'outline'"
+              title="Target Shared BIA assigned and waiting for approval"
               :label="`In approval (${cancelledShared.data.value?.counts?.pending_approval ?? 0})`"
               @click="cancelledStatus = 'pending_approval'"
             />
@@ -2044,27 +2051,32 @@ function record(id: number) {
               size="xs"
               :color="cancelledStatus === 'active' ? 'success' : 'neutral'"
               :variant="cancelledStatus === 'active' ? 'solid' : 'outline'"
+              title="Covered by an approved Target Shared BIA"
               :label="`Shared (${cancelledShared.data.value?.counts?.active ?? 0})`"
               @click="cancelledStatus = 'active'"
             />
+            <span class="mx-1 h-4 w-px bg-default" />
             <UButton
               size="xs"
               :color="cancelledStatus === 'rejected' ? 'error' : 'neutral'"
               :variant="cancelledStatus === 'rejected' ? 'solid' : 'outline'"
+              title="Returned by an approver for a different Target Shared BIA"
               :label="`Returned (${cancelledShared.data.value?.counts?.rejected ?? 0})`"
               @click="cancelledStatus = 'rejected'"
             />
             <UButton
               size="xs"
-              :color="cancelledStatus === 'closed_only' ? 'neutral' : 'neutral'"
+              color="neutral"
               :variant="cancelledStatus === 'closed_only' ? 'solid' : 'outline'"
+              title="Closed permanently without linking to another BIA"
               :label="`Closed only (${cancelledShared.data.value?.counts?.closed_only ?? 0})`"
               @click="cancelledStatus = 'closed_only'"
             />
             <UButton
               size="xs"
-              :color="cancelledStatus === 'unlinked' ? 'neutral' : 'neutral'"
+              color="neutral"
               :variant="cancelledStatus === 'unlinked' ? 'solid' : 'outline'"
+              title="Previously shared or closed, then unlinked for reassignment"
               :label="`Unlinked (${cancelledShared.data.value?.counts?.unlinked ?? 0})`"
               @click="cancelledStatus = 'unlinked'"
             />
@@ -2177,6 +2189,7 @@ function record(id: number) {
                       color="neutral"
                       variant="ghost"
                       size="xs"
+                      title="Close without assigning a Target Shared BIA"
                       label="Closed only"
                       :loading="actingLinkIds.has(row.original.id)"
                       @click="closeOnlyLink(row.original)"
@@ -2187,6 +2200,7 @@ function record(id: number) {
                       variant="ghost"
                       size="xs"
                       icon="i-lucide-unlink"
+                      title="Remove current link or closure so you can reassign"
                       label="Unlink"
                       :loading="actingLinkIds.has(row.original.id)"
                       @click="unlinkLink(row.original)"

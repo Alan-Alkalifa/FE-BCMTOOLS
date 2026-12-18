@@ -1,4 +1,5 @@
 import type { BiancaLocationLabels } from './useBianca'
+import type { BiancaEmailTemplateEntry } from './useBiaWorkflow'
 import type { BcmOperationalRole } from '~/utils/bianca-bcm-roles'
 
 export interface BiancaGrade {
@@ -69,6 +70,7 @@ export type BiancaConfigPayload = Record<BiancaListKey, string[]> & {
   signoff_steps: BiancaStep[]
   shared_bia_approval?: SharedBiaApprovalConfig
   guides: Record<string, string>
+  email_templates?: Record<string, BiancaEmailTemplateEntry>
   alternate_site_by_category?: Record<string, string[]>
   /** min_idr/max_idr: optional bounds; Very High has no maximum and its minimum is loss_alert_idr. */
   financial_bands: { code: string, label: string, description: string, min_idr?: number | null, max_idr?: number | null }[]
@@ -124,6 +126,8 @@ export const biancaConfigApi = {
     $fetch<BiancaConfigVersion>(`${BIA_CONFIG}/${id}`, { method: 'PUT', body }),
   setWindows: (id: number, body: { window_reasons?: Record<'new_group' | 'annual_review', WindowAvailability>, windows: ConfigWindow[] }) =>
     $fetch<BiancaConfigVersion>(`${BIA_CONFIG}/${id}/windows`, { method: 'PUT', body }),
+  setEmailTemplates: (id: number, body: { templates: Record<string, BiancaEmailTemplateEntry>, revision?: number }) =>
+    $fetch<BiancaConfigVersion>(`${BIA_CONFIG}/${id}/email-templates`, { method: 'PUT', body }),
   action: (id: number, revision: number, action: 'request-publish' | 'withdraw' | 'publish') =>
     $fetch<BiancaConfigVersion>(`${BIA_CONFIG}/${id}/${action}`, { method: 'POST', body: { revision } }),
   discard: (id: number, revision: number) => $fetch(`${BIA_CONFIG}/${id}`, { method: 'DELETE', body: { revision } }),

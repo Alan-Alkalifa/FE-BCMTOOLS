@@ -5,13 +5,20 @@ import type { BiancaConfigVersion } from '~/composables/useBiancaConfigAdmin'
 import type { MenuNode } from '~/composables/useAuth'
 import { biancaListItems } from '~/utils/bianca-config'
 
-definePageMeta({ permission: 'bianca.config.view' })
+definePageMeta({ permission: ['bianca.config.view', 'bianca.approval.manage'] })
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const { can, user } = useAuth()
-const { data, status, error, refresh } = await useFetch<{ items: BiancaConfigVersion[] }>('/api/admin/bianca-config/versions', { key: 'bianca-config-admin' })
+const hasConfigView = computed(() => can('bianca.config.view'))
+const { data, status, error, refresh } = await useAsyncData<{ items: BiancaConfigVersion[] }>(
+  'bianca-config-admin',
+  () => (hasConfigView.value
+    ? $fetch<{ items: BiancaConfigVersion[] }>('/api/admin/bianca-config/versions')
+    : Promise.resolve({ items: [] })),
+  { watch: [hasConfigView] },
+)
 const version = computed(() => data.value?.items.find((v) => v.id === Number(route.query.version))
   ?? data.value?.items.find((v) => v.status === 'draft')
   ?? data.value?.items.find((v) => v.status === 'active'))
@@ -29,19 +36,23 @@ const busy = ref<string | null>(null)
 const failure = ref<string | null>(null)
 const schema = z.object({ name: z.string().trim().min(1, 'Enter a version name.').max(255) }).passthrough()
 const sections = computed(() => [
-  { label: 'Versions', value: 'versions', icon: 'i-lucide-git-branch' },
-  { label: 'Personnel levels', value: 'personnel', icon: 'i-lucide-users' },
-  { label: 'Lists', value: 'lists', icon: 'i-lucide-list' },
-  { label: 'Impact and MTD', value: 'impact', icon: 'i-lucide-calculator' },
-  { label: 'Office location types', value: 'locations', icon: 'i-lucide-map-pin' },
-  { label: 'Guides and statements', value: 'guides', icon: 'i-lucide-list-checks' },
-  { label: 'Approval template', value: 'steps', icon: 'i-lucide-signature' },
-  { label: 'Assessment windows', value: 'windows', icon: 'i-lucide-calendar-range' },
+  ...(hasConfigView.value
+    ? [
+        { label: 'Versions', value: 'versions', icon: 'i-lucide-git-branch' },
+        { label: 'Personnel levels', value: 'personnel', icon: 'i-lucide-users' },
+        { label: 'Lists', value: 'lists', icon: 'i-lucide-list' },
+        { label: 'Impact and MTD', value: 'impact', icon: 'i-lucide-calculator' },
+        { label: 'Office location types', value: 'locations', icon: 'i-lucide-map-pin' },
+        { label: 'Guides and statements', value: 'guides', icon: 'i-lucide-list-checks' },
+        { label: 'Approval template', value: 'steps', icon: 'i-lucide-signature' },
+        { label: 'Assessment windows', value: 'windows', icon: 'i-lucide-calendar-range' },
+        { label: 'Email templates', value: 'email-templates', icon: 'i-lucide-mails' },
+        { label: 'Changes', value: 'changes', icon: 'i-lucide-git-compare' },
+      ]
+    : []),
   ...(can('bianca.approval.manage')
     ? [{ label: 'Reminders and escalation', value: 'reminders', icon: 'i-lucide-bell-ring' }]
     : []),
-  { label: 'Email templates', value: 'email-templates', icon: 'i-lucide-mails' },
-  { label: 'Changes', value: 'changes', icon: 'i-lucide-git-compare' },
 ])
 // Each section is also a submenu of Administration > BIA configuration (/admin/bianca-config?tab=…).
 // The tabs follow the submenus' order, label and icon as set in Administration > Menus; a section
@@ -84,7 +95,9 @@ const versionColumns: TableColumn<BiancaConfigVersion>[] = [
   { accessorKey: 'published_at', header: 'Published' },
 ]
 const tab = computed({
-  get: () => tabs.value.some((t) => t.value === route.query.tab) ? String(route.query.tab) : 'versions',
+  get: () => tabs.value.some((t) => t.value === route.query.tab)
+    ? String(route.query.tab)
+    : (tabs.value.some((t) => t.value === 'versions') ? 'versions' : (tabs.value[0]?.value ?? 'versions')),
   set: (value) => router.replace({ query: { ...route.query, tab: value } }),
 })
 // The tab is always in the address, so its submenu is the one highlighted in the sidebar.
@@ -170,7 +183,7 @@ async function action(operation: 'request-publish' | 'withdraw' | 'publish' | 'd
     :crumbs="[{ label: 'Administration' }, { label: 'BIA configuration', to: '/admin/bianca-config?tab=versions' }, { label: section?.label ?? 'Versions' }]"
   >
     <template #actions>
-      <template v-if="tab !== 'reminders'">
+      <template v-if="hasConfigView && tab !== 'reminders'">
         <USelect
           v-if="versionItems.length"
           :model-value="version?.id"
@@ -261,8 +274,8 @@ async function action(operation: 'request-publish' | 'withdraw' | 'publish' | 'd
       label="Loading BIA configuration"
     />
 
-    <template v-else-if="version && form">
-      <template v-if="tab !== 'reminders'">
+    <template v-else-if="tabs.length && (tab === 'reminders' || (version && form))">
+      <template v-if="hasConfigView && version && form && tab !== 'reminders'">
         <UAlert
           v-if="failure"
           color="error"
@@ -316,18 +329,21 @@ async function action(operation: 'request-publish' | 'withdraw' | 'publish' | 'd
             class="mt-4"
           />
           <AdminBiancaConfigEmailTemplates
-            v-else-if="item.value === 'email-templates'"
+            v-else-if="item.value === 'email-templates' && version"
             class="mt-4"
+            :version="version"
+            :editable="editable"
+            @saved="refresh()"
           />
           <AdminBiancaConfigWindows
-            v-else-if="item.value === 'windows'"
+            v-else-if="item.value === 'windows' && version"
             class="mt-4"
             :version="version"
             :editable="editable"
             @saved="refresh()"
           />
           <UForm
-            v-else
+            v-else-if="version && form"
             id="bianca-config-form"
             :state="form"
             :schema="schema"

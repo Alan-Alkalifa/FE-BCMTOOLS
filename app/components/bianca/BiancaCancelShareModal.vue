@@ -41,6 +41,10 @@ const needsTargetSelection = computed(() =>
   props.mode === 'assign' || cancelChoice.value === 'share_now',
 )
 
+const selectedTarget = computed(() =>
+  targets.value.find((t) => t.id === selectedTargetId.value) ?? null,
+)
+
 const targetItems = computed(() =>
   targets.value.map((t) => ({
     label: `${t.ref_no || `#${t.id}`} · ${t.org_group || 'Unknown Group'}${t.sub_directorate ? ` (${t.sub_directorate})` : ''}`,
@@ -202,7 +206,7 @@ async function submit() {
                 :color="cancelChoice === 'share_now' ? 'primary' : 'neutral'"
                 :variant="cancelChoice === 'share_now' ? 'soft' : 'outline'"
                 icon="i-lucide-git-merge"
-                label="Cancel & Share Now"
+                label="Cancel & link to another BIA"
                 class="justify-start"
                 @click="cancelChoice = 'share_now'"
               />
@@ -210,7 +214,7 @@ async function submit() {
                 :color="cancelChoice === 'cancel_first' ? 'primary' : 'neutral'"
                 :variant="cancelChoice === 'cancel_first' ? 'soft' : 'outline'"
                 icon="i-lucide-list-todo"
-                label="Cancel First (Decide Later)"
+                label="Cancel only (decide later)"
                 class="justify-start"
                 @click="cancelChoice = 'cancel_first'"
               />
@@ -236,19 +240,25 @@ async function submit() {
           </UFormField>
 
           <div
-            v-if="selectedTargetId && preview"
+            v-if="selectedTarget && preview"
             class="rounded-md border border-default bg-elevated/30 p-3 space-y-3"
           >
+            <div class="rounded border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-highlighted">
+              <strong>{{ sourceGroup || sourceRefNo || `BIA #${sourceAssessmentId}` }}</strong>
+              will be covered by
+              <strong>{{ selectedTarget.ref_no || `#${selectedTarget.id}` }} · {{ selectedTarget.org_group || 'Target group' }}</strong>
+            </div>
+
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-xs font-semibold uppercase tracking-wide text-muted">
-                Approval policy (BIA Configuration)
+                Approval requirement
               </p>
               <UBadge
                 :color="preview.require_approval ? 'warning' : 'success'"
                 variant="soft"
                 size="sm"
               >
-                {{ preview.require_approval ? 'Approval required' : 'Instant activation (Approval OFF)' }}
+                {{ preview.require_approval ? 'Requires approval' : 'No approval needed · active immediately' }}
               </UBadge>
             </div>
 
@@ -271,7 +281,7 @@ async function submit() {
                     variant="subtle"
                     size="xs"
                   >
-                    {{ step.side === 'origin' ? 'Origin BIA' : step.side === 'target' ? 'Target BIA' : 'Shared' }}
+                    {{ step.side === 'origin' ? 'Cancelled group' : step.side === 'target' ? 'Target BIA' : 'Shared' }}
                   </UBadge>
                 </div>
 
@@ -304,7 +314,7 @@ async function submit() {
               v-else
               class="text-xs text-muted"
             >
-              Shared BIA approval is turned OFF in BIA Configuration. Assigning this Target BIA will immediately cover the cancelled group.
+              Approval is turned off in BIA Configuration, so assigning this Target BIA covers the cancelled group right away.
             </p>
           </div>
 
